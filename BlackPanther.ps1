@@ -115,7 +115,7 @@ function Assert-CanPlay {
 }
 # ---------------------------------------------------------------- ustawienia
 $settingsFile = "$root\settings.json"
-$settings = @{ ram = 4096; altRam = 512; width = 1280; height = 720; jvm = ''; prelaunch = ''; gpu = $false; discord = $true; profile = '' }
+$settings = @{ ram = 4096; altRam = 2048; width = 1280; height = 720; jvm = ''; prelaunch = ''; gpu = $false; discord = $true; profile = '' }
 if (Test-Path -LiteralPath "$root\ram.txt") { $settings.ram = [int](Get-Content -LiteralPath "$root\ram.txt") }
 if (Test-Path -LiteralPath $settingsFile) {
     try {
@@ -124,6 +124,8 @@ if (Test-Path -LiteralPath $settingsFile) {
     } catch { }
 }
 
+# 2.6 zapisywała limit 512 MB, za mały na serwery z wieloma graczami
+if ($settings.altRam -lt 1024) { $settings.altRam = 2048 }
 function Save-Settings {
     $w = 0; $h = 0
     if (-not [int]::TryParse($ui.Width.Text, [ref]$w) -or -not [int]::TryParse($ui.Height.Text, [ref]$h) -or $w -lt 320 -or $h -lt 240) {
@@ -401,7 +403,7 @@ function Start-Slot($info) {
     # w tle okno zajmuje mało RAM, ale przy starcie potrzebuje więcej; liczy się też miejsce razem z plikiem wymiany
     $os = Get-CimInstance Win32_OperatingSystem
     $free = [Math]::Min($os.FreePhysicalMemory, $os.FreeVirtualMemory) / 1024
-    if ($free -lt $settings.altRam + 800 -and -not (Confirm-Action "Zostało $([int]$free) MB wolnej pamięci. Następne konto może spowolnić komputer." 'Włącz mimo to' 'Anuluj' 'Mało wolnej pamięci RAM')) { return }
+    if ($free -lt 1500 -and -not (Confirm-Action "Zostało $([int]$free) MB wolnej pamięci. Następne konto może spowolnić komputer." 'Włącz mimo to' 'Anuluj' 'Mało wolnej pamięci RAM')) { return }
     $dir = Initialize-Slot $n
     Set-Status "Włączam konto $n..."
     $process = Start-Game $info $dir $n
@@ -696,8 +698,8 @@ function Start-Game($info, $folder = $game, $slot = 0) {
         $i = [Array]::IndexOf($gameArgs, $skip)
         if ($i -ge 0) { $gameArgs = @($gameArgs | Select-Object -Index (@(0..($gameArgs.Count - 1)) -ne $i -ne ($i + 1))) }
     }
-    # Multikonta: mała pamięć, którą Java oddaje systemowi, najwyżej dwa rdzenie na okno i prostsza kompilacja kodu
-    $memory = if ($slot) { "-Xms64M", '-XX:MaxNewSize=64M', '-XX:TieredStopAtLevel=1', '-XX:ReservedCodeCacheSize=96M', '-Xss512k', "-Xmx$(Get-Ram)M", '-XX:+UseSerialGC', '-XX:MinHeapFreeRatio=10', '-XX:MaxHeapFreeRatio=25', '-XX:+UseStringDeduplication', '-XX:ActiveProcessorCount=2', "-Dbp.konto=$slot", "-Dfabric.modsFolder=$game\mods" } else { "-Xms1024M", "-Xmx$(Get-Ram)M" }
+    # Multikonta: Java oddaje systemowi wolną pamięć i sprząta krótkimi porcjami (bez zacięć), najwyżej dwa rdzenie na okno i prostsza kompilacja kodu
+    $memory = if ($slot) { "-Xms256M", '-XX:TieredStopAtLevel=1', '-XX:ReservedCodeCacheSize=96M', '-Xss512k', "-Xmx$(Get-Ram)M", '-XX:+UseG1GC', '-XX:MaxGCPauseMillis=50', '-XX:MinHeapFreeRatio=15', '-XX:MaxHeapFreeRatio=35', '-XX:+UseStringDeduplication', '-XX:ActiveProcessorCount=2', "-Dbp.konto=$slot", "-Dfabric.modsFolder=$game\mods" } else { "-Xms1024M", "-Xmx$(Get-Ram)M" }
     $size = if ($slot) { 854, 480 } else { $settings.width, $settings.height }
     $before = @($memory) + @($info.jvm) + @($info.log | Where-Object { $_ })
     $after = @($info.mainClass) + $gameArgs + @('--width', "$($size[0])", '--height', "$($size[1])")
@@ -1907,7 +1909,7 @@ function Update-ProfileUi {
     $ui.PickName.Text = $current.name
     $ui.PickText.Text = "Minecraft $($current.minecraft) $(Get-LoaderText $current)"
     $ram = Get-Ram
-    $ui.Ram.Minimum = if ($current.multi) { 512 } else { 2048 }
+    $ui.Ram.Minimum = if ($current.multi) { 1024 } else { 2048 }
     $ui.Ram.Value = $ram
     Update-RamText
     $ui.TabBuiltIn.Visibility = if ($current.client) { 'Visible' } else { 'Collapsed' }

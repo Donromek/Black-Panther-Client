@@ -32,7 +32,7 @@ Wbudowany profil **Multikonta** pozwala włączyć tę samą grę kilka razy nar
 
 - Ten profil ma tylko mody zmniejszające zużycie komputera, bez radaru, HUD i animowanych teł.
 - Okno, w którym grasz, ma do 60 klatek na sekundę, okna w tle 3, a zminimalizowane nie są rysowane. Zasięg widzenia to 2 chunki, więcej ustawisz w opcjach gry.
-- Okno, które jest w tle, po chwili oddaje niepotrzebną pamięć RAM. Zostaje jej wtedy zwykle kilkaset MB na konto. Reszta trafia do pliku wymiany Windows, więc na dużo kont zostaw kilkanaście GB wolnego dysku systemowego. Naraz możesz mieć do 16 kont. Limit pamięci zmienisz w **Ustawieniach**, gdy wybrany jest ten profil.
+- Okno, które jest w tle, po chwili oddaje niepotrzebną pamięć RAM. Zostaje jej wtedy zwykle kilkaset MB na konto. Reszta trafia do pliku wymiany Windows, więc na dużo kont zostaw kilkanaście GB wolnego dysku systemowego. Naraz możesz mieć do 16 kont. Każde konto może użyć do 2 GB pamięci na dane gry, ale zajmuje tyle tylko wtedy, gdy naprawdę potrzebuje. Limit zmienisz w **Ustawieniach**, gdy wybrany jest ten profil.
 - Obok multikont możesz mieć włączony główny profil. Ma pierwszeństwo do procesora.
 - Niektóre serwery zabraniają gry na kilku kontach naraz. Sprawdź regulamin.
 
