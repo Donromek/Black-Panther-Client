@@ -294,7 +294,7 @@ function Set-GpuPreference {
 # ---------------------------------------------------------------- automatyczna aktualizacja z GitHuba
 # Repo jest źródłem prawdy: launcher porównuje sumy plików i pobiera tylko te, które się zmieniły.
 $updateFile = "$runtime\update.json"
-$updatable = '^(BlackPanther\.ps1|Black Panther\.exe|bg\.png|config\.json|mods\.json|mods/[\w\.\+\- ]+\.jar)$'
+$updatable = '^(BlackPanther\.ps1|Black Panther\.exe|tlo/[\w\.\-]+\.(mp4|jpg|png|ico|ttf|txt)|config\.json|mods\.json|mods/[\w\.\+\- ]+\.jar)$'
 
 function Invoke-GitHub($path, $accept = 'application/vnd.github+json') {
     $client = New-Object Net.Http.HttpClient
@@ -341,6 +341,8 @@ function Update-Launcher {
             [void][Management.Automation.Language.Parser]::ParseFile("$stage\BlackPanther.ps1", [ref]$null, [ref]$errors)
             if ($errors) { throw 'Nowa wersja launchera jest uszkodzona. Zostaje poprzednia.' }
         }
+        # odtwarzany film blokuje swój plik; nowa czcionka musi mieć nową nazwę, bo jej pliku nie da się zwolnić
+        if ($changed.path -like 'tlo/*') { $ui.Film.Close() }
         # skrypt na końcu: przerwana aktualizacja zostawia działający launcher, który ją dokończy
         foreach ($f in $changed | Sort-Object { $_.path -eq 'BlackPanther.ps1' }) {
             New-Item -ItemType Directory -Force (Split-Path "$root\$($f.path)") | Out-Null
@@ -352,6 +354,9 @@ function Update-Launcher {
     foreach ($old in $last.files) {
         if ($old -like 'mods/*' -and $old -match $updatable -and $files.path -notcontains $old -and (Test-Path -LiteralPath "$root\$old")) { Remove-Item -LiteralPath "$root\$old" }
     }
+    # stara wersja naszego moda z ZIP-a, którego nikt jeszcze nie włączył, nie ma wpisu w update.json
+    Get-ChildItem -LiteralPath "$root\mods" -Filter 'BlackPanther-*.jar' -ErrorAction SilentlyContinue |
+        Where-Object { $files.path -notcontains "mods/$($_.Name)" } | Remove-Item
     New-Item -ItemType Directory -Force $runtime | Out-Null
     [IO.File]::WriteAllText($updateFile, (@{ commit = $commit; rule = $updatable; files = @($files.path) } | ConvertTo-Json), $utf8)
     # same mody (i ich lista) nie wymagają włączania launchera od nowa
@@ -557,7 +562,7 @@ function Update-LoginPanel {
     $text, $color = switch (Get-SwitcherState) {
         'on'      { 'Mod do logowania jest gotowy.', '#A9CDB0' }
         'off'     { 'Mod do logowania jest wyłączony. Włączysz go w zakładce Mody.', '#F2A65A' }
-        'missing' { 'Mod do logowania zainstaluje się po kliknięciu Graj.', '#9DA9B3' }
+        'missing' { 'Mod do logowania zainstaluje się po kliknięciu Graj.', '#8C9198' }
     }
     $ui.LoginState.Text = $text
     $ui.LoginState.Foreground = $color
@@ -567,84 +572,113 @@ function Update-LoginPanel {
 # Własny identyfikator na pasku zadań, żeby Windows nie pokazywał ikony PowerShella
 $shell = Add-Type -Name Shell -Namespace BlackPanther -PassThru -MemberDefinition '[DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern int SetCurrentProcessExplicitAppUserModelID(string id);'
 [void]$shell::SetCurrentProcessExplicitAppUserModelID('BlackPanther.Launcher')
-# Kolory ze zdjęcia: mokry asfalt #0D1115, łupek #1A2229, mgła #9DA9B3, światło reflektora #FFE7B3, latarnia #F2A65A
+# Zaokrąglone rogi okna w Windows 11; w Windows 10 zostają proste
+$dwm = Add-Type -Name Dwm -Namespace BlackPanther -PassThru -MemberDefinition '[DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);'
+# Kolory z futra pantery: czerń #060708, grafit #101214, dym #8C9198, srebro #D5DAE0, oczy #C6D478
 $xaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Black Panther" Width="1000" Height="600" WindowStyle="None" AllowsTransparency="True" Background="Transparent"
-        ResizeMode="CanMinimize" WindowStartupLocation="CenterScreen" FontFamily="Segoe UI" FontSize="14" Foreground="#E6EAED">
-  <Window.Icon>
-    <DrawingImage><DrawingImage.Drawing><DrawingGroup>
-      <GeometryDrawing Brush="#0D1115" Geometry="M0,0 H32 V32 H0 Z"/>
-      <GeometryDrawing Brush="#FFE7B3" Geometry="F0 M8,5 H19 C28,5 28,20 19,20 H14 V27 H8 Z M14,10 V15 H19 C21,15 21,10 19,10 Z"/>
-    </DrawingGroup></DrawingImage.Drawing></DrawingImage>
-  </Window.Icon>
+        Title="Black Panther" Width="1120" Height="660" WindowStyle="None" Background="#060708" UseLayoutRounding="True"
+        ResizeMode="CanMinimize" WindowStartupLocation="CenterScreen" FontWeight="Medium" FontSize="15" Foreground="#ECEEF1">
   <Window.Resources>
     <Style x:Key="Focus"><Setter Property="Control.Template"><Setter.Value><ControlTemplate>
-      <Border BorderBrush="#FFE7B3" BorderThickness="2" CornerRadius="8" Margin="-3"/>
+      <Border BorderBrush="#D5DAE0" BorderThickness="2" CornerRadius="6" Margin="-3"/>
     </ControlTemplate></Setter.Value></Setter></Style>
     <Style TargetType="Button">
-      <Setter Property="Foreground" Value="#E6EAED"/><Setter Property="Background" Value="#E6232D36"/>
-      <Setter Property="Padding" Value="16,9"/><Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Foreground" Value="#ECEEF1"/><Setter Property="Background" Value="#CC141618"/><Setter Property="BorderBrush" Value="#30FFFFFF"/>
+      <Setter Property="Padding" Value="18,10"/><Setter Property="Cursor" Value="Hand"/>
       <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
       <Setter Property="Template"><Setter.Value>
         <ControlTemplate TargetType="Button">
-          <Border x:Name="b" Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+          <Border x:Name="b" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="4" Padding="{TemplateBinding Padding}">
             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
           </Border>
           <ControlTemplate.Triggers>
-            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.85"/></Trigger>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#D5DAE0"/><Setter TargetName="b" Property="Background" Value="#F01E2124"/></Trigger>
             <Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.7"/></Trigger>
             <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value="0.4"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value></Setter>
     </Style>
+    <Style x:Key="Primary" TargetType="Button">
+      <Setter Property="Foreground" Value="#08090A"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Padding" Value="20,10"/><Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Grid x:Name="g" ClipToBounds="True">
+            <Border CornerRadius="4"><Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#F4F6F8" Offset="0"/><GradientStop Color="#C3C9D0" Offset="1"/></LinearGradientBrush></Border.Background></Border>
+            <Rectangle x:Name="shine" Width="90" HorizontalAlignment="Left" IsHitTestVisible="False" Opacity="0.9">
+              <Rectangle.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="1,0.15"><GradientStop Color="#00FFFFFF" Offset="0"/><GradientStop Color="#FFFFFFFF" Offset="0.5"/><GradientStop Color="#00FFFFFF" Offset="1"/></LinearGradientBrush></Rectangle.Fill>
+              <Rectangle.RenderTransform><TranslateTransform X="-100"/></Rectangle.RenderTransform>
+            </Rectangle>
+            <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Trigger.EnterActions><BeginStoryboard><Storyboard>
+              <DoubleAnimation Storyboard.TargetName="shine" Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)" From="-100" To="320" Duration="0:0:0.65"/>
+            </Storyboard></BeginStoryboard></Trigger.EnterActions></Trigger>
+            <Trigger Property="IsPressed" Value="True"><Setter TargetName="g" Property="Opacity" Value="0.75"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="g" Property="Opacity" Value="0.35"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+    <Style x:Key="Plain" TargetType="Button">
+      <Setter Property="Foreground" Value="#8C9198"/><Setter Property="Width" Value="40"/><Setter Property="Height" Value="32"/><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+      <Setter Property="FontFamily" Value="Segoe UI"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+        <Border x:Name="b" Background="Transparent" CornerRadius="4"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+        <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#26FFFFFF"/><Setter Property="Foreground" Value="#ECEEF1"/></Trigger></ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
     <Style x:Key="Nav" TargetType="RadioButton">
-      <Setter Property="Foreground" Value="#9DA9B3"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FontSize" Value="17"/>
-      <Setter Property="FontFamily" Value="Bahnschrift, Segoe UI"/><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+      <Setter Property="Foreground" Value="#8C9198"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FontSize" Value="16"/><Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
       <Setter Property="Template"><Setter.Value>
         <ControlTemplate TargetType="RadioButton">
           <Grid Background="Transparent">
-            <Rectangle x:Name="lamp" Width="3" Height="18" RadiusX="1.5" RadiusY="1.5" Fill="#FFE7B3" HorizontalAlignment="Left" Visibility="Hidden"/>
-            <ContentPresenter Margin="14,8"/>
+            <ContentPresenter Margin="16,9"/>
+            <Rectangle x:Name="lamp" Height="2" VerticalAlignment="Bottom" Margin="16,0" Fill="#D5DAE0" RenderTransformOrigin="0.5,0.5"><Rectangle.RenderTransform><ScaleTransform ScaleX="0"/></Rectangle.RenderTransform></Rectangle>
           </Grid>
           <ControlTemplate.Triggers>
-            <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="#E6EAED"/></Trigger>
+            <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="#ECEEF1"/></Trigger>
             <Trigger Property="IsChecked" Value="True">
-              <Setter TargetName="lamp" Property="Visibility" Value="Visible"/><Setter Property="Foreground" Value="#FFE7B3"/>
+              <Setter Property="Foreground" Value="#FFFFFF"/>
+              <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="lamp" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)" To="1" Duration="0:0:0.16"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+              <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="lamp" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)" To="0" Duration="0:0:0.12"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value></Setter>
     </Style>
     <Style TargetType="CheckBox">
-      <Setter Property="Foreground" Value="#E6EAED"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+      <Setter Property="Foreground" Value="#ECEEF1"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
       <Setter Property="Template"><Setter.Value>
         <ControlTemplate TargetType="CheckBox">
           <StackPanel Orientation="Horizontal" Background="Transparent">
-            <Border x:Name="track" Width="38" Height="22" CornerRadius="11" Background="#3A4651">
-              <Ellipse x:Name="dot" Width="16" Height="16" Fill="#E6EAED" HorizontalAlignment="Left" Margin="3,0"/>
+            <Border x:Name="track" Width="38" Height="22" CornerRadius="11" Background="#2C3035">
+              <Ellipse x:Name="dot" Width="16" Height="16" Fill="#8C9198" HorizontalAlignment="Left" Margin="3,0"/>
             </Border>
             <ContentPresenter Margin="12,0,0,0" VerticalAlignment="Center"/>
           </StackPanel>
           <ControlTemplate.Triggers>
             <Trigger Property="IsChecked" Value="True">
-              <Setter TargetName="track" Property="Background" Value="#FFE7B3"/><Setter TargetName="dot" Property="HorizontalAlignment" Value="Right"/>
-              <Setter TargetName="dot" Property="Fill" Value="#0D1115"/>
+              <Setter TargetName="track" Property="Background" Value="#D5DAE0"/><Setter TargetName="dot" Property="HorizontalAlignment" Value="Right"/>
+              <Setter TargetName="dot" Property="Fill" Value="#08090A"/>
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value></Setter>
     </Style>
     <Style TargetType="TextBox">
-      <Setter Property="Foreground" Value="#E6EAED"/><Setter Property="CaretBrush" Value="#FFE7B3"/>
+      <Setter Property="Foreground" Value="#ECEEF1"/><Setter Property="CaretBrush" Value="#D5DAE0"/>
       <Setter Property="Template"><Setter.Value>
         <ControlTemplate TargetType="TextBox">
-          <Border x:Name="b" Background="#0D1115" BorderBrush="#3A4651" BorderThickness="1" CornerRadius="6" Padding="8,7">
+          <Border x:Name="b" Background="#99000000" BorderBrush="#30FFFFFF" BorderThickness="1" CornerRadius="4" Padding="9,7">
             <ScrollViewer x:Name="PART_ContentHost"/>
           </Border>
           <ControlTemplate.Triggers>
-            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#FFE7B3"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#D5DAE0"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value></Setter>
@@ -658,24 +692,24 @@ $xaml = @'
       <Setter Property="Template"><Setter.Value>
         <ControlTemplate TargetType="Slider">
           <Grid Height="24" Background="Transparent">
-            <Border Height="4" CornerRadius="2" Background="#3A4651"/>
+            <Border Height="4" CornerRadius="2" Background="#2C3035"/>
             <Track x:Name="PART_Track">
               <Track.DecreaseRepeatButton><RepeatButton Style="{StaticResource Blank}" Command="Slider.DecreaseLarge"/></Track.DecreaseRepeatButton>
               <Track.IncreaseRepeatButton><RepeatButton Style="{StaticResource Blank}" Command="Slider.IncreaseLarge"/></Track.IncreaseRepeatButton>
-              <Track.Thumb><Thumb Cursor="Hand"><Thumb.Template><ControlTemplate TargetType="Thumb"><Ellipse Width="18" Height="18" Fill="#FFE7B3"/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+              <Track.Thumb><Thumb Cursor="Hand"><Thumb.Template><ControlTemplate TargetType="Thumb"><Ellipse Width="18" Height="18" Fill="#ECEEF1"/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
             </Track>
           </Grid>
         </ControlTemplate>
       </Setter.Value></Setter>
     </Style>
     <Style TargetType="ScrollBar">
-      <Setter Property="Width" Value="8"/><Setter Property="MinWidth" Value="8"/>
+      <Setter Property="Width" Value="6"/><Setter Property="MinWidth" Value="6"/>
       <Setter Property="Template"><Setter.Value>
         <ControlTemplate TargetType="ScrollBar">
           <Track x:Name="PART_Track" IsDirectionReversed="True">
             <Track.DecreaseRepeatButton><RepeatButton Style="{StaticResource Blank}" Command="ScrollBar.PageUpCommand"/></Track.DecreaseRepeatButton>
             <Track.IncreaseRepeatButton><RepeatButton Style="{StaticResource Blank}" Command="ScrollBar.PageDownCommand"/></Track.IncreaseRepeatButton>
-            <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb"><Border CornerRadius="4" Background="#4A5763"/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+            <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb"><Border CornerRadius="3" Background="#4A4F55"/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
           </Track>
         </ControlTemplate>
       </Setter.Value></Setter>
@@ -683,98 +717,114 @@ $xaml = @'
     <Style TargetType="ProgressBar">
       <Setter Property="Template"><Setter.Value>
         <ControlTemplate TargetType="ProgressBar">
-          <Grid><Border x:Name="PART_Track" CornerRadius="2" Background="#3A4651"/><Border x:Name="PART_Indicator" CornerRadius="2" Background="#F2A65A" HorizontalAlignment="Left"/></Grid>
+          <Grid><Border x:Name="PART_Track" Background="#2C3035"/><Border x:Name="PART_Indicator" Background="#C6D478" HorizontalAlignment="Left"/></Grid>
         </ControlTemplate>
       </Setter.Value></Setter>
     </Style>
   </Window.Resources>
 
-  <Grid Background="#0D1115">
-    <Grid.Clip><RectangleGeometry Rect="0,0,1000,600" RadiusX="12" RadiusY="12"/></Grid.Clip>
-    <!-- ulica: zdjęcie z prawej, na nim deszcz, a z lewej noc przechodząca w kadr -->
-    <Border x:Name="Hero" Width="740" HorizontalAlignment="Right"/>
-    <Canvas x:Name="Rain" IsHitTestVisible="False"/>
-    <Rectangle Width="420" HorizontalAlignment="Left" IsHitTestVisible="False">
+  <Grid>
+    <!-- pantera na całe okno: zdjęcie od razu, film po chwili -->
+    <Border x:Name="Hero"/>
+    <MediaElement x:Name="Film" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center" LoadedBehavior="Manual" UnloadedBehavior="Close" IsMuted="True" Opacity="0" IsHitTestVisible="False"/>
+    <Rectangle Width="640" HorizontalAlignment="Left" IsHitTestVisible="False">
       <Rectangle.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-        <GradientStop Color="#FF0D1115" Offset="0"/><GradientStop Color="#FF0D1115" Offset="0.62"/><GradientStop Color="#A60D1115" Offset="0.8"/><GradientStop Color="#000D1115" Offset="1"/>
+        <GradientStop Color="#F2050607" Offset="0"/><GradientStop Color="#B8050607" Offset="0.45"/><GradientStop Color="#00050607" Offset="1"/>
       </LinearGradientBrush></Rectangle.Fill>
     </Rectangle>
-    <Rectangle x:Name="Shade" Fill="#E00D1115" Margin="260,0,0,0" IsHitTestVisible="False" Visibility="Collapsed"/>
-    <Border x:Name="TitleBar" Background="Transparent" Height="52" VerticalAlignment="Top">
-      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,12,0">
-        <Button x:Name="Min" Content="&#x2013;" ToolTip="Minimalizuj" Background="#990D1115" Padding="13,4" Margin="0,0,6,0"/>
-        <Button x:Name="Close" Content="&#x2715;" ToolTip="Zamknij" Background="#990D1115" Padding="13,4"/>
-      </StackPanel>
+    <Rectangle Height="260" VerticalAlignment="Bottom" IsHitTestVisible="False">
+      <Rectangle.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#00050607" Offset="0"/><GradientStop Color="#F5050607" Offset="0.85"/></LinearGradientBrush></Rectangle.Fill>
+    </Rectangle>
+    <Rectangle x:Name="Shade" Fill="#73050607" IsHitTestVisible="False" Visibility="Collapsed"/>
+
+    <Border x:Name="TitleBar" Height="76" VerticalAlignment="Top">
+      <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#CC050607" Offset="0"/><GradientStop Color="#00050607" Offset="1"/></LinearGradientBrush></Border.Background>
+      <DockPanel Margin="32,0,18,0">
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+          <Button x:Name="Min" Style="{StaticResource Plain}" Content="&#x2013;" ToolTip="Minimalizuj"/>
+          <Button x:Name="Close" Style="{StaticResource Plain}" Content="&#x2715;" ToolTip="Zamknij"/>
+        </StackPanel>
+        <Image x:Name="Logo" Width="44" Height="44" Margin="0,0,20,0" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+          <RadioButton x:Name="NavPlay" Style="{StaticResource Nav}" Content="Start" IsChecked="True"/>
+          <RadioButton x:Name="NavMods" Style="{StaticResource Nav}" Content="Mody"/>
+          <RadioButton x:Name="NavSettings" Style="{StaticResource Nav}" Content="Ustawienia"/>
+          <RadioButton x:Name="NavRepair" Style="{StaticResource Nav}" Content="Naprawa"/>
+        </StackPanel>
+      </DockPanel>
     </Border>
 
-    <DockPanel Width="250" HorizontalAlignment="Left" Margin="28,28,0,24">
-      <TextBlock DockPanel.Dock="Top" Text="Black&#x0a;Panther" IsHitTestVisible="False" FontFamily="Bahnschrift, Segoe UI" FontWeight="Bold" FontSize="40" LineHeight="38" LineStackingStrategy="BlockLineHeight"/>
-      <TextBlock x:Name="Version" DockPanel.Dock="Top" Foreground="#9DA9B3" Margin="1,10,0,24"/>
-      <StackPanel DockPanel.Dock="Bottom">
-        <TextBlock x:Name="LoginState" TextWrapping="Wrap" FontSize="13" Margin="0,0,0,12"/>
-        <Button x:Name="Play" Content="Graj" Height="60" FontFamily="Bahnschrift, Segoe UI" FontSize="24" FontWeight="Bold" Background="#FFE7B3" Foreground="#0D1115">
-          <Button.Effect><DropShadowEffect Color="#FFE7B3" BlurRadius="34" ShadowDepth="0" Opacity="0.32"/></Button.Effect>
-        </Button>
-        <Grid Height="4" Margin="0,14,0,8"><ProgressBar x:Name="Progress" Visibility="Collapsed"/></Grid>
-        <TextBlock x:Name="Status" Text="Gotowe do startu" Foreground="#9DA9B3" FontSize="13" Height="36" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"/>
+    <Grid Margin="36,88,36,118">
+      <StackPanel x:Name="PagePlay" VerticalAlignment="Bottom" HorizontalAlignment="Left" Width="450">
+        <TextBlock Text="Black&#x0a;Panther" FontWeight="SemiBold" FontSize="86" LineHeight="78" LineStackingStrategy="BlockLineHeight" Margin="-4,0,0,0">
+          <TextBlock.Foreground><LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#FFFFFF" Offset="0.08"/><GradientStop Color="#9BA1A9" Offset="0.46"/><GradientStop Color="#F1F3F5" Offset="0.56"/><GradientStop Color="#6D737B" Offset="0.98"/>
+          </LinearGradientBrush></TextBlock.Foreground>
+          <TextBlock.Effect><DropShadowEffect Color="#000000" BlurRadius="30" ShadowDepth="4" Direction="270" Opacity="0.95"/></TextBlock.Effect>
+        </TextBlock>
+        <TextBlock x:Name="Version" Foreground="#B4BAC1" FontSize="17" Margin="0,14,0,0"/>
+        <TextBlock x:Name="LoginState" TextWrapping="Wrap" FontSize="14" Margin="0,22,0,0"/>
+        <TextBlock TextWrapping="Wrap" Margin="0,4,0,0" FontSize="14" LineHeight="20" Foreground="#8C9198" MaxWidth="400" HorizontalAlignment="Left"
+          Text="Konto Microsoft podłączysz w menu gry, ikoną kont pod przyciskami. Bez niego nie wejdziesz na serwery online."/>
+        <TextBlock x:Name="News" TextWrapping="Wrap" Margin="0,12,0,0" FontSize="14" Foreground="#C6D478" Visibility="Collapsed"/>
       </StackPanel>
-      <StackPanel Margin="-2,0,0,0">
-        <RadioButton x:Name="NavPlay" Style="{StaticResource Nav}" Content="Start" IsChecked="True"/>
-        <RadioButton x:Name="NavMods" Style="{StaticResource Nav}" Content="Mody"/>
-        <RadioButton x:Name="NavSettings" Style="{StaticResource Nav}" Content="Ustawienia"/>
-        <RadioButton x:Name="NavRepair" Style="{StaticResource Nav}" Content="Naprawa"/>
+
+      <Border x:Name="Sheet" HorizontalAlignment="Left" Width="640" Background="#D9060708" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="6" Padding="24,20" Visibility="Collapsed">
+        <Grid>
+          <DockPanel x:Name="PageMods" Visibility="Collapsed">
+            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="-14,-8,0,14">
+              <RadioButton x:Name="TabUser" Style="{StaticResource Nav}" GroupName="mods" Content="Twoje mody" IsChecked="True"/>
+              <RadioButton x:Name="TabBuiltIn" Style="{StaticResource Nav}" GroupName="mods" Content="Mody paczki"/>
+            </StackPanel>
+            <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+              <Button x:Name="OpenFolder" Content="Otwórz folder" Margin="0,0,10,0"/>
+              <Button x:Name="AddMods" Style="{StaticResource Primary}" Content="Dodaj mody"/>
+            </StackPanel>
+            <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="ModList"/></ScrollViewer>
+          </DockPanel>
+
+          <StackPanel x:Name="PageSettings" Visibility="Collapsed">
+            <TextBlock x:Name="RamText" Margin="0,0,0,4"/>
+            <Slider x:Name="Ram" Minimum="2048" Maximum="16384" TickFrequency="256" IsSnapToTickEnabled="True" SmallChange="256" LargeChange="1024"/>
+            <TextBlock Text="Rozdzielczość okna gry" Margin="0,16,0,6"/>
+            <StackPanel Orientation="Horizontal">
+              <TextBox x:Name="Width" Width="110"/><TextBlock Text="×" Margin="12,8"/><TextBox x:Name="Height" Width="110"/>
+            </StackPanel>
+            <TextBlock Text="Argumenty JVM" Margin="0,16,0,6"/>
+            <TextBox x:Name="Jvm"/>
+            <TextBlock Text="Komenda przed uruchomieniem" Margin="0,16,0,6"/>
+            <TextBox x:Name="PreLaunch"/>
+            <DockPanel Margin="0,22,0,0" LastChildFill="False">
+              <CheckBox x:Name="Gpu" Content="Preferuj dedykowaną kartę graficzną" VerticalAlignment="Center"/>
+              <Button x:Name="Save" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Zapisz ustawienia"/>
+            </DockPanel>
+          </StackPanel>
+
+          <StackPanel x:Name="PageRepair" Visibility="Collapsed">
+            <TextBlock Text="Co naprawić?" FontWeight="SemiBold" FontSize="24" Margin="0,0,0,14"/>
+            <CheckBox x:Name="FixGame" Content="Sprawdź i pobierz ponownie pliki Minecrafta" Margin="0,9"/>
+            <CheckBox x:Name="FixMods" Content="Zainstaluj ponownie mody paczki" Margin="0,9"/>
+            <CheckBox x:Name="FixOptions" Content="Zresetuj ustawienia gry (powstanie kopia)" Margin="0,9"/>
+            <CheckBox x:Name="FixTemp" Content="Usuń pliki tymczasowe i logi" Margin="0,9"/>
+            <CheckBox x:Name="FixPacks" Content="Wyłącz paczki zasobów" Margin="0,9"/>
+            <StackPanel Orientation="Horizontal" Margin="0,24,0,0">
+              <Button x:Name="Repair" Style="{StaticResource Primary}" Content="Napraw"/>
+              <Button x:Name="Logs" Content="Kopiuj logi" Margin="10,0,0,0"/>
+            </StackPanel>
+          </StackPanel>
+        </Grid>
+      </Border>
+    </Grid>
+
+    <DockPanel VerticalAlignment="Bottom" Margin="36,0,36,30">
+      <Button x:Name="Play" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Graj" Width="230" Height="64" FontSize="27">
+        <Button.Effect><DropShadowEffect Color="#D5DAE0" BlurRadius="38" ShadowDepth="0" Opacity="0.28"/></Button.Effect>
+      </Button>
+      <StackPanel VerticalAlignment="Center" Margin="0,0,40,0">
+        <TextBlock x:Name="Status" Text="Gotowe do startu" Foreground="#B4BAC1" FontSize="14" MaxHeight="40" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"/>
+        <Grid Height="3" Margin="0,10,0,0"><ProgressBar x:Name="Progress" Visibility="Collapsed"/></Grid>
       </StackPanel>
     </DockPanel>
-
-    <Grid Margin="324,60,32,26">
-      <Grid x:Name="PagePlay">
-        <Border VerticalAlignment="Top" HorizontalAlignment="Right" Width="330" Background="#D90D1115" CornerRadius="8" Padding="18,14">
-          <StackPanel>
-            <TextBlock Text="Zaloguj się w grze" FontFamily="Bahnschrift, Segoe UI" FontSize="18"/>
-            <TextBlock TextWrapping="Wrap" Margin="0,6,0,0" FontSize="13" LineHeight="19" Foreground="#C3CBD1" Text="Gra startuje bez konta. Kliknij ikonę kont w menu Minecrafta i zaloguj się kontem Microsoft. Bez logowania nie wejdziesz na serwery online."/>
-            <TextBlock x:Name="News" TextWrapping="Wrap" Margin="0,10,0,0" FontSize="13" Foreground="#F2A65A" Visibility="Collapsed"/>
-          </StackPanel>
-        </Border>
-        <Button x:Name="Logs" Content="Kopiuj logi" HorizontalAlignment="Right" VerticalAlignment="Bottom"/>
-      </Grid>
-
-      <DockPanel x:Name="PageMods" Visibility="Collapsed">
-        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,12">
-          <RadioButton x:Name="TabUser" Style="{StaticResource Nav}" GroupName="mods" Content="Twoje mody" IsChecked="True"/>
-          <RadioButton x:Name="TabBuiltIn" Style="{StaticResource Nav}" GroupName="mods" Content="Mody paczki" Margin="10,0"/>
-        </StackPanel>
-        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
-          <Button x:Name="OpenFolder" Content="Otwórz folder" Margin="0,0,10,0"/>
-          <Button x:Name="AddMods" Content="Dodaj mody" Background="#FFE7B3" Foreground="#0D1115"/>
-        </StackPanel>
-        <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="ModList"/></ScrollViewer>
-      </DockPanel>
-
-      <StackPanel x:Name="PageSettings" Visibility="Collapsed">
-        <TextBlock x:Name="RamText" Margin="0,0,0,6"/>
-        <Slider x:Name="Ram" Minimum="2048" Maximum="16384" TickFrequency="256" IsSnapToTickEnabled="True" SmallChange="256" LargeChange="1024"/>
-        <TextBlock Text="Rozdzielczość" Margin="0,18,0,6"/>
-        <StackPanel Orientation="Horizontal">
-          <TextBox x:Name="Width" Width="110"/><TextBlock Text="×" Margin="12,8"/><TextBox x:Name="Height" Width="110"/>
-        </StackPanel>
-        <TextBlock Text="Argumenty JVM" Margin="0,18,0,6"/>
-        <TextBox x:Name="Jvm"/>
-        <TextBlock Text="Komenda przed uruchomieniem" Margin="0,18,0,6"/>
-        <TextBox x:Name="PreLaunch"/>
-        <CheckBox x:Name="Gpu" Content="Preferuj dedykowaną kartę graficzną" Margin="0,22,0,0" HorizontalAlignment="Left"/>
-        <Button x:Name="Save" Content="Zapisz ustawienia" HorizontalAlignment="Right" Margin="0,16,0,0" Background="#FFE7B3" Foreground="#0D1115"/>
-      </StackPanel>
-
-      <StackPanel x:Name="PageRepair" Visibility="Collapsed">
-        <TextBlock Text="Co naprawić?" FontFamily="Bahnschrift, Segoe UI" FontSize="24" Margin="0,0,0,18"/>
-        <CheckBox x:Name="FixGame" Content="Sprawdź i pobierz ponownie pliki Minecrafta" Margin="0,9"/>
-        <CheckBox x:Name="FixMods" Content="Zainstaluj ponownie mody paczki" Margin="0,9"/>
-        <CheckBox x:Name="FixOptions" Content="Zresetuj ustawienia gry (powstanie kopia)" Margin="0,9"/>
-        <CheckBox x:Name="FixTemp" Content="Usuń pliki tymczasowe i logi" Margin="0,9"/>
-        <CheckBox x:Name="FixPacks" Content="Wyłącz paczki zasobów" Margin="0,9"/>
-        <Button x:Name="Repair" Content="Napraw" HorizontalAlignment="Left" Margin="0,24,0,0" Background="#FFE7B3" Foreground="#0D1115"/>
-      </StackPanel>
-    </Grid>
   </Grid>
 </Window>
 '@
@@ -784,53 +834,36 @@ catch { [Windows.MessageBox]::Show($_.Exception.Message, 'Black Panther') | Out-
 $ui = @{}
 foreach ($m in [regex]::Matches($xaml, 'x:Name="([A-Z][a-z]\w*)"')) { $n = $m.Groups[1].Value; $ui[$n] = $win.FindName($n) }
 
-if (Test-Path -LiteralPath "$root\bg.png") {
-    $art = New-Object Windows.Media.ImageBrush
-    # OnLoad nie blokuje pliku, więc aktualizacja może podmienić tło
+# Obrazy, czcionka i film leżą w folderze "tlo". Bez nich (świeża aktualizacja) okno jest po prostu czarne.
+$art = "$root\tlo"
+function Get-Picture($path) {
+    # OnLoad nie blokuje pliku, więc aktualizacja może go podmienić
     $image = New-Object Windows.Media.Imaging.BitmapImage
-    $image.BeginInit(); $image.CacheOption = 'OnLoad'; $image.UriSource = [Uri]"$root\bg.png"; $image.EndInit()
-    $art.ImageSource = $image
-    $art.Stretch = 'UniformToFill'
-    $ui.Hero.Background = $art
+    $image.BeginInit(); $image.CacheOption = 'OnLoad'; $image.UriSource = [Uri]$path; $image.EndInit()
+    return $image
 }
-
-# Deszcz: kafelek z losowymi smugami przesuwany w pętli. Dalsza warstwa jest drobna i wolniejsza, bliższa dłuższa i szybsza.
-function Add-Rain($count, $length, $thickness, $opacity, $seconds) {
-    $size = 512
-    $visual = New-Object Windows.Media.DrawingVisual
-    $dc = $visual.RenderOpen()
-    $rand = New-Object Random
-    foreach ($i in 1..$count) {
-        $x = $rand.Next(2, $size - 2); $y = $rand.Next(0, $size); $len = $length * (0.6 + 0.8 * $rand.NextDouble())
-        $alpha = [byte](255 * $opacity * (0.5 + 0.5 * $rand.NextDouble()))
-        $fade = New-Object Windows.Media.LinearGradientBrush ([Windows.Media.Color]::FromArgb(0, 214, 226, 236)), ([Windows.Media.Color]::FromArgb($alpha, 214, 226, 236)), 90
-        # druga kopia o kafelek wyżej domyka smugi przecięte krawędzią
-        foreach ($top in $y, ($y - $size)) { $dc.DrawRectangle($fade, $null, (New-Object Windows.Rect $x, $top, $thickness, $len)) }
-    }
-    $dc.Close()
-    $bitmap = New-Object Windows.Media.Imaging.RenderTargetBitmap $size, $size, 96, 96, ([Windows.Media.PixelFormats]::Pbgra32)
-    $bitmap.Render($visual); $bitmap.Freeze()
-    $brush = New-Object Windows.Media.ImageBrush $bitmap
-    $brush.TileMode = 'Tile'; $brush.ViewportUnits = 'Absolute'; $brush.Viewport = New-Object Windows.Rect 0, 0, $size, $size
-    $layer = New-Object Windows.Shapes.Rectangle -Property @{ Width = 1300; Height = 1400; Fill = $brush; CacheMode = (New-Object Windows.Media.BitmapCache) }
-    [Windows.Controls.Canvas]::SetLeft($layer, -150); [Windows.Controls.Canvas]::SetTop($layer, -620)
-    $move = New-Object Windows.Media.TranslateTransform
-    $group = New-Object Windows.Media.TransformGroup
-    $group.Children.Add($move)
-    $group.Children.Add((New-Object Windows.Media.RotateTransform 7, 650, 700))
-    $layer.RenderTransform = $group
-    [void]$ui.Rain.Children.Add($layer)
-    # szanuje wyłączone animacje w Windows
-    if ([Windows.SystemParameters]::ClientAreaAnimation) {
-        $fall = New-Object Windows.Media.Animation.DoubleAnimation 0, $size, ([Windows.Duration][TimeSpan]::FromSeconds($seconds))
-        $fall.RepeatBehavior = [Windows.Media.Animation.RepeatBehavior]::Forever
-        [Windows.Media.Animation.Timeline]::SetDesiredFrameRate($fall, 40)
-        $move.BeginAnimation([Windows.Media.TranslateTransform]::YProperty, $fall)
-    }
+$win.FontFamily = if (Test-Path -LiteralPath "$art\ChakraPetch-Medium.ttf") {
+    New-Object Windows.Media.FontFamily ([Uri]"$art\"), './#Chakra Petch, Segoe UI'
+} else { New-Object Windows.Media.FontFamily 'Bahnschrift, Segoe UI' }
+if (Test-Path -LiteralPath "$art\panther.ico") { $win.Icon = Get-Picture "$art\panther.ico" }
+if (Test-Path -LiteralPath "$art\logo.png") { $ui.Logo.Source = Get-Picture "$art\logo.png" }
+if (Test-Path -LiteralPath "$art\pantera.jpg") {
+    $ui.Hero.Background = New-Object Windows.Media.ImageBrush (Get-Picture "$art\pantera.jpg") -Property @{ Stretch = 'UniformToFill' }
 }
-Add-Rain 130 22 1 0.30 1.1
-Add-Rain 34 62 1.4 0.38 0.65
-
+# Film tylko przy włączonych animacjach w Windows; gdy karta albo system go nie odtworzy, zostaje zdjęcie.
+if ((Test-Path -LiteralPath "$art\pantera.mp4") -and [Windows.SystemParameters]::ClientAreaAnimation) {
+    $ui.Film.Add_MediaOpened({ $ui.Film.BeginAnimation([Windows.UIElement]::OpacityProperty, (New-Object Windows.Media.Animation.DoubleAnimation 1, ([Windows.Duration][TimeSpan]::FromSeconds(0.8)))) })
+    $ui.Film.Add_MediaEnded({ $ui.Film.Position = [TimeSpan]::FromMilliseconds(1); $ui.Film.Play() })
+    $ui.Film.Add_MediaFailed({ $ui.Film.Visibility = 'Collapsed' })
+    $ui.Film.Source = [Uri]"$art\pantera.mp4"
+    $ui.Film.Play()
+    # zminimalizowane okno nie zużywa karty graficznej
+    $win.Add_StateChanged({ if ($win.WindowState -eq 'Minimized') { $ui.Film.Pause() } else { $ui.Film.Play() } })
+}
+$win.Add_SourceInitialized({
+    $round = 2
+    try { [void]$dwm::DwmSetWindowAttribute((New-Object Windows.Interop.WindowInteropHelper $win).Handle, 33, [ref]$round, 4) } catch { }
+})
 $ui.Version.Text = "Minecraft $($cfg.minecraft) z Fabric"
 $ui.Ram.Value = $settings.ram
 $ui.RamText.Text = "Pamięć RAM: $([int]$ui.Ram.Value) MB"
@@ -848,7 +881,7 @@ function Invoke-Safe([scriptblock]$action) {
 }
 
 function Show-Page($name) {
-    $ui.Shade.Visibility = if ($name -eq 'Play') { 'Collapsed' } else { 'Visible' }
+    $ui.Shade.Visibility = $ui.Sheet.Visibility = if ($name -eq 'Play') { 'Collapsed' } else { 'Visible' }
     foreach ($p in 'Play','Mods','Settings','Repair') { $ui["Page$p"].Visibility = if ($p -eq $name) { 'Visible' } else { 'Collapsed' } }
     Update-LoginPanel
 }
@@ -864,12 +897,12 @@ function Update-ModList {
         Get-ChildItem -LiteralPath $modsDir -File | Where-Object { $_.Name -match '\.jar(\.disabled)?$' -and ($pack -contains ($_.Name -replace '\.disabled$', '')) -eq $builtIn }
     })
     if (-not $files) {
-        $empty = New-Object Windows.Controls.TextBlock -Property @{ Margin = '4,20'; Foreground = '#9DA9B3' }
+        $empty = New-Object Windows.Controls.TextBlock -Property @{ Margin = '4,20'; Foreground = '#8C9198' }
         $empty.Text = if ($builtIn) { 'Mody paczki pojawią się po pierwszym uruchomieniu.' } else { 'Brak własnych modów. Kliknij "Dodaj mody".' }
         [void]$ui.ModList.Children.Add($empty)
     }
     foreach ($f in $files) {
-        $row = New-Object Windows.Controls.Border -Property @{ Background = '#1A2229'; CornerRadius = 6; Padding = '14,9'; Margin = '0,0,8,6' }
+        $row = New-Object Windows.Controls.Border -Property @{ Background = '#14FFFFFF'; CornerRadius = 4; Padding = '14,9'; Margin = '0,0,8,6' }
         $dock = New-Object Windows.Controls.DockPanel
         $row.Child = $dock
         $label = $f.Name -replace '\.jar(\.disabled)?$', ''
