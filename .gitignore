@@ -1,0 +1,10 @@
+# dane gracza (swiaty, zapisane konta) i pobrana gra
+/game/
+/game.import/
+/runtime/
+# ustawienia tego komputera
+/settings.json
+/multimc.txt
+/ram.txt
+*.stary.ps1
+*.tmp
