@@ -115,7 +115,7 @@ function Assert-CanPlay {
 }
 # ---------------------------------------------------------------- ustawienia
 $settingsFile = "$root\settings.json"
-$settings = @{ ram = 4096; multiRam = 1024; width = 1280; height = 720; jvm = ''; prelaunch = ''; gpu = $false; discord = $true; profile = '' }
+$settings = @{ ram = 4096; altRam = 512; width = 1280; height = 720; jvm = ''; prelaunch = ''; gpu = $false; discord = $true; profile = '' }
 if (Test-Path -LiteralPath "$root\ram.txt") { $settings.ram = [int](Get-Content -LiteralPath "$root\ram.txt") }
 if (Test-Path -LiteralPath $settingsFile) {
     try {
@@ -130,7 +130,7 @@ function Save-Settings {
         throw 'Podaj poprawną rozdzielczość (minimum 320 x 240).'
     }
     $script:gpuBefore = $settings.gpu
-    if ($current.multi) { $settings.multiRam = [int]$ui.Ram.Value } elseif ($current.builtIn) { $settings.ram = [int]$ui.Ram.Value } else { $current.ram = [int]$ui.Ram.Value; Save-Profile $current }
+    if ($current.multi) { $settings.altRam = [int]$ui.Ram.Value } elseif ($current.builtIn) { $settings.ram = [int]$ui.Ram.Value } else { $current.ram = [int]$ui.Ram.Value; Save-Profile $current }
     $settings.width = $w; $settings.height = $h
     $settings.jvm = $ui.Jvm.Text.Trim()
     $settings.prelaunch = $ui.PreLaunch.Text.Trim()
@@ -271,7 +271,7 @@ $loaderNames = @{ vanilla = 'bez modów'; fabric = 'Fabric'; quilt = 'Quilt'; ne
 $builtInId = 'blackpanther'
 # Kropka na początku: żaden profil gracza nie dostanie takiej nazwy folderu
 $multiDir = "$profilesDir\.multikonta"
-$multiMax = 8
+$multiMax = 16
 
 function Get-Profiles {
     [pscustomobject]@{ id = $builtInId; name = 'Black Panther'; minecraft = $cfg.minecraft; loader = 'fabric'; loaderVersion = ''; ram = 0
@@ -295,7 +295,7 @@ function Save-Profile($p) {
     [IO.File]::WriteAllText("$($p.dir)\profile.json", ($p | Select-Object name, minecraft, loader, loaderVersion, ram, client, modpack, icon, warned | ConvertTo-Json), $utf8)
 }
 function Get-LoaderText($p) { if ($p.loader -eq 'vanilla') { 'bez modów' } else { "z $($loaderNames[$p.loader])" } }
-function Get-Ram { if ($current.multi) { $settings.multiRam } elseif ($current.builtIn -or $current.ram -lt 1024) { $settings.ram } else { $current.ram } }
+function Get-Ram { if ($current.multi) { $settings.altRam } elseif ($current.builtIn -or $current.ram -lt 1024) { $settings.ram } else { $current.ram } }
 
 # Od tej chwili Graj, Mody, Ustawienia i Naprawa dotyczą wybranego profilu
 function Select-Profile($p) {
@@ -322,15 +322,15 @@ function Read-Slots {
 }
 function Get-FreeSlot { foreach ($n in 1..$multiMax) { if (-not $slots.ContainsKey($n)) { return $n } }; return 0 }
 
-$multiOptions = 'renderDistance:4', 'simulationDistance:5', 'entityDistanceScaling:0.5', 'maxFps:60', 'enableVsync:false', 'graphicsPreset:"custom"', 'ao:false', 'biomeBlendRadius:0',
+$multiOptions = 'renderDistance:2', 'simulationDistance:5', 'entityDistanceScaling:0.5', 'maxFps:60', 'enableVsync:false', 'graphicsPreset:"custom"', 'ao:false', 'biomeBlendRadius:0',
     'chunkSectionFadeInTime:0.0', 'cutoutLeaves:false', 'entityShadows:false', 'mipmapLevels:0', 'maxAnisotropyBit:1', 'textureFiltering:0', 'improvedTransparency:false', 'particles:2', 'renderClouds:"false"', 'vignette:false',
     'weatherRadius:3', 'menuBackgroundBlurriness:0', 'prioritizeChunkUpdates:0', 'guiScale:2', 'fullscreen:false', 'pauseOnLostFocus:false', 'inactivityFpsLimit:"minimized"', 'bobView:false',
     'soundCategory_master:0.3', 'soundCategory_music:0.0', 'tutorialStep:none', 'skipMultiplayerWarning:true', 'joinedFirstServer:true', 'onboardAccessibility:false', 'realmsNotifications:false'
-# Dynamic FPS: okno w tle rysuje 5 klatek, zminimalizowane żadnej. Mniej niż 2 klatki w tle spowalniałyby samą grę.
+# Dynamic FPS: okno w tle rysuje 3 klatki, zminimalizowane żadnej. Mniej niż 2 klatki w tle spowalniałyby samą grę.
 $multiFps = @{ enabled = $true; idle = @{ timeout = 0; condition = 'none' }; download_natives = $false; battery_tracker = @{ enabled = $false }
     states = @{
         hovered = @{ frame_rate_target = 15; enable_vsync = 'false'; volume_multipliers = @{ master = 0.0 } }
-        unfocused = @{ frame_rate_target = 5; enable_vsync = 'false'; volume_multipliers = @{ master = 0.0 }; show_toasts = $false }
+        unfocused = @{ frame_rate_target = 3; enable_vsync = 'false'; volume_multipliers = @{ master = 0.0 }; show_toasts = $false }
         invisible = @{ frame_rate_target = 0; enable_vsync = 'false'; volume_multipliers = @{ master = 0.0 }; show_toasts = $false } } } | ConvertTo-Json -Depth 5
 
 # Ustawienia powstają tylko wtedy, gdy ich brakuje, żeby zmiany gracza zostały
@@ -355,6 +355,13 @@ function Initialize-Slot($n) {
             }
             [IO.File]::WriteAllLines("$dir\options.txt", [string[]]$lines, $utf8)
         }
+    }
+    # konta z wersji 2.5 raz dostają oszczędniejsze ustawienia; późniejsze zmiany gracza zostają
+    if (-not (Test-Path -LiteralPath "$dir\config\bp-multi.txt")) {
+        $lines = @([IO.File]::ReadAllLines("$dir\options.txt")) -replace '^renderDistance:4$', 'renderDistance:2'
+        [IO.File]::WriteAllLines("$dir\options.txt", [string[]]$lines, $utf8)
+        [IO.File]::WriteAllText("$dir\config\dynamic_fps.json", $multiFps, $utf8)
+        [IO.File]::WriteAllText("$dir\config\bp-multi.txt", '2', $utf8)
     }
     if (-not (Test-Path -LiteralPath "$dir\config\dynamic_fps.json")) { [IO.File]::WriteAllText("$dir\config\dynamic_fps.json", $multiFps, $utf8) }
     return $dir
@@ -391,9 +398,10 @@ function Start-Slot($info) {
     Read-Slots
     $n = Get-FreeSlot
     if (-not $n) { throw "Działa już $multiMax kont. Zamknij któreś, żeby włączyć następne." }
-    # gra zajmuje więcej, niż ma pamięci na swoje dane
-    $free = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1024
-    if ($free -lt $settings.multiRam * 1.6 -and -not (Confirm-Action "Zostało $([int]$free) MB wolnej pamięci. Następne konto może spowolnić komputer." 'Włącz mimo to' 'Anuluj' 'Mało wolnej pamięci RAM')) { return }
+    # w tle okno zajmuje mało RAM, ale przy starcie potrzebuje więcej; liczy się też miejsce razem z plikiem wymiany
+    $os = Get-CimInstance Win32_OperatingSystem
+    $free = [Math]::Min($os.FreePhysicalMemory, $os.FreeVirtualMemory) / 1024
+    if ($free -lt $settings.altRam + 800 -and -not (Confirm-Action "Zostało $([int]$free) MB wolnej pamięci. Następne konto może spowolnić komputer." 'Włącz mimo to' 'Anuluj' 'Mało wolnej pamięci RAM')) { return }
     $dir = Initialize-Slot $n
     Set-Status "Włączam konto $n..."
     $process = Start-Game $info $dir $n
@@ -688,8 +696,8 @@ function Start-Game($info, $folder = $game, $slot = 0) {
         $i = [Array]::IndexOf($gameArgs, $skip)
         if ($i -ge 0) { $gameArgs = @($gameArgs | Select-Object -Index (@(0..($gameArgs.Count - 1)) -ne $i -ne ($i + 1))) }
     }
-    # Multikonta: mała pamięć, którą Java oddaje systemowi, i najwyżej dwa rdzenie na okno
-    $memory = if ($slot) { "-Xms256M", "-Xmx$(Get-Ram)M", '-XX:+UseSerialGC', '-XX:MinHeapFreeRatio=10', '-XX:MaxHeapFreeRatio=25', '-XX:+UseStringDeduplication', '-XX:ActiveProcessorCount=2', "-Dbp.konto=$slot", "-Dfabric.modsFolder=$game\mods" } else { "-Xms1024M", "-Xmx$(Get-Ram)M" }
+    # Multikonta: mała pamięć, którą Java oddaje systemowi, najwyżej dwa rdzenie na okno i prostsza kompilacja kodu
+    $memory = if ($slot) { "-Xms64M", '-XX:MaxNewSize=64M', '-XX:TieredStopAtLevel=1', '-XX:ReservedCodeCacheSize=96M', '-Xss512k', "-Xmx$(Get-Ram)M", '-XX:+UseSerialGC', '-XX:MinHeapFreeRatio=10', '-XX:MaxHeapFreeRatio=25', '-XX:+UseStringDeduplication', '-XX:ActiveProcessorCount=2', "-Dbp.konto=$slot", "-Dfabric.modsFolder=$game\mods" } else { "-Xms1024M", "-Xmx$(Get-Ram)M" }
     $size = if ($slot) { 854, 480 } else { $settings.width, $settings.height }
     $before = @($memory) + @($info.jvm) + @($info.log | Where-Object { $_ })
     $after = @($info.mainClass) + $gameArgs + @('--width', "$($size[0])", '--height', "$($size[1])")
@@ -1899,7 +1907,7 @@ function Update-ProfileUi {
     $ui.PickName.Text = $current.name
     $ui.PickText.Text = "Minecraft $($current.minecraft) $(Get-LoaderText $current)"
     $ram = Get-Ram
-    $ui.Ram.Minimum = if ($current.multi) { 768 } else { 2048 }
+    $ui.Ram.Minimum = if ($current.multi) { 512 } else { 2048 }
     $ui.Ram.Value = $ram
     Update-RamText
     $ui.TabBuiltIn.Visibility = if ($current.client) { 'Visible' } else { 'Collapsed' }

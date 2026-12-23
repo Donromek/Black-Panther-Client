@@ -31,8 +31,8 @@ Wbudowany profil **Multikonta** pozwala włączyć tę samą grę kilka razy nar
 3. W każdym oknie podłącz raz inne konto Microsoft. Okno z tym samym numerem będzie je pamiętać następnym razem.
 
 - Ten profil ma tylko mody zmniejszające zużycie komputera, bez radaru, HUD i animowanych teł.
-- Okno, w którym grasz, ma do 60 klatek na sekundę, okna w tle 5, a zminimalizowane nie są rysowane.
-- Jedno konto zajmuje około 1,3 GB pamięci RAM. Limit zmienisz w **Ustawieniach**, gdy wybrany jest ten profil.
+- Okno, w którym grasz, ma do 60 klatek na sekundę, okna w tle 3, a zminimalizowane nie są rysowane. Zasięg widzenia to 2 chunki, więcej ustawisz w opcjach gry.
+- Okno, które jest w tle, po chwili oddaje niepotrzebną pamięć RAM. Zostaje jej wtedy zwykle kilkaset MB na konto. Reszta trafia do pliku wymiany Windows, więc na dużo kont zostaw kilkanaście GB wolnego dysku systemowego. Naraz możesz mieć do 16 kont. Limit pamięci zmienisz w **Ustawieniach**, gdy wybrany jest ten profil.
 - Obok multikont możesz mieć włączony główny profil. Ma pierwszeństwo do procesora.
 - Niektóre serwery zabraniają gry na kilku kontach naraz. Sprawdź regulamin.
 
@@ -45,7 +45,7 @@ Wbudowany profil **Multikonta** pozwala włączyć tę samą grę kilka razy nar
 ## W grze
 
 - **Prawy Shift** otwiera menu Black Panther: moduły HUD (FPS, TPS, ping, zbroja, efekty mikstur z czasem, tablica wyników, cooldowny i inne), przełączniki modów, tła i wygląd.
-- **Radar** pokazuje znajomych, którzy są online, na ekranie i na liście po lewej. W zakładce Radar włączysz koordynaty przy znacznikach i na liście oraz ustawisz ich rozmiar.
+- **Radar** pokazuje znajomych, którzy są online, na ekranie i na liście po lewej. W zakładce Radar włączysz koordynaty przy znacznikach i na liście oraz ustawisz ich rozmiar. Cały radar włączysz i wyłączysz też klawiszem: ustaw go w **Opcje → Sterowanie → Przypisanie klawiszy**, pozycja **Włącz lub wyłącz Friend Radar**.
 - Rozmiar główek, strzałek, podpisów, listy znajomych i każdego modułu HUD zmienisz suwakami w ustawieniach radaru i modułów.
 - **Alarm zbroi** ostrzega, gdy część zbroi ma mało wytrzymałości. Próg i dźwięk ustawisz w jego ustawieniach.
 - **Fullbright** i **Cooldowny** są na początku wyłączone. Pierwszy włączysz w zakładce Mody albo własnym klawiszem ze sterowania, drugie w zakładce Moduły.
