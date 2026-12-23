@@ -779,7 +779,8 @@ function Install-Pack($old) {
     $missing = @()
     foreach ($m in $pack.mods) {
         if ($m.name -notmatch '^[\w\.\+\- ]+\.jar$' -or $m.url -notlike 'https://cdn.modrinth.com/*') { throw "Zły wpis w mods.json: $($m.name)" }
-        if ($own[$m.id]) { continue }
+        # "unless": mod gracza, który robi to samo (np. inny zoom na tym samym klawiszu)
+        if ($own[$m.id] -or @($m.unless | Where-Object { $_ -and $own[$_] })) { continue }
         $names += $m.name
         if ((Test-Path -LiteralPath "$modsDir\$($m.name).disabled") -or [BpFetcher]::Valid("$modsDir\$($m.name)", $m.sha1)) { continue }
         $fetch.Add($m.url, $m.name, $m.sha1, $m.size)

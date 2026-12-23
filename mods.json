@@ -26,6 +26,20 @@
     { "id": "nosigngui", "name": "nosigngui-fabric-4.2.0+1.21.11.jar", "size": 109878, "sha1": "31a8ef7daaa6191e05de886eead0d431428c4ed6",
       "url": "https://cdn.modrinth.com/data/CBK3ZZWD/versions/2VoKzoFu/nosigngui-fabric-4.2.0%2B1.21.11.jar" },
     { "id": "heartistica", "name": "heartistica-mc1.21.11-fabric-1.0.2.jar", "size": 158806, "sha1": "adc16efd08b55cdce06fe8f93047741525e46e92",
-      "url": "https://cdn.modrinth.com/data/LKglrRtV/versions/lX0TEUiP/heartistica-mc1.21.11-fabric-1.0.2.jar" }
+      "url": "https://cdn.modrinth.com/data/LKglrRtV/versions/lX0TEUiP/heartistica-mc1.21.11-fabric-1.0.2.jar" },
+    { "id": "sodium", "name": "sodium-fabric-0.8.15+mc1.21.11.jar", "size": 1915377, "sha1": "16491ddd2d516aef2d1c59a018630883911e3ff4", "unless": ["vulkanmod", "canvas", "optifabric"],
+      "url": "https://cdn.modrinth.com/data/AANobbMI/versions/YDluZZCl/sodium-fabric-0.8.15%2Bmc1.21.11.jar" },
+    { "id": "lithium", "name": "lithium-fabric-0.21.4+mc1.21.11.jar", "size": 900462, "sha1": "203bdcb26e97b3217b045e1182651a7d7b6462ec",
+      "url": "https://cdn.modrinth.com/data/gvQqBUqZ/versions/Ow7wA0kG/lithium-fabric-0.21.4%2Bmc1.21.11.jar" },
+    { "id": "ferritecore", "name": "ferritecore-8.2.0-fabric.jar", "size": 80138, "sha1": "c2e2f5e008f5bc9f401dfad8ca94909917006b65",
+      "url": "https://cdn.modrinth.com/data/uXXizFIs/versions/Ii0gP3D8/ferritecore-8.2.0-fabric.jar" },
+    { "id": "immediatelyfast", "name": "ImmediatelyFast-Fabric-1.14.4+1.21.11.jar", "size": 310833, "sha1": "f8b73455a14b575fb6627076a4a422140844895e",
+      "url": "https://cdn.modrinth.com/data/5ZwdcRci/versions/H6kGSQ5g/ImmediatelyFast-Fabric-1.14.4%2B1.21.11.jar" },
+    { "id": "entityculling", "name": "entityculling-fabric-1.12.3-mc1.21.11.jar", "size": 1546562, "sha1": "05bc7ea2e52c1481228027a7fbea527e2d3ffecb",
+      "url": "https://cdn.modrinth.com/data/NNAgCjsB/versions/TEVSrwME/entityculling-fabric-1.12.3-mc1.21.11.jar" },
+    { "id": "logical_zoom", "name": "logical_zoom-0.0.34.jar", "size": 118787, "sha1": "08bbec0b82731ee87d4a98ad2bcd456364c02c90", "unless": ["zoomify", "ok_zoomer", "wi_zoom", "justzoom"],
+      "url": "https://cdn.modrinth.com/data/8bOImuGU/versions/BZnk4yTe/logical_zoom-0.0.34.jar" },
+    { "id": "shulkerboxtooltip", "name": "shulkerboxtooltip-fabric-5.2.16+1.21.11.jar", "size": 389259, "sha1": "3f889de77a0aec69ffcfd28bf6fb2c077443788a",
+      "url": "https://cdn.modrinth.com/data/2M01OLQq/versions/rZovgkWT/shulkerboxtooltip-fabric-5.2.16%2B1.21.11.jar" }
   ]
 }

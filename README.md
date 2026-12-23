@@ -30,9 +30,13 @@ Każdy profil ma osobne mody, światy, ustawienia i logowanie. Radar, HUD i tła
 
 ## W grze
 
-- **Prawy Shift** otwiera menu Black Panther: moduły HUD (FPS, TPS, ping, zbroja, koordynaty, kierunek i inne), przełączniki modów, tła i wygląd.
+- **Prawy Shift** otwiera menu Black Panther: moduły HUD (FPS, TPS, ping, zbroja, efekty mikstur z czasem, tablica wyników, cooldowny i inne), przełączniki modów, tła i wygląd.
 - **Radar** pokazuje znajomych, którzy są online, na ekranie i na liście po lewej. W zakładce Radar włączysz koordynaty przy znacznikach i na liście oraz ustawisz ich rozmiar.
 - Rozmiar główek, strzałek, podpisów, listy znajomych i każdego modułu HUD zmienisz suwakami w ustawieniach radaru i modułów.
+- **Alarm zbroi** ostrzega, gdy część zbroi ma mało wytrzymałości. Próg i dźwięk ustawisz w jego ustawieniach.
+- **Fullbright** i **Cooldowny** są na początku wyłączone. Pierwszy włączysz w zakładce Mody albo własnym klawiszem ze sterowania, drugie w zakładce Moduły.
+- Przytrzymaj **C**, żeby przybliżyć obraz. Najedź na shulkera z wciśniętym **Shift**, żeby zobaczyć, co ma w środku.
+- W paczce są też mody dające więcej FPS: Sodium, Lithium, FerriteCore, ImmediatelyFast i EntityCulling. Jeśli masz już własną wersję któregoś z nich, launcher jej nie rusza.
 - **Wygląd** zmienia rozmiar menu, HUD i interfejsu gry, kolor akcentu, krycie oraz animacje.
 - Animowane tło ekranu głównego, listy światów i listy serwerów zmienisz przyciskiem **Zmień tło**. W zakładce **Tła** włączysz je też w menu pauzy i ekwipunku, z wybranym kryciem. Własne obrazy wrzuć do `game/tla`, a ich ostrość ustawisz suwakiem.
 - Black Panther Miner i autosprint mogą łamać regulamin niektórych serwerów. Sprawdź go, zanim ich użyjesz.
