@@ -355,7 +355,7 @@ function Update-Launcher {
     New-Item -ItemType Directory -Force $runtime | Out-Null
     [IO.File]::WriteAllText($updateFile, (@{ commit = $commit; rule = $updatable; files = @($files.path) } | ConvertTo-Json), $utf8)
     # same mody (i ich lista) nie wymagają włączania launchera od nowa
-    return [bool]($changed.path -notmatch '^mods(/|\.json$)')
+    return @($changed | Where-Object { $_.path -notmatch '^mods(/|\.json$)' }).Count -gt 0
 }
 
 function Invoke-Update {
