@@ -294,7 +294,7 @@ function Set-GpuPreference {
 # ---------------------------------------------------------------- automatyczna aktualizacja z GitHuba
 # Repo jest źródłem prawdy: launcher porównuje sumy plików i pobiera tylko te, które się zmieniły.
 $updateFile = "$runtime\update.json"
-$updatable = '^(BlackPanther\.ps1|Black Panther\.exe|bg\.png|config\.json|mods/[\w\.\+\- ]+\.jar)$'
+$updatable = '^(BlackPanther\.ps1|Black Panther\.exe|bg\.png|config\.json|mods\.json|mods/[\w\.\+\- ]+\.jar)$'
 
 function Invoke-GitHub($path, $accept = 'application/vnd.github+json') {
     $client = New-Object Net.Http.HttpClient
@@ -324,7 +324,8 @@ function Update-Launcher {
     $commit = (Invoke-GitHub 'commits/HEAD' 'application/vnd.github.sha').Trim()
     if ($commit -notmatch '^[0-9a-f]{40}$') { throw 'Niepoprawna odpowiedź GitHuba.' }
     $last = if (Test-Path -LiteralPath $updateFile) { [IO.File]::ReadAllText($updateFile) | ConvertFrom-Json }
-    if ($last.commit -eq $commit) { return $false }
+    # nowsza wersja launchera może pobierać więcej plików niż ta, która zapisała ten stan
+    if ($last.commit -eq $commit -and $last.rule -eq $updatable) { return $false }
 
     $files = @(Get-RemoteFiles $commit)
     if ($files.path -notcontains 'BlackPanther.ps1') { throw 'W repo brakuje plików launchera.' }
@@ -352,8 +353,9 @@ function Update-Launcher {
         if ($old -like 'mods/*' -and $old -match $updatable -and $files.path -notcontains $old -and (Test-Path -LiteralPath "$root\$old")) { Remove-Item -LiteralPath "$root\$old" }
     }
     New-Item -ItemType Directory -Force $runtime | Out-Null
-    [IO.File]::WriteAllText($updateFile, (@{ commit = $commit; files = @($files.path) } | ConvertTo-Json), $utf8)
-    return [bool]($changed.path -notlike 'mods/*')
+    [IO.File]::WriteAllText($updateFile, (@{ commit = $commit; rule = $updatable; files = @($files.path) } | ConvertTo-Json), $utf8)
+    # same mody (i ich lista) nie wymagają włączania launchera od nowa
+    return [bool]($changed.path -notmatch '^mods(/|\.json$)')
 }
 
 function Invoke-Update {
@@ -409,7 +411,63 @@ function Initialize-GameDir {
     }
     New-Item -ItemType Directory -Force "$game\mods" | Out-Null
 }
-# Instaluje mody z manifestu (URL) albo z folderu "mods" obok launchera.
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+# Odczytuje identyfikator moda z pliku jar; pusty, gdy to nie jest mod Fabric
+function Get-ModId($path) {
+    try {
+        $zip = [IO.Compression.ZipFile]::OpenRead($path)
+        try {
+            $entry = $zip.GetEntry('fabric.mod.json')
+            if (-not $entry) { return '' }
+            $reader = New-Object IO.StreamReader $entry.Open()
+            try { $text = $reader.ReadToEnd() } finally { $reader.Dispose() }
+        } finally { $zip.Dispose() }
+        # wyrażenie zamiast parsera JSON: część modów ma w opisach znaki, których PowerShell nie przyjmuje
+        if ($text -match '(?m)^\s{0,4}"id"\s*:\s*"([a-z][a-z0-9\-_]+)"' -or $text -match '"id"\s*:\s*"([a-z][a-z0-9\-_]+)"') { return $Matches[1] }
+    } catch {}
+    return ''
+}
+
+# Dokłada mody z mods.json (pobierane od ich autorów z Modrinth, w sprawdzonych wersjach).
+# Zwraca nazwy plików, którymi zarządza launcher. Mody dodane przez gracza mają pierwszeństwo.
+function Install-Pack($old) {
+    if (-not (Test-Path -LiteralPath "$root\mods.json")) { return }
+    $pack = [IO.File]::ReadAllText("$root\mods.json") | ConvertFrom-Json
+    $modsDir = "$game\mods"
+    $own = @{}
+    $ours = @(Get-ChildItem -LiteralPath "$root\mods" -Filter *.jar)
+    $replaced = @($pack.replaced) + @($ours | ForEach-Object { Get-ModId $_.FullName })
+    foreach ($f in @(Get-ChildItem -LiteralPath $modsDir -File | Where-Object { $_.Name -match '\.jar(\.disabled)?$' })) {
+        $name = $f.Name -replace '\.disabled$', ''
+        if ($old -contains $name -or $ours.Name -contains $name) { continue }
+        $id = Get-ModId $f.FullName
+        if ($id -and $replaced -contains $id) {
+            # starsza wersja moda, który jest teraz częścią paczki; odkładamy ją, a nie kasujemy
+            New-Item -ItemType Directory -Force "$game\mods-zastapione" | Out-Null
+            Move-Item -LiteralPath $f.FullName -Destination "$game\mods-zastapione\$($f.Name)" -Force
+        } elseif ($id) { $own[$id] = $true }
+    }
+    $names = @()
+    $stage = "$runtime\pack"
+    $fetch = New-Object BpFetcher $stage
+    $missing = @()
+    foreach ($m in $pack.mods) {
+        if ($m.name -notmatch '^[\w\.\+\- ]+\.jar$' -or $m.url -notlike 'https://cdn.modrinth.com/*') { throw "Zły wpis w mods.json: $($m.name)" }
+        if ($own[$m.id]) { continue }
+        $names += $m.name
+        if ((Test-Path -LiteralPath "$modsDir\$($m.name).disabled") -or [BpFetcher]::Valid("$modsDir\$($m.name)", $m.sha1)) { continue }
+        $fetch.Add($m.url, $m.name, $m.sha1, $m.size)
+        $missing += $m.name
+    }
+    if ($missing) {
+        # najpierw komplet obok: mod bez swojej biblioteki zatrzymałby start gry
+        Wait-Fetch $fetch 'Pobieram mody'
+        foreach ($name in $missing) { Move-Item -LiteralPath "$stage\$name" -Destination "$modsDir\$name" -Force }
+        Remove-Item -LiteralPath $stage -Recurse -Force
+    }
+    return $names
+}
+# Instaluje mody z manifestu (URL) albo z folderu "mods" obok launchera i z mods.json.
 # Usuwa tylko te pliki, które sam wcześniej zainstalował.
 function Update-Mods {
     $modsDir = "$game\mods"
@@ -432,13 +490,25 @@ function Update-Mods {
             $new += $m.name
         }
     } else {
-        foreach ($jar in Get-ChildItem "$root\mods" -Filter *.jar) {
-            Copy-Item -LiteralPath $jar.FullName -Destination $modsDir -Force
-            $new += $jar.Name
+        try { $new += @(Install-Pack $old) } catch {
+            # bez internetu gra rusza z tym, co już jest na dysku
+            $new += @($old)
+            Show-Info "Nie udało się pobrać części modów, gra uruchomi się bez nich.`n`n$($_.Exception.Message)"
         }
+        $jars = @(Get-ChildItem "$root\mods" -Filter *.jar)
+        # przy błędzie pobierania stare pliki paczki zostają, ale nie obok swoich nowszych wersji
+        $ids = @($jars | ForEach-Object { Get-ModId $_.FullName })
+        $new = @($new | Where-Object { $_ -and ($jars.Name -contains $_ -or -not (Test-Path -LiteralPath "$modsDir\$_") -or $ids -notcontains (Get-ModId "$modsDir\$_")) })
+        foreach ($jar in $jars) {
+            $new += $jar.Name
+            # mod wyłączony przez gracza zostaje wyłączony
+            if (-not (Test-Path -LiteralPath "$modsDir\$($jar.Name).disabled")) { Copy-Item -LiteralPath $jar.FullName -Destination $modsDir -Force }
+        }
+        $new = @($new | Select-Object -Unique)
     }
     foreach ($name in $old) {
-        if ($name -and ($new -notcontains $name)) { Remove-Item -LiteralPath (Join-Path $modsDir $name) -ErrorAction SilentlyContinue }
+        if (-not $name -or $new -contains $name) { continue }
+        foreach ($path in "$modsDir\$name", "$modsDir\$name.disabled") { if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path } }
     }
     [IO.File]::WriteAllLines($listFile, [string[]]$new, $utf8)
 }
@@ -791,7 +861,7 @@ function Update-ModList {
     $pack = if (Test-Path -LiteralPath $listFile) { @(Get-Content -LiteralPath $listFile -Encoding UTF8) } else { @() }
     $builtIn = [bool]$ui.TabBuiltIn.IsChecked
     $files = @(if (Test-Path -LiteralPath $modsDir) {
-        Get-ChildItem -LiteralPath $modsDir -File | Where-Object { $_.Name -match '\.jar(\.disabled)?$' -and ($pack -contains $_.Name) -eq $builtIn }
+        Get-ChildItem -LiteralPath $modsDir -File | Where-Object { $_.Name -match '\.jar(\.disabled)?$' -and ($pack -contains ($_.Name -replace '\.disabled$', '')) -eq $builtIn }
     })
     if (-not $files) {
         $empty = New-Object Windows.Controls.TextBlock -Property @{ Margin = '4,20'; Foreground = '#9DA9B3' }
@@ -814,22 +884,20 @@ function Update-ModList {
                 }
             })
             [void]$dock.Children.Add($del)
-            $toggle = New-Object Windows.Controls.CheckBox -Property @{ Content = $label; IsChecked = ($f.Extension -eq '.jar'); Tag = $f.FullName; VerticalAlignment = 'Center' }
-            $toggle.Add_Click({
-                param($sender)
-                Invoke-Safe {
-                    try {
-                        Assert-Closed
-                        $path = [string]$sender.Tag
-                        $target = if ($sender.IsChecked) { $path -replace '\.disabled$', '' } else { "$path.disabled" }
-                        Move-Item -LiteralPath $path -Destination $target
-                    } finally { Update-ModList }
-                }
-            })
-            [void]$dock.Children.Add($toggle)
-        } else {
-            [void]$dock.Children.Add((New-Object Windows.Controls.TextBlock -Property @{ Text = $label }))
         }
+        $toggle = New-Object Windows.Controls.CheckBox -Property @{ Content = $label; IsChecked = ($f.Extension -eq '.jar'); Tag = $f.FullName; VerticalAlignment = 'Center' }
+        $toggle.Add_Click({
+            param($sender)
+            Invoke-Safe {
+                try {
+                    Assert-Closed
+                    $path = [string]$sender.Tag
+                    $target = if ($sender.IsChecked) { $path -replace '\.disabled$', '' } else { "$path.disabled" }
+                    Move-Item -LiteralPath $path -Destination $target
+                } finally { Update-ModList }
+            }
+        })
+        [void]$dock.Children.Add($toggle)
         [void]$ui.ModList.Children.Add($row)
     }
 }

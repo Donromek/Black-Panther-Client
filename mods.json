@@ -1,0 +1,31 @@
+{
+  "replaced": ["autosprint"],
+  "mods": [
+    { "id": "fabric-api", "name": "fabric-api-0.141.6+1.21.11.jar", "size": 2426039, "sha1": "c98467cbbaf4d197377266795ae015f4130d65b6",
+      "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/6qAuTtLR/fabric-api-0.141.6%2B1.21.11.jar" },
+    { "id": "modmenu", "name": "modmenu-17.0.1.jar", "size": 960882, "sha1": "d5612d70bda58e0179b177ca9990e57471e67d19",
+      "url": "https://cdn.modrinth.com/data/mOgUt4GM/versions/cLkYaVuL/modmenu-17.0.1.jar" },
+    { "id": "cloth-config", "name": "cloth-config-21.11.153-fabric.jar", "size": 1148427, "sha1": "4c224606a963bce223db5b27edb4959ecf40d4ee",
+      "url": "https://cdn.modrinth.com/data/9s6osm5g/versions/xuX40TN5/cloth-config-21.11.153-fabric.jar" },
+    { "id": "fabric-language-kotlin", "name": "fabric-language-kotlin-1.14.2+kotlin.2.4.21.jar", "size": 8142878, "sha1": "f1d4ab6ecd54d9782521333a87eb50724ecb03e0",
+      "url": "https://cdn.modrinth.com/data/Ha28R6CL/versions/SKW1BTL3/fabric-language-kotlin-1.14.2%2Bkotlin.2.4.21.jar" },
+    { "id": "appleskin", "name": "appleskin-fabric-mc1.21.11-3.0.8.jar", "size": 180107, "sha1": "441fdbf4e9c34fb61517ceb8e15618950dc4d314",
+      "url": "https://cdn.modrinth.com/data/EsAfCjCV/versions/59ti1rvg/appleskin-fabric-mc1.21.11-3.0.8.jar" },
+    { "id": "fullscreenfix", "name": "BorderlessFullscreen-v2.2.1-mc1.21.9.jar", "size": 107067, "sha1": "f4b319dcc20530496e7755fb925c5babdefe4e9f",
+      "url": "https://cdn.modrinth.com/data/UIexcMP1/versions/tD2fz6dI/BorderlessFullscreen-v2.2.1-mc1.21.9.jar" },
+    { "id": "combat-hitboxes", "name": "combat-hitbox-1.0.10.jar", "size": 24976, "sha1": "095764fbc6a053ebc8d16382c9fb28901a55a0dc",
+      "url": "https://cdn.modrinth.com/data/geGZinIB/versions/xDTFU0cD/combat-hitbox-1.0.10.jar" },
+    { "id": "commandkeys", "name": "commandkeys-fabric-2.4.0+1.21.11.jar", "size": 267248, "sha1": "aa5b25837e0ec39721f6583c661852433cfef46d",
+      "url": "https://cdn.modrinth.com/data/65UyswbY/versions/8eiBV9Yy/commandkeys-fabric-2.4.0%2B1.21.11.jar" },
+    { "id": "custom-crosshair-mod", "name": "custom-crosshair-mod-v1.6.4-fabric-mc1.21.11.jar", "size": 143299, "sha1": "1e0df3ddc5099a404e6a7bf9d40c8a2041f0dbb3",
+      "url": "https://cdn.modrinth.com/data/o1tyE5vJ/versions/iLIQEttK/custom-crosshair-mod-v1.6.4-fabric-mc1.21.11.jar" },
+    { "id": "simple-armor-hud", "name": "simple-armor-hud-1.21.11-1.8.0.jar", "size": 34244, "sha1": "e4b4c5aaec7c480bad344314328ad653233c872a",
+      "url": "https://cdn.modrinth.com/data/tJflAtvJ/versions/SEonnnXT/simple-armor-hud-1.21.11-1.8.0.jar" },
+    { "id": "perspektive", "name": "perspektive-1.4.5.jar", "size": 30457, "sha1": "8d1c5f88cde99e96f4706257a6fbaf72cf8f00ea",
+      "url": "https://cdn.modrinth.com/data/santxgdT/versions/mSYReB7Z/perspektive-1.4.5.jar" },
+    { "id": "nosigngui", "name": "nosigngui-fabric-4.2.0+1.21.11.jar", "size": 109878, "sha1": "31a8ef7daaa6191e05de886eead0d431428c4ed6",
+      "url": "https://cdn.modrinth.com/data/CBK3ZZWD/versions/2VoKzoFu/nosigngui-fabric-4.2.0%2B1.21.11.jar" },
+    { "id": "heartistica", "name": "heartistica-mc1.21.11-fabric-1.0.2.jar", "size": 158806, "sha1": "adc16efd08b55cdce06fe8f93047741525e46e92",
+      "url": "https://cdn.modrinth.com/data/LKglrRtV/versions/lX0TEUiP/heartistica-mc1.21.11-fabric-1.0.2.jar" }
+  ]
+}
