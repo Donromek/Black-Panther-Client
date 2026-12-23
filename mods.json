@@ -41,5 +41,12 @@
       "url": "https://cdn.modrinth.com/data/8bOImuGU/versions/BZnk4yTe/logical_zoom-0.0.34.jar" },
     { "id": "shulkerboxtooltip", "name": "shulkerboxtooltip-fabric-5.2.16+1.21.11.jar", "size": 389259, "sha1": "3f889de77a0aec69ffcfd28bf6fb2c077443788a",
       "url": "https://cdn.modrinth.com/data/2M01OLQq/versions/rZovgkWT/shulkerboxtooltip-fabric-5.2.16%2B1.21.11.jar" }
-  ]
+  ],
+  "multi": {
+    "use": ["fabric-api", "sodium", "lithium", "ferritecore", "immediatelyfast", "entityculling"],
+    "mods": [
+      { "id": "dynamic_fps", "name": "dynamic-fps-3.11.6+minecraft-1.21.11-fabric.jar", "size": 219961, "sha1": "2e5ab45e69b43812491cfa34f8f7a4ce7623c233",
+        "url": "https://cdn.modrinth.com/data/LQ3K71Q1/versions/Fab7e5Th/dynamic-fps-3.11.6%2Bminecraft-1.21.11-fabric.jar" }
+    ]
+  }
 }

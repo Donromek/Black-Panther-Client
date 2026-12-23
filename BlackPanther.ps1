@@ -103,9 +103,19 @@ function Assert-Closed {
     if ($script:busy) { throw 'Poczekaj, aż launcher skończy przygotowywać grę.' }
     if (Get-Process javaw -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith("$runtime\java", [StringComparison]::OrdinalIgnoreCase) }) { throw 'Najpierw zamknij grę.' }
 }
+# Gry włączone przez ten launcher
+function Get-Running {
+    @(Get-CimInstance Win32_Process -Filter "Name='javaw.exe'" | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$runtime\java", [StringComparison]::OrdinalIgnoreCase) })
+}
+# Multikonta mogą działać obok siebie i obok jednej zwykłej gry
+function Assert-CanPlay {
+    if ($script:busy) { throw 'Poczekaj, aż launcher skończy przygotowywać grę.' }
+    if ($current.multi) { return }
+    if (Get-Running | Where-Object { -not (Get-SlotNumber $_) }) { throw 'Najpierw zamknij grę.' }
+}
 # ---------------------------------------------------------------- ustawienia
 $settingsFile = "$root\settings.json"
-$settings = @{ ram = 4096; width = 1280; height = 720; jvm = ''; prelaunch = ''; gpu = $false; discord = $true; profile = '' }
+$settings = @{ ram = 4096; multiRam = 1024; width = 1280; height = 720; jvm = ''; prelaunch = ''; gpu = $false; discord = $true; profile = '' }
 if (Test-Path -LiteralPath "$root\ram.txt") { $settings.ram = [int](Get-Content -LiteralPath "$root\ram.txt") }
 if (Test-Path -LiteralPath $settingsFile) {
     try {
@@ -120,7 +130,7 @@ function Save-Settings {
         throw 'Podaj poprawną rozdzielczość (minimum 320 x 240).'
     }
     $script:gpuBefore = $settings.gpu
-    if ($current.builtIn) { $settings.ram = [int]$ui.Ram.Value } else { $current.ram = [int]$ui.Ram.Value; Save-Profile $current }
+    if ($current.multi) { $settings.multiRam = [int]$ui.Ram.Value } elseif ($current.builtIn) { $settings.ram = [int]$ui.Ram.Value } else { $current.ram = [int]$ui.Ram.Value; Save-Profile $current }
     $settings.width = $w; $settings.height = $h
     $settings.jvm = $ui.Jvm.Text.Trim()
     $settings.prelaunch = $ui.PreLaunch.Text.Trim()
@@ -259,10 +269,16 @@ function Invoke-Web($url, $body, [switch]$raw) {
 $profilesDir = "$root\profiles"
 $loaderNames = @{ vanilla = 'bez modów'; fabric = 'Fabric'; quilt = 'Quilt'; neoforge = 'NeoForge'; forge = 'Forge' }
 $builtInId = 'blackpanther'
+# Kropka na początku: żaden profil gracza nie dostanie takiej nazwy folderu
+$multiDir = "$profilesDir\.multikonta"
+$multiMax = 8
 
 function Get-Profiles {
     [pscustomobject]@{ id = $builtInId; name = 'Black Panther'; minecraft = $cfg.minecraft; loader = 'fabric'; loaderVersion = ''; ram = 0
-        client = $true; modpack = ''; icon = ''; warned = $false; dir = $root; game = "$root\game"; launch = "$runtime\launch.json"; builtIn = $true }
+        client = $true; modpack = ''; icon = ''; warned = $false; dir = $root; game = "$root\game"; launch = "$runtime\launch.json"; builtIn = $true; multi = $false }
+    # ta sama wersja gry co główny profil, więc niczego nie pobiera drugi raz
+    [pscustomobject]@{ id = 'multikonta'; name = 'Multikonta'; minecraft = $cfg.minecraft; loader = 'fabric'; loaderVersion = ''; ram = 0
+        client = $true; modpack = ''; icon = ''; warned = $false; dir = $multiDir; game = "$multiDir\game"; launch = "$runtime\launch.json"; builtIn = $true; multi = $true }
     if (-not (Test-Path -LiteralPath $profilesDir)) { return }
     foreach ($d in Get-ChildItem -LiteralPath $profilesDir -Directory | Sort-Object CreationTime) {
         $file = "$($d.FullName)\profile.json"
@@ -279,7 +295,7 @@ function Save-Profile($p) {
     [IO.File]::WriteAllText("$($p.dir)\profile.json", ($p | Select-Object name, minecraft, loader, loaderVersion, ram, client, modpack, icon, warned | ConvertTo-Json), $utf8)
 }
 function Get-LoaderText($p) { if ($p.loader -eq 'vanilla') { 'bez modów' } else { "z $($loaderNames[$p.loader])" } }
-function Get-Ram { if ($current.builtIn -or $current.ram -lt 1024) { $settings.ram } else { $current.ram } }
+function Get-Ram { if ($current.multi) { $settings.multiRam } elseif ($current.builtIn -or $current.ram -lt 1024) { $settings.ram } else { $current.ram } }
 
 # Od tej chwili Graj, Mody, Ustawienia i Naprawa dotyczą wybranego profilu
 function Select-Profile($p) {
@@ -289,12 +305,114 @@ function Select-Profile($p) {
     if ($settings.profile -ne $p.id) { $settings.profile = $p.id; Write-Settings }
 }
 
+# ---------------------------------------------------------------- multikonta
+# Mody są wspólne (folder game), a każde okno ma swój folder konto-N: logowanie, ustawienia i logi.
+# Dzięki temu okna nie nadpisują sobie nawzajem zapisanych kont.
+$slots = @{}     # numer konta -> działająca gra
+function Get-SlotDir($n) { "$multiDir\konto-$n" }
+function Get-GameDirs { if (-not $current.multi) { $game } else { @(1..$multiMax | ForEach-Object { Get-SlotDir $_ } | Where-Object { Test-Path -LiteralPath $_ }) } }
+function Get-SlotNumber($p) { if ($p.CommandLine -match ([regex]::Escape("$multiDir\konto-") + '(\d+)')) { [int]$matches[1] } else { 0 } }
+function Read-Slots {
+    $slots.Clear()
+    foreach ($p in Get-Running) {
+        $n = Get-SlotNumber $p
+        $process = if ($n) { Get-Process -Id $p.ProcessId -ErrorAction SilentlyContinue }
+        if ($process) { $slots[$n] = $process }
+    }
+}
+function Get-FreeSlot { foreach ($n in 1..$multiMax) { if (-not $slots.ContainsKey($n)) { return $n } }; return 0 }
+
+$multiOptions = 'renderDistance:4', 'simulationDistance:5', 'entityDistanceScaling:0.5', 'maxFps:60', 'enableVsync:false', 'graphicsPreset:"custom"', 'ao:false', 'biomeBlendRadius:0',
+    'chunkSectionFadeInTime:0.0', 'cutoutLeaves:false', 'entityShadows:false', 'mipmapLevels:0', 'maxAnisotropyBit:1', 'textureFiltering:0', 'improvedTransparency:false', 'particles:2', 'renderClouds:"false"', 'vignette:false',
+    'weatherRadius:3', 'menuBackgroundBlurriness:0', 'prioritizeChunkUpdates:0', 'guiScale:2', 'fullscreen:false', 'pauseOnLostFocus:false', 'inactivityFpsLimit:"minimized"', 'bobView:false',
+    'soundCategory_master:0.3', 'soundCategory_music:0.0', 'tutorialStep:none', 'skipMultiplayerWarning:true', 'joinedFirstServer:true', 'onboardAccessibility:false', 'realmsNotifications:false'
+# Dynamic FPS: okno w tle rysuje 5 klatek, zminimalizowane żadnej. Mniej niż 2 klatki w tle spowalniałyby samą grę.
+$multiFps = @{ enabled = $true; idle = @{ timeout = 0; condition = 'none' }; download_natives = $false; battery_tracker = @{ enabled = $false }
+    states = @{
+        hovered = @{ frame_rate_target = 15; enable_vsync = 'false'; volume_multipliers = @{ master = 0.0 } }
+        unfocused = @{ frame_rate_target = 5; enable_vsync = 'false'; volume_multipliers = @{ master = 0.0 }; show_toasts = $false }
+        invisible = @{ frame_rate_target = 0; enable_vsync = 'false'; volume_multipliers = @{ master = 0.0 }; show_toasts = $false } } } | ConvertTo-Json -Depth 5
+
+# Ustawienia powstają tylko wtedy, gdy ich brakuje, żeby zmiany gracza zostały
+function Initialize-Slot($n) {
+    $dir = Get-SlotDir $n
+    $first = Get-SlotDir 1
+    $new = -not (Test-Path -LiteralPath $dir)
+    New-Item -ItemType Directory -Force "$dir\config" | Out-Null
+    if ($new) {
+        # lista serwerów z pierwszego konta albo z głównego profilu
+        $servers = @("$first\servers.dat", "$root\game\servers.dat" | Where-Object { Test-Path -LiteralPath $_ })[0]
+        if ($servers) { Copy-Item -LiteralPath $servers -Destination $dir }
+    }
+    if (-not (Test-Path -LiteralPath "$dir\options.txt")) {
+        if ($n -ne 1 -and (Test-Path -LiteralPath "$first\options.txt")) { Copy-Item -LiteralPath "$first\options.txt" -Destination $dir }
+        else {
+            $lines = @($multiOptions)
+            if (Test-Path -LiteralPath "$root\game\options.txt") {
+                # sterowanie i język takie jak w głównym profilu; wersja na początku, bo od niej zależy odczyt reszty
+                $mine = @([IO.File]::ReadAllLines("$root\game\options.txt") | Where-Object { $_ -match '^(version|lang|mouseSensitivity|invertXMouse|invertYMouse|rawMouseInput|toggle\w+|autoJump|key_[^:]+):' })
+                $lines = @($mine -match '^version:') + $lines + @($mine -notmatch '^version:')
+            }
+            [IO.File]::WriteAllLines("$dir\options.txt", [string[]]$lines, $utf8)
+        }
+    }
+    if (-not (Test-Path -LiteralPath "$dir\config\dynamic_fps.json")) { [IO.File]::WriteAllText("$dir\config\dynamic_fps.json", $multiFps, $utf8) }
+    return $dir
+}
+
+$place = Add-Type -Name Place -Namespace BlackPanther -PassThru -MemberDefinition @"
+public struct Rect { public int Left, Top, Right, Bottom; }
+[DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);
+[DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int w, int h, uint flags);
+"@ | Where-Object { $_.Name -eq 'Place' }
+# Cztery pierwsze okna w rogach ekranu, następne z lekkim przesunięciem
+function Move-Slot($process, $n) {
+    $rect = New-Object 'BlackPanther.Place+Rect'
+    if (-not $place::GetWindowRect($process.MainWindowHandle, [ref]$rect)) { return }
+    $area = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+    $i = ($n - 1) % 4; $shift = 40 * [Math]::Floor(($n - 1) / 4)
+    $x = if ($i % 2) { $area.Right - ($rect.Right - $rect.Left) - $shift } else { $area.Left + $shift }
+    $y = if ($i -ge 2) { $area.Bottom - ($rect.Bottom - $rect.Top) - $shift } else { $area.Top + $shift }
+    [void]$place::SetWindowPos($process.MainWindowHandle, [IntPtr]::Zero, $x, $y, 0, 0, 0x15)
+}
+
+# Przycisk pokazuje, które konto włączy; film w tle stoi, gdy działają konta
+function Update-Slots {
+    foreach ($n in @($slots.Keys)) { if ($slots[$n].HasExited) { $slots.Remove($n) } }
+    $free = Get-FreeSlot
+    $ui.Play.Content = if (-not $current.multi) { 'Graj' } elseif ($free) { "Włącz konto $free" } else { 'Włączone' }
+    if ($current.multi) {
+        $ui.LoginState.Text = if ($slots.Count) { "Włączone konta: $(($slots.Keys | Sort-Object) -join ', ')" } else { 'Żadne konto nie jest włączone.' }
+        $ui.LoginState.Foreground = if ($slots.Count) { '#A9CDB0' } else { '#8C9198' }
+    }
+    Update-Film
+}
+function Start-Slot($info) {
+    Read-Slots
+    $n = Get-FreeSlot
+    if (-not $n) { throw "Działa już $multiMax kont. Zamknij któreś, żeby włączyć następne." }
+    # gra zajmuje więcej, niż ma pamięci na swoje dane
+    $free = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1024
+    if ($free -lt $settings.multiRam * 1.6 -and -not (Confirm-Action "Zostało $([int]$free) MB wolnej pamięci. Następne konto może spowolnić komputer." 'Włącz mimo to' 'Anuluj' 'Mało wolnej pamięci RAM')) { return }
+    $dir = Initialize-Slot $n
+    Set-Status "Włączam konto $n..."
+    $process = Start-Game $info $dir $n
+    # gra, w którą grasz na głównym profilu, ma pierwszeństwo do procesora
+    try { $process.PriorityClass = 'BelowNormal' } catch { }
+    $slots[$n] = $process
+    $limit = (Get-Date).AddMinutes(5)
+    Wait-Until { $process.Refresh(); $process.HasExited -or $process.MainWindowHandle -ne 0 -or (Get-Date) -gt $limit }
+    if ($process.HasExited) { throw "Konto $n zamknęło się podczas startu (kod $($process.ExitCode)). Przyczynę znajdziesz w zakładce Naprawa, pod przyciskiem Kopiuj logi." }
+    Move-Slot $process $n
+    Set-Status "Konto $n jest włączone."
+}
+
 # Nazwa folderu bez polskich znaków i spacji, bo starsze wersje gry się na nich wykładają
 function New-ProfileDir($name) {
     $plain = -join ($name.Replace('ł', 'l').Replace('Ł', 'L').Normalize('FormD').ToCharArray() | Where-Object { [int]$_ -lt 128 })
     $slug = ($plain -replace '[^A-Za-z0-9\.]+', '-').Trim('-', '.')
     if ($slug.Length -gt 40) { $slug = $slug.Substring(0, 40).Trim('-', '.') }
-    if (-not $slug -or $slug -match '^(con|prn|aux|nul|com\d|lpt\d)(\.|$)' -or $slug -eq $builtInId) { $slug = "profil-$slug".Trim('-') }
+    if (-not $slug -or $slug -match '^(con|prn|aux|nul|com\d|lpt\d)(\.|$)' -or $slug -in $builtInId, 'multikonta') { $slug = "profil-$slug".Trim('-') }
     $dir = "$profilesDir\$slug"
     for ($i = 2; Test-Path -LiteralPath $dir; $i++) { $dir = "$profilesDir\$slug-$i" }
     return $dir
@@ -553,13 +671,13 @@ function ConvertTo-Argument($a) {
 }
 
 # Gra startuje bez konta: użytkownik loguje się w menu przez In-Game Account Switcher
-function Start-Game($info) {
+function Start-Game($info, $folder = $game, $slot = 0) {
     $values = @{
         auth_player_name = 'Player'; auth_uuid = '00000000000000000000000000000000'; auth_access_token = '0'; auth_session = '0'
         user_properties = '{}'; user_type = $(if ($info.legacy) { 'legacy' } else { '' })
         # Forge szuka pliku gry po tej nazwie, a u nas leży on w versions\<wersja>.jar
         version_name = $(if ($info.loaderType -in 'fabric', 'quilt') { "$($info.loaderType)-loader-$($info.loader)-$($info.minecraft)" } else { $info.minecraft }); version_type = 'release'
-        game_directory = $game; assets_root = "$runtime\assets"; game_assets = "$runtime\assets"; assets_index_name = $info.assetIndex
+        game_directory = $folder; assets_root = "$runtime\assets"; game_assets = "$runtime\assets"; assets_index_name = $info.assetIndex
         natives_directory = "$runtime\$($info.natives)"; library_directory = "$runtime\libraries"; classpath_separator = ';'; launcher_name = 'BlackPanther'; launcher_version = '2'
         classpath = ($info.libraries | ForEach-Object { "$runtime\$($_.Replace('/', '\'))" }) -join ';'
     }
@@ -570,12 +688,15 @@ function Start-Game($info) {
         $i = [Array]::IndexOf($gameArgs, $skip)
         if ($i -ge 0) { $gameArgs = @($gameArgs | Select-Object -Index (@(0..($gameArgs.Count - 1)) -ne $i -ne ($i + 1))) }
     }
-    $before = @("-Xms1024M", "-Xmx$(Get-Ram)M") + @($info.jvm) + @($info.log | Where-Object { $_ })
-    $after = @($info.mainClass) + $gameArgs + @('--width', "$($settings.width)", '--height', "$($settings.height)")
-    $line = (@($before | ForEach-Object { ConvertTo-Argument (& $fill $_) }) + @($settings.jvm | Where-Object { $_ }) +
+    # Multikonta: mała pamięć, którą Java oddaje systemowi, i najwyżej dwa rdzenie na okno
+    $memory = if ($slot) { "-Xms256M", "-Xmx$(Get-Ram)M", '-XX:+UseSerialGC', '-XX:MinHeapFreeRatio=10', '-XX:MaxHeapFreeRatio=25', '-XX:+UseStringDeduplication', '-XX:ActiveProcessorCount=2', "-Dbp.konto=$slot", "-Dfabric.modsFolder=$game\mods" } else { "-Xms1024M", "-Xmx$(Get-Ram)M" }
+    $size = if ($slot) { 854, 480 } else { $settings.width, $settings.height }
+    $before = @($memory) + @($info.jvm) + @($info.log | Where-Object { $_ })
+    $after = @($info.mainClass) + $gameArgs + @('--width', "$($size[0])", '--height', "$($size[1])")
+    $line = (@($before | ForEach-Object { ConvertTo-Argument (& $fill $_) }) + @($settings.jvm | Where-Object { $_ -and -not $slot }) +
         @($after | ForEach-Object { ConvertTo-Argument (& $fill $_) })) -join ' '
     $start = New-Object Diagnostics.ProcessStartInfo $java, $line
-    $start.WorkingDirectory = $game
+    $start.WorkingDirectory = $folder
     $start.UseShellExecute = $false
     return [Diagnostics.Process]::Start($start)
 }
@@ -720,7 +841,7 @@ function Get-MultiMCGame {
     }
 }
 function Initialize-GameDir {
-    if (-not $current.builtIn) { New-Item -ItemType Directory -Force "$game\mods" | Out-Null; return }
+    if ($current.multi -or -not $current.builtIn) { New-Item -ItemType Directory -Force "$game\mods" | Out-Null; return }
     if (-not (Test-Path -LiteralPath $game)) {
         $source = Get-MultiMCGame
         if ($source -and (Confirm-Action "Launcher przeniesie mody, światy, ustawienia i konta zapisane w Account Switcherze. Oryginały zostaną na swoim miejscu." 'Skopiuj' 'Zacznij z czystą grą' 'Skopiować dane z MultiMC?')) {
@@ -754,6 +875,10 @@ function Get-ModId($path) {
     return ''
 }
 
+# Multikonta dostają tylko mody zmniejszające zużycie komputera, a mod z numerem konta jest tylko dla nich
+function Get-OwnJars { @(Get-ChildItem -LiteralPath "$root\mods" -Filter *.jar | Where-Object { ($_.Name -like 'BlackPanther-Multi-*') -eq [bool]$current.multi }) }
+function Get-PackMods($pack) { if ($current.multi) { @($pack.mods | Where-Object { $pack.multi.use -contains $_.id }) + @($pack.multi.mods | Where-Object { $_ }) } else { $pack.mods } }
+
 # Dokłada mody z mods.json (pobierane od ich autorów z Modrinth, w sprawdzonych wersjach).
 # Zwraca nazwy plików, którymi zarządza launcher. Mody dodane przez gracza mają pierwszeństwo.
 function Install-Pack($old) {
@@ -761,7 +886,7 @@ function Install-Pack($old) {
     $pack = [IO.File]::ReadAllText("$root\mods.json") | ConvertFrom-Json
     $modsDir = "$game\mods"
     $own = @{}
-    $ours = @(Get-ChildItem -LiteralPath "$root\mods" -Filter *.jar)
+    $ours = @(Get-OwnJars)
     $replaced = @($pack.replaced) + @($ours | ForEach-Object { Get-ModId $_.FullName })
     foreach ($f in @(Get-ChildItem -LiteralPath $modsDir -File | Where-Object { $_.Name -match '\.jar(\.disabled)?$' })) {
         $name = $f.Name -replace '\.disabled$', ''
@@ -777,7 +902,7 @@ function Install-Pack($old) {
     $stage = "$runtime\pack"
     $fetch = New-Object BpFetcher $stage
     $missing = @()
-    foreach ($m in $pack.mods) {
+    foreach ($m in Get-PackMods $pack) {
         if ($m.name -notmatch '^[\w\.\+\- ]+\.jar$' -or $m.url -notlike 'https://cdn.modrinth.com/*') { throw "Zły wpis w mods.json: $($m.name)" }
         # "unless": mod gracza, który robi to samo (np. inny zoom na tym samym klawiszu)
         if ($own[$m.id] -or @($m.unless | Where-Object { $_ -and $own[$_] })) { continue }
@@ -822,7 +947,7 @@ function Update-Mods {
             $new += @($old)
             Show-Info "Gra uruchomi się bez nich.`n`n$($_.Exception.Message)" 'Nie udało się pobrać części modów'
         }
-        $jars = @(Get-ChildItem "$root\mods" -Filter *.jar)
+        $jars = @(Get-OwnJars)
         # przy błędzie pobierania stare pliki paczki zostają, ale nie obok swoich nowszych wersji
         $ids = @($jars | ForEach-Object { Get-ModId $_.FullName })
         $new = @($new | Where-Object { $_ -and ($jars.Name -contains $_ -or -not (Test-Path -LiteralPath "$modsDir\$_") -or $ids -notcontains (Get-ModId "$modsDir\$_")) })
@@ -1117,9 +1242,11 @@ function Update-LoginPanel {
     }
     $ui.LoginState.Text = $text
     $ui.LoginState.Foreground = $color
-    $ui.LoginHelp.Text = if ($current.loader -eq 'vanilla') { 'Czysty Minecraft nie obsługuje moda do logowania, więc zagrasz tylko w trybie jednoosobowym. Do serwerów online wybierz profil z Fabric.' }
+    $ui.LoginHelp.Text = if ($current.multi) { 'Każde kliknięcie włącza kolejne okno gry. W każdym oknie podłącz raz inne konto Microsoft, a zostanie w nim zapisane.' }
+        elseif ($current.loader -eq 'vanilla') { 'Czysty Minecraft nie obsługuje moda do logowania, więc zagrasz tylko w trybie jednoosobowym. Do serwerów online wybierz profil z Fabric.' }
         elseif ($current.client) { 'Konto Microsoft podłączysz w menu gry, ikoną kont pod przyciskami. Bez niego nie wejdziesz na serwery online.' }
         else { 'Konto Microsoft podłączysz w menu gry przez In-Game Account Switcher. Każdy profil ma osobne logowanie.' }
+    Update-Slots
 }
 
 # Skróty i pasek zadań. Okno należy do PowerShella, więc bez tych danych Windows przypiąłby PowerShella zamiast launchera.
@@ -1669,7 +1796,8 @@ if ((Test-Path -LiteralPath "$art\pantera.mp4") -and [Windows.SystemParameters]:
     $ui.Film.Source = [Uri]"$art\pantera.mp4"
     $ui.Film.Play()
     # zminimalizowane okno nie zużywa karty graficznej
-    $win.Add_StateChanged({ if ($win.WindowState -eq 'Minimized') { $ui.Film.Pause() } else { $ui.Film.Play() } })
+    $script:film = $true
+    $win.Add_StateChanged({ Update-Film })
 }
 $win.Add_SourceInitialized({
     $round = 2
@@ -1699,6 +1827,10 @@ function Invoke-Safe([scriptblock]$action) {
     }
 }
 
+function Update-Film {
+    if (-not $script:film) { return }
+    if ($win.WindowState -eq 'Minimized' -or $slots.Count) { $ui.Film.Pause() } else { $ui.Film.Play() }
+}
 function Show-Page($name) {
     $ui.Shade.Visibility = $ui.Sheet.Visibility = if ($name -eq 'Play') { 'Collapsed' } else { 'Visible' }
     foreach ($p in 'Play', 'Profiles', 'New', 'Mods', 'Settings', 'Repair') { $ui["Page$p"].Visibility = if ($p -eq $name) { 'Visible' } else { 'Collapsed' } }
@@ -1766,16 +1898,19 @@ function Update-ProfileUi {
     $ui.Version.Text = "Minecraft $($current.minecraft) $(Get-LoaderText $current)"
     $ui.PickName.Text = $current.name
     $ui.PickText.Text = "Minecraft $($current.minecraft) $(Get-LoaderText $current)"
-    $ui.Ram.Value = Get-Ram
+    $ram = Get-Ram
+    $ui.Ram.Minimum = if ($current.multi) { 768 } else { 2048 }
+    $ui.Ram.Value = $ram
     Update-RamText
     $ui.TabBuiltIn.Visibility = if ($current.client) { 'Visible' } else { 'Collapsed' }
     $ui.FixMods.Visibility = $ui.TabBuiltIn.Visibility
     $ui.RepairText.Text = "Dotyczy profilu $($current.name)."
     if (-not $current.client -and $ui.TabBuiltIn.IsChecked) { $ui.TabUser.IsChecked = $true }
+    if ($current.multi) { Read-Slots } else { $slots.Clear() }
     Update-LoginPanel
     Update-ModBar
 }
-function Update-RamText { $ui.RamText.Text = "Pamięć RAM dla profilu $($current.name): $([int]$ui.Ram.Value) MB" }
+function Update-RamText { $ui.RamText.Text = "Pamięć RAM $(if ($current.multi) { 'na jedno konto' } else { "dla profilu $($current.name)" }): $([int]$ui.Ram.Value) MB" }
 function Switch-Profile($p) {
     if ($script:busy) { throw 'Poczekaj, aż launcher skończy.' }
     Select-Profile $p
@@ -1787,7 +1922,7 @@ function Update-ProfileList {
     foreach ($p in Get-Profiles) {
         $row = New-Row 'ProfileRow'
         $row.FindName('title').Text = $p.name
-        $row.FindName('text').Text = "Minecraft $($p.minecraft) $(Get-LoaderText $p)$(if ($p.modpack) { ", modpack $($p.modpack)" } elseif ($p.builtIn) { ', radar, HUD i tła' })"
+        $row.FindName('text').Text = "Minecraft $($p.minecraft) $(Get-LoaderText $p)$(if ($p.modpack) { ", modpack $($p.modpack)" } elseif ($p.multi) { ', kilka kont naraz' } elseif ($p.builtIn) { ', radar, HUD i tła' })"
         if ($p.builtIn) { $row.FindName('icon').Source = $ui.Logo.Source } else { Set-RowIcon $row $p.icon $p.name }
         $main = $row.FindName('main'); $folder = $row.FindName('folder'); $remove = $row.FindName('remove')
         $main.Tag = $folder.Tag = $remove.Tag = $p
@@ -1806,7 +1941,7 @@ function Update-ProfileList {
     }
 }
 function Remove-Profile($p) {
-    if ($p.builtIn) { throw 'Głównego profilu nie da się usunąć.' }
+    if ($p.builtIn) { throw 'Wbudowanego profilu nie da się usunąć.' }
     Assert-Closed
     if (-not (Confirm-Action 'Jego mody, światy i ustawienia trafią do Kosza.' 'Usuń' 'Anuluj' "Usunąć profil $($p.name)?")) { return }
     if ($p.id -eq $current.id) { Switch-Profile @(Get-Profiles)[0] }
@@ -2151,7 +2286,7 @@ function Invoke-Repair {
     Assert-Closed
     if (-not ($ui.FixGame.IsChecked -or $ui.FixMods.IsChecked -or $ui.FixOptions.IsChecked -or $ui.FixTemp.IsChecked -or $ui.FixPacks.IsChecked)) { throw 'Zaznacz przynajmniej jedną opcję.' }
     if (-not (Confirm-Action "Dotyczy profilu $($current.name). Światy zostaną nietknięte." 'Napraw' 'Anuluj' 'Wykonać zaznaczone naprawy?')) { return }
-    $options = "$game\options.txt"
+    $dirs = @(Get-GameDirs)
     # bez launch.json następny start sprawdzi sumy wszystkich plików i pobierze tylko uszkodzone
     if ($ui.FixGame.IsChecked -and (Test-Path -LiteralPath $launchFile)) { Remove-Item -LiteralPath $launchFile }
     if ($ui.FixMods.IsChecked -and (Test-Path -LiteralPath "$game\blackpanther-mods.txt")) {
@@ -2159,13 +2294,13 @@ function Invoke-Repair {
             if ($name -and (Test-Path -LiteralPath "$game\mods\$name")) { Remove-Item -LiteralPath "$game\mods\$name" }
         }
     }
-    if ($ui.FixPacks.IsChecked -and (Test-Path -LiteralPath $options)) {
+    if ($ui.FixPacks.IsChecked) { foreach ($options in $dirs | ForEach-Object { "$_\options.txt" } | Where-Object { Test-Path -LiteralPath $_ }) {
         $lines = @(Get-Content -LiteralPath $options -Encoding UTF8) -replace '^resourcePacks:.*', 'resourcePacks:["vanilla"]'
         [IO.File]::WriteAllLines($options, [string[]]$lines, $utf8)
-    }
-    if ($ui.FixOptions.IsChecked -and (Test-Path -LiteralPath $options)) { Move-Item -LiteralPath $options -Destination "$options.bak" -Force }
+    } }
+    if ($ui.FixOptions.IsChecked) { foreach ($options in $dirs | ForEach-Object { "$_\options.txt" } | Where-Object { Test-Path -LiteralPath $_ }) { Move-Item -LiteralPath $options -Destination "$options.bak" -Force } }
     if ($ui.FixTemp.IsChecked) {
-        foreach ($p in "$game\logs", "$game\crash-reports") { if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force } }
+        foreach ($p in $dirs | ForEach-Object { "$_\logs", "$_\crash-reports" }) { if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force } }
         if (Test-Path -LiteralPath "$game\mods") { Get-ChildItem -LiteralPath "$game\mods" -Filter *.tmp | ForEach-Object { Remove-Item -LiteralPath $_.FullName } }
     }
     Set-Done 'Naprawione. Brakujące pliki pobiorą się przy następnym uruchomieniu.'
@@ -2262,24 +2397,28 @@ $ui.AddMods.Add_Click({ Invoke-Safe {
 } })
 
 $ui.Logs.Add_Click({ Invoke-Safe {
-    $log = "$game\logs\latest.log"
-    if (-not (Test-Path -LiteralPath $log)) { throw 'Nie ma jeszcze logów. Uruchom najpierw grę.' }
+    # przy multikontach log ostatnio włączonego konta
+    $log = @(Get-GameDirs | ForEach-Object { "$_\logs\latest.log" } | Where-Object { Test-Path -LiteralPath $_ } | Sort-Object { (Get-Item -LiteralPath $_).LastWriteTime } -Descending)[0]
+    if (-not $log) { throw 'Nie ma jeszcze logów. Uruchom najpierw grę.' }
     [Windows.Clipboard]::SetText((Get-Content -LiteralPath $log -Raw -Encoding UTF8))
     Set-Done 'Skopiowano logi do schowka.'
 } })
 
 $ui.Play.Add_Click({
     Invoke-Safe {
-        Assert-Closed
+        Assert-CanPlay
         $script:busy = $true
         $ui.Play.IsEnabled = $false
         try {
             Save-Settings
             Initialize-GameDir
             $info = Get-LaunchInfo
-            if ($current.client) { Update-Mods }
+            if ($current.multi) { Read-Slots }
+            # działające konta trzymają pliki modów, więc zmiany w modach czekają, aż wszystkie się zamkną
+            $ready = $current.multi -and $slots.Count
+            if ($current.client -and -not $ready) { Update-Mods }
             # brak internetu lub awaria Modrinth nie może blokować gry
-            try { Install-Switcher } catch {
+            try { if (-not $ready) { Install-Switcher } } catch {
                 if ($script:closed) { throw }
                 # przy profilu bez takiej wersji moda mówimy o tym tylko raz
                 if (-not $current.warned) { Show-Info "Zagrasz bez konta, tylko w trybie jednoosobowym.`n`n$($_.Exception.Message)" 'Nie udało się dodać moda do logowania' }
@@ -2288,6 +2427,7 @@ $ui.Play.Add_Click({
             Update-LoginPanel
             Set-GpuPreference
             Invoke-PreLaunch
+            if ($current.multi) { Start-Slot $info; return }
             Set-Status 'Uruchamiam grę...'
             $process = Start-Game $info
             # launcher czeka na okno gry, żeby pokazać błąd, jeśli start się nie uda
@@ -2299,9 +2439,13 @@ $ui.Play.Add_Click({
         } finally {
             $script:busy = $false
             $ui.Play.IsEnabled = $true
+            if ($current.multi -and -not $script:closed) { Update-Slots }
         }
     }
 })
+$slotTimer = New-Object Windows.Threading.DispatcherTimer -Property @{ Interval = [TimeSpan]::FromSeconds(3) }
+$slotTimer.Add_Tick({ if ($slots.Count -and -not $script:busy) { Update-Slots } })
+$slotTimer.Start()
 
 $win.Add_ContentRendered({
     Invoke-Update

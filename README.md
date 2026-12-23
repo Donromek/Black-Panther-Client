@@ -22,6 +22,20 @@ Zakładka **Profile**, przycisk **Nowy profil**:
 
 Każdy profil ma osobne mody, światy, ustawienia i logowanie. Radar, HUD i tła Black Panther działają tylko na Minecrafcie 1.21.11 z Fabric. Czysty Minecraft (Vanilla) oraz wersje bez moda do logowania pozwalają grać tylko w trybie jednoosobowym.
 
+## Multikonta
+
+Wbudowany profil **Multikonta** pozwala włączyć tę samą grę kilka razy naraz i małym kosztem.
+
+1. W zakładce **Profile** wybierz **Multikonta**.
+2. Kliknij **Włącz konto 1**, a potem kolejne numery. Launcher zostaje otwarty, a pierwsze cztery okna ustawia w rogach ekranu.
+3. W każdym oknie podłącz raz inne konto Microsoft. Okno z tym samym numerem będzie je pamiętać następnym razem.
+
+- Ten profil ma tylko mody zmniejszające zużycie komputera, bez radaru, HUD i animowanych teł.
+- Okno, w którym grasz, ma do 60 klatek na sekundę, okna w tle 5, a zminimalizowane nie są rysowane.
+- Jedno konto zajmuje około 1,3 GB pamięci RAM. Limit zmienisz w **Ustawieniach**, gdy wybrany jest ten profil.
+- Obok multikont możesz mieć włączony główny profil. Ma pierwszeństwo do procesora.
+- Niektóre serwery zabraniają gry na kilku kontach naraz. Sprawdź regulamin.
+
 ## Mody
 
 - **Twoje mody** to mody dodane przez Ciebie, z krótkim objaśnieniem każdego. Launcher sprawdza na Modrinth, czy są nowe stabilne wersje, i aktualizuje je dopiero po Twojej zgodzie. Stare pliki trafiają do folderu `mods-zastapione`.
