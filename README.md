@@ -1,5 +1,7 @@
 # Black Panther Client
 
+Owners: Roman & Oskar
+
 Launcher Minecrafta. Główny profil to Minecraft 1.21.11 z Fabric i naszymi modami, a obok możesz mieć profile z innymi wersjami i modpackami. Launcher sam pobiera grę, Javę i mod do logowania, a potem sam się aktualizuje.
 
 ## Jak zacząć
@@ -29,10 +31,10 @@ Każdy profil ma osobne mody, światy, ustawienia i logowanie. Radar, HUD i tła
 ## W grze
 
 - **Prawy Shift** otwiera menu Black Panther: moduły HUD (FPS, TPS, ping, zbroja, koordynaty, kierunek i inne), przełączniki modów, tła i wygląd.
-- **Radar** pokazuje znajomych na ekranie i na liście po lewej. W zakładce Radar włączysz koordynaty przy znacznikach i na liście oraz ustawisz ich rozmiar.
+- **Radar** pokazuje znajomych, którzy są online, na ekranie i na liście po lewej. W zakładce Radar włączysz koordynaty przy znacznikach i na liście oraz ustawisz ich rozmiar.
 - Rozmiar główek, strzałek, podpisów, listy znajomych i każdego modułu HUD zmienisz suwakami w ustawieniach radaru i modułów.
 - **Wygląd** zmienia rozmiar menu, HUD i interfejsu gry, kolor akcentu, krycie oraz animacje.
-- Animowane tło ekranu głównego, listy światów i listy serwerów zmienisz przyciskiem **Zmień tło**. Własne obrazy wrzuć do `game/tla`.
+- Animowane tło ekranu głównego, listy światów i listy serwerów zmienisz przyciskiem **Zmień tło**. W zakładce **Tła** włączysz je też w menu pauzy i ekwipunku, z wybranym kryciem. Własne obrazy wrzuć do `game/tla`, a ich ostrość ustawisz suwakiem.
 - Black Panther Miner i autosprint mogą łamać regulamin niektórych serwerów. Sprawdź go, zanim ich użyjesz.
 
 ## Aktualizacje

@@ -22,13 +22,83 @@ function Update-Window { $win.Dispatcher.Invoke([Action]{}, [Windows.Threading.D
 function Wait-Until([scriptblock]$done, [scriptblock]$tick = {}) {
     while (-not (& $done)) {
         & $tick
-        Update-Window
+        # okno działa także w trakcie czekania; zwykły Start-Sleep zatrzymywałby animacje
+        [BpIcons]::Pause(25)
         if ($script:closed) { throw 'Zamknięto launcher.' }
-        Start-Sleep -Milliseconds 40
     }
 }
-function Show-Info($text) { [Windows.MessageBox]::Show($win, $text, 'Black Panther') | Out-Null }
-function Confirm-Action($text) { [Windows.MessageBox]::Show($win, $text, 'Black Panther', 'YesNo', 'Question') -eq 'Yes' }
+# Okienko na tle launchera. Pierwszy akapit krótkiego tekstu jest tytułem. $list: wiersze @{ title, icon, from, to }.
+function Set-Dialog($text, $title, $list) {
+    if (-not $title) {
+        $parts = $text -split '\r?\n\s*\n', 2
+        if ($parts[0].Length -le 70) { $title = $parts[0]; $text = [string]$parts[1] } else { $title = 'Black Panther' }
+    }
+    $ui.DialogTitle.Text = $title
+    $ui.DialogText.Text = "$text".Trim()
+    $ui.DialogText.Visibility = if ($ui.DialogText.Text) { 'Visible' } else { 'Collapsed' }
+    $ui.DialogList.Children.Clear()
+    foreach ($item in $list) {
+        $row = New-Row 'ChangeRow'
+        Set-RowIcon $row $item.icon $item.title
+        $row.FindName('title').Text = $item.title
+        $row.FindName('from').Text = $item.from
+        $row.FindName('to').Text = $item.to
+        [void]$ui.DialogList.Children.Add($row)
+    }
+    $ui.DialogScroll.Visibility = if ($list) { 'Visible' } else { 'Collapsed' }
+    $ui.DialogScroll.ScrollToTop()
+    if ($ui.Dialog.Visibility -ne 'Visible') {
+        $ui.Dialog.Visibility = 'Visible'
+        if ([Windows.SystemParameters]::ClientAreaAnimation) { $ui.Dialog.BeginAnimation([Windows.UIElement]::OpacityProperty, (New-Object Windows.Media.Animation.DoubleAnimation 0, 1, ([Windows.Duration][TimeSpan]::FromMilliseconds(140)))) }
+    }
+}
+function Show-Dialog($text, $title, $list, $yes, $no) {
+    if (-not $win.IsVisible) {
+        $buttons = if ($no) { 'YesNo' } else { 'OK' }
+        return [Windows.MessageBox]::Show($text, 'Black Panther', $buttons) -in 'Yes', 'OK'
+    }
+    # dwa okienka naraz: drugie czeka, aż gracz odpowie na pierwsze
+    Wait-Until { -not $script:asking }
+    $ask = [pscustomobject]@{ answer = $false; frame = New-Object Windows.Threading.DispatcherFrame }
+    $script:asking = $ask
+    try {
+        if ($win.WindowState -eq 'Minimized') { $win.WindowState = 'Normal' }
+        $ui.DialogWork.Visibility = 'Collapsed'
+        $ui.DialogButtons.Visibility = 'Visible'
+        $ui.DialogYes.Content = $yes
+        $ui.DialogNo.Content = $no
+        $ui.DialogNo.Visibility = if ($no) { 'Visible' } else { 'Collapsed' }
+        Set-Dialog $text $title $list
+        $before = [Windows.Input.Keyboard]::FocusedElement
+        [void]$ui.DialogYes.Focus()
+        [Windows.Threading.Dispatcher]::PushFrame($ask.frame)
+        if (-not $script:closed) { $ui.Dialog.Visibility = 'Collapsed'; if ($before -is [Windows.UIElement]) { [void]$before.Focus() } }
+    } finally { $script:asking = $null }
+    return $ask.answer
+}
+function Close-Dialog([bool]$answer) {
+    if (-not $script:asking) { return }
+    $script:asking.answer = $answer
+    $script:asking.frame.Continue = $false
+}
+function Show-Info($text, $title) { [void](Show-Dialog $text $title $null 'OK' '') }
+function Confirm-Action($text, $yes = 'Tak', $no = 'Anuluj', $title, $list) { Show-Dialog $text $title $list $yes $no }
+# To samo okienko w trakcie dłuższej pracy: pasek i opis powtarzają to, co widać na dole okna
+function Show-Work($title, $list) {
+    if ($script:asking) { return }
+    $ui.DialogButtons.Visibility = 'Collapsed'
+    $ui.DialogWork.Visibility = 'Visible'
+    Set-Dialog '' $title $list
+    [void]$ui.Dialog.Focus()
+}
+function Hide-Work { if (-not $script:asking -and -not $script:closed) { $ui.Dialog.Visibility = 'Collapsed' } }
+# Krótkie potwierdzenie w rogu, znika samo
+function Set-Done($text) {
+    Set-Status $text
+    $ui.ToastText.Text = $text
+    $ui.Toast.Visibility = 'Visible'
+    $toastTimer.Stop(); $toastTimer.Start()
+}
 function Assert-Closed {
     if ($script:busy) { throw 'Poczekaj, aż launcher skończy przygotowywać grę.' }
     if (Get-Process javaw -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith("$runtime\java", [StringComparison]::OrdinalIgnoreCase) }) { throw 'Najpierw zamknij grę.' }
@@ -510,16 +580,17 @@ function Start-Game($info) {
     return [Diagnostics.Process]::Start($start)
 }
 
-# Pokazuje na Discordzie, że trwa gra. Mały proces w tle żyje tyle co gra, bo Discord zdejmuje aktywność razem z nim.
-function Start-Discord($process) {
-    if (-not $settings.discord -or $cfg.discordId -notmatch '^\d{15,22}$' -or -not (Test-Path -LiteralPath "$root\discord.ps1")) { return }
+# Pilnuje nazwy i ikony okna gry oraz pokazuje na Discordzie, że trwa gra. Mały proces w tle żyje tyle co gra.
+function Start-Companion($process) {
+    if (-not (Test-Path -LiteralPath "$root\discord.ps1")) { return }
     $state = if ($current.modpack) { $current.modpack } elseif ($current.loader -eq 'vanilla') { 'Bez modów' } else { $loaderNames[$current.loader] }
-    $values = '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', "$root\discord.ps1", "$($process.Id)", $cfg.discordId, "Minecraft $($current.minecraft)", $state
+    $discord = if ($settings.discord -and $cfg.discordId -match '^\d{15,22}$') { $cfg.discordId } else { 'brak' }
+    # w profilu z klientem nazwę i ikonę ustawia sam klient, a tu są tylko na wszelki wypadek
+    $values = '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', "$root\discord.ps1", "$($process.Id)", $discord, "Minecraft $($current.minecraft)", $state, "Minecraft $($current.minecraft) | Black Panther Client", $(if ($current.client) { 'brak' } else { $iconFile })
     $start = New-Object Diagnostics.ProcessStartInfo "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe", (($values | ForEach-Object { ConvertTo-Argument $_ }) -join ' ')
     $start.UseShellExecute = $false; $start.CreateNoWindow = $true
     [void][Diagnostics.Process]::Start($start)
 }
-
 function Invoke-PreLaunch {
     if (-not $settings.prelaunch) { return }
     Set-Status 'Wykonuję komendę przed uruchomieniem...'
@@ -583,6 +654,7 @@ function Update-Launcher {
     if ($changed) {
         $fetch = New-Object BpFetcher $stage
         foreach ($f in $changed) { $fetch.Add($f.url, $f.path, $f.hash, $f.size) }
+        Show-Work 'Aktualizuję Black Panther'
         Wait-Fetch $fetch 'Pobieram aktualizację'
         # zepsuty skrypt odciąłby wszystkich od kolejnych aktualizacji, więc go nie instalujemy
         if ($changed.path -contains 'BlackPanther.ps1') {
@@ -651,7 +723,7 @@ function Initialize-GameDir {
     if (-not $current.builtIn) { New-Item -ItemType Directory -Force "$game\mods" | Out-Null; return }
     if (-not (Test-Path -LiteralPath $game)) {
         $source = Get-MultiMCGame
-        if ($source -and (Confirm-Action "Skopiować mody, światy, ustawienia i konta zapisane w Account Switcherze z MultiMC?`n`nOryginały zostaną na swoim miejscu. Jeśli wybierzesz Nie, zaczniesz z czystą grą.")) {
+        if ($source -and (Confirm-Action "Launcher przeniesie mody, światy, ustawienia i konta zapisane w Account Switcherze. Oryginały zostaną na swoim miejscu." 'Skopiuj' 'Zacznij z czystą grą' 'Skopiować dane z MultiMC?')) {
             # kopia powstaje obok i dopiero gotowa staje się folderem gry
             $start = New-Object Diagnostics.ProcessStartInfo 'robocopy.exe', "`"$source`" `"$game.import`" /E /MT:8 /R:1 /W:1 /NFL /NDL /NJH /NJS /NP /XD logs crash-reports debug downloads .fabric /XF *.log *.backup-*"
             $start.UseShellExecute = $false; $start.CreateNoWindow = $true
@@ -747,7 +819,7 @@ function Update-Mods {
         try { $new += @(Install-Pack $old) } catch {
             # bez internetu gra rusza z tym, co już jest na dysku
             $new += @($old)
-            Show-Info "Nie udało się pobrać części modów, gra uruchomi się bez nich.`n`n$($_.Exception.Message)"
+            Show-Info "Gra uruchomi się bez nich.`n`n$($_.Exception.Message)" 'Nie udało się pobrać części modów'
         }
         $jars = @(Get-ChildItem "$root\mods" -Filter *.jar)
         # przy błędzie pobierania stare pliki paczki zostają, ale nie obok swoich nowszych wersji
@@ -773,7 +845,8 @@ $cacheFile = "$runtime\modrinth.json"
 # suma SHA1 pliku -> co to za mod; z dysku, żeby opisy były od razu i bez internetu
 $known = @{}
 if (Test-Path -LiteralPath $cacheFile) {
-    try { foreach ($m in [IO.File]::ReadAllText($cacheFile) | ConvertFrom-Json) { $known[$m.sha1] = $m } } catch { }
+    # osobna zmienna, bo ConvertFrom-Json oddaje całą listę jako jeden obiekt
+    try { $list = [IO.File]::ReadAllText($cacheFile) | ConvertFrom-Json; foreach ($m in $list) { $known[$m.sha1] = $m } } catch { }
 }
 # polskie objaśnienia popularnych modów; reszta ma opis autora z Modrinth
 $plain = @{}
@@ -929,27 +1002,28 @@ function Add-Mod($project, $title) {
         $list = @(Add-Dependencies @($version))
         Install-Versions $list
         $more = $list.Count - 1
-        Set-Status $(if ($more) { "Dodano $title i potrzebne mu mody ($more)." } else { "Dodano $title." })
+        Set-Done $(if ($more) { "Dodano $title i potrzebne mu mody ($more)." } else { "Dodano $title." })
     }
 }
 function Update-UserMods($sums) {
     $found = Get-Updates
     $sums = @($sums | Where-Object { $found[$_] })
     if (-not $sums) { return }
-    $lines = @($sums | Sort-Object { $known[$_].title } | ForEach-Object { "$($known[$_].title): $($known[$_].number) → $($found[$_].version_number)" })
-    $shown = @($lines | Select-Object -First 18)
-    if ($lines.Count -gt 18) { $shown += "i jeszcze $($lines.Count - 18)" }
-    if (-not (Confirm-Action "Zaktualizować te mody?`n`n$($shown -join "`n")`n`nStare wersje zostaną w folderze mods-zastapione.")) { return }
-    Invoke-Busy {
-        Set-Status 'Sprawdzam, czego potrzebują nowe wersje...'
-        $replace = @{}
-        foreach ($s in $sums) { $replace[$s] = $found[$s].project_id }
-        Install-Versions @(Add-Dependencies @($sums | ForEach-Object { $found[$_] })) $replace
-        Update-ModUpdates
-        Set-Status "Zaktualizowano mody: $($sums.Count)."
-    }
+    $list = @($sums | Sort-Object { $known[$_].title } | ForEach-Object { [pscustomobject]@{ title = $known[$_].title; icon = $known[$_].icon; from = $known[$_].number; to = $found[$_].version_number } })
+    if (-not (Confirm-Action 'Stare wersje zostaną w folderze mods-zastapione.' 'Aktualizuj' 'Nie teraz' $(if ($list.Count -eq 1) { 'Zaktualizować ten mod?' } else { "Zaktualizować mody ($($list.Count))?" }) $list)) { return }
+    Show-Work $(if ($list.Count -eq 1) { "Aktualizuję $($list[0].title)" } else { "Aktualizuję mody ($($list.Count))" }) $list
+    try {
+        Invoke-Busy {
+            Set-Status 'Sprawdzam, czego potrzebują nowe wersje...'
+            $replace = @{}
+            foreach ($s in $sums) { $replace[$s] = $found[$s].project_id }
+            Install-Versions @(Add-Dependencies @($sums | ForEach-Object { $found[$_] })) $replace
+            Set-Status 'Sprawdzam, czy wszystko jest aktualne...'
+            Update-ModUpdates
+        }
+    } finally { Hide-Work }
+    Set-Done $(if ($list.Count -eq 1) { "Zaktualizowano $($list[0].title) do wersji $($list[0].to)." } else { "Zaktualizowano mody: $($list.Count)." })
 }
-
 function Find-Project($type, $query, $offset) {
     $facets = @(, @("project_type:$type"))
     if ($type -eq 'mod') {
@@ -1248,9 +1322,13 @@ $xaml = @'
     <Style TargetType="ProgressBar">
       <Setter Property="Template"><Setter.Value>
         <ControlTemplate TargetType="ProgressBar">
-          <Grid><Border x:Name="PART_Track" Background="#2C3035"/><Border x:Name="PART_Indicator" Background="#C6D478" HorizontalAlignment="Left"/></Grid>
+          <Grid><Border x:Name="PART_Track" Background="#2C3035" CornerRadius="2"/><Border x:Name="PART_Indicator" Background="#C6D478" CornerRadius="2" HorizontalAlignment="Left"/></Grid>
         </ControlTemplate>
       </Setter.Value></Setter>
+    </Style>
+    <Style TargetType="ToolTip">
+      <Setter Property="Foreground" Value="#ECEEF1"/><Setter Property="FontSize" Value="13"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToolTip"><Border Background="#F5101214" BorderBrush="#30FFFFFF" BorderThickness="1" CornerRadius="4" Padding="10,6"><ContentPresenter/></Border></ControlTemplate></Setter.Value></Setter>
     </Style>
     <Style TargetType="ComboBoxItem">
       <Setter Property="Foreground" Value="#ECEEF1"/><Setter Property="Cursor" Value="Hand"/>
@@ -1308,6 +1386,19 @@ $xaml = @'
           </StackPanel>
         </DockPanel>
       </Border>
+    </DataTemplate>
+    <DataTemplate x:Key="ChangeRow">
+      <DockPanel Margin="0,0,12,10">
+        <Grid Width="30" Height="30" Margin="0,0,12,0" VerticalAlignment="Center">
+          <Border CornerRadius="4" Background="#1FFFFFFF"/>
+          <TextBlock x:Name="letter" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="15" FontWeight="SemiBold" Foreground="#8C9198"/>
+          <Image x:Name="icon" RenderOptions.BitmapScalingMode="HighQuality"/>
+        </Grid>
+        <StackPanel VerticalAlignment="Center">
+          <TextBlock x:Name="title" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+          <TextBlock FontSize="13" Foreground="#8C9198" TextTrimming="CharacterEllipsis"><Run x:Name="from"/><Run Text=" → "/><Run x:Name="to" Foreground="#C6D478"/></TextBlock>
+        </StackPanel>
+      </DockPanel>
     </DataTemplate>
     <DataTemplate x:Key="ProfileRow">
       <Border x:Name="frame" CornerRadius="5" BorderThickness="1" BorderBrush="#26FFFFFF" Background="#14FFFFFF" Margin="0,0,8,8" Padding="16,13">
@@ -1372,6 +1463,7 @@ $xaml = @'
           <TextBlock.Effect><DropShadowEffect Color="#000000" BlurRadius="30" ShadowDepth="4" Direction="270" Opacity="0.95"/></TextBlock.Effect>
         </TextBlock>
         <TextBlock x:Name="Version" Foreground="#B4BAC1" FontSize="17" Margin="0,14,0,0"/>
+        <TextBlock Text="Owners: Roman &amp; Oskar" Foreground="#8C9198" FontSize="14" Margin="0,4,0,0"/>
         <TextBlock x:Name="LoginState" TextWrapping="Wrap" FontSize="14" Margin="0,22,0,0"/>
         <TextBlock x:Name="LoginHelp" TextWrapping="Wrap" Margin="0,4,0,0" FontSize="14" LineHeight="20" Foreground="#8C9198" MaxWidth="400" HorizontalAlignment="Left"/>
         <TextBlock x:Name="News" TextWrapping="Wrap" Margin="0,12,0,0" FontSize="14" Foreground="#C6D478" Visibility="Collapsed"/>
@@ -1508,9 +1600,41 @@ $xaml = @'
       </Button>
       <StackPanel VerticalAlignment="Center" Margin="0,0,40,0">
         <TextBlock x:Name="Status" Text="Gotowe do startu" Foreground="#B4BAC1" FontSize="14" MaxHeight="40" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"/>
-        <Grid Height="3" Margin="0,10,0,0"><ProgressBar x:Name="Progress" Visibility="Collapsed"/></Grid>
+        <Grid Height="4" Margin="0,10,0,0"><ProgressBar x:Name="Progress" Visibility="Collapsed"/></Grid>
       </StackPanel>
     </DockPanel>
+
+    <Border x:Name="Toast" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,84,36,0" MaxWidth="380" Background="#F5101214" BorderBrush="#30FFFFFF" BorderThickness="1" CornerRadius="6" Padding="14,12" Visibility="Collapsed" Cursor="Hand">
+      <DockPanel>
+        <Image x:Name="ToastLogo" Width="30" Height="30" Margin="0,0,12,0" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
+        <TextBlock x:Name="ToastText" FontSize="14" TextWrapping="Wrap" VerticalAlignment="Center"/>
+      </DockPanel>
+    </Border>
+
+    <Grid x:Name="Dialog" Background="#C7050607" Visibility="Collapsed" Focusable="True" FocusVisualStyle="{x:Null}" KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.DirectionalNavigation="Cycle">
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,22,18,0">
+        <Button x:Name="DialogMin" Style="{StaticResource Plain}" Content="&#x2013;" ToolTip="Minimalizuj" IsTabStop="False"/>
+        <Button x:Name="DialogClose" Style="{StaticResource Plain}" Content="&#x2715;" ToolTip="Zamknij launcher" IsTabStop="False"/>
+      </StackPanel>
+      <Border Width="500" HorizontalAlignment="Center" VerticalAlignment="Center" Background="#0E1012" BorderBrush="#30FFFFFF" BorderThickness="1" CornerRadius="8" Padding="28,26,28,24">
+        <DockPanel>
+          <Image x:Name="DialogLogo" Width="46" Height="46" Margin="0,0,20,0" VerticalAlignment="Top" RenderOptions.BitmapScalingMode="HighQuality"/>
+          <StackPanel>
+            <TextBlock x:Name="DialogTitle" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap" MinHeight="30"/>
+            <TextBlock x:Name="DialogText" Foreground="#B4BAC1" LineHeight="21" TextWrapping="Wrap" MaxHeight="300" TextTrimming="CharacterEllipsis" Margin="0,8,0,0"/>
+            <ScrollViewer x:Name="DialogScroll" MaxHeight="250" VerticalScrollBarVisibility="Auto" Margin="0,18,0,0" Focusable="False"><StackPanel x:Name="DialogList"/></ScrollViewer>
+            <StackPanel x:Name="DialogWork" Margin="0,18,0,2">
+              <ProgressBar Height="6" Value="{Binding Value, ElementName=Progress, Mode=OneWay}"/>
+              <TextBlock Text="{Binding Text, ElementName=Status}" Foreground="#8C9198" FontSize="14" TextWrapping="Wrap" Margin="0,10,0,0"/>
+            </StackPanel>
+            <StackPanel x:Name="DialogButtons" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,24,0,0">
+              <Button x:Name="DialogNo" Margin="0,0,10,0"/>
+              <Button x:Name="DialogYes" Style="{StaticResource Primary}" MinWidth="104"/>
+            </StackPanel>
+          </StackPanel>
+        </DockPanel>
+      </Border>
+    </Grid>
   </Grid>
 </Window>
 '@
@@ -1532,7 +1656,7 @@ $win.FontFamily = if (Test-Path -LiteralPath "$art\ChakraPetch-Medium.ttf") {
     New-Object Windows.Media.FontFamily ([Uri]"$art\"), './#Chakra Petch, Segoe UI'
 } else { New-Object Windows.Media.FontFamily 'Bahnschrift, Segoe UI' }
 if (Test-Path -LiteralPath "$art\panther.ico") { $win.Icon = Get-Picture "$art\panther.ico" }
-if (Test-Path -LiteralPath "$art\logo.png") { $ui.Logo.Source = Get-Picture "$art\logo.png" }
+if (Test-Path -LiteralPath "$art\logo.png") { $ui.Logo.Source = $ui.DialogLogo.Source = $ui.ToastLogo.Source = Get-Picture "$art\logo.png" }
 if (Test-Path -LiteralPath "$art\pantera.jpg") {
     $ui.Hero.Background = New-Object Windows.Media.ImageBrush (Get-Picture "$art\pantera.jpg") -Property @{ Stretch = 'UniformToFill' }
 }
@@ -1570,7 +1694,7 @@ function Invoke-Safe([scriptblock]$action) {
         # błąd z kodu C# ma dookoła angielski opis PowerShella
         $problem = if ($_.Exception -is [Management.Automation.MethodInvocationException]) { $_.Exception.GetBaseException().Message } else { $_.Exception.Message }
         Set-Status "Błąd: $problem"
-        Show-Info $problem
+        Show-Info $problem 'Nie udało się'
     }
 }
 
@@ -1590,24 +1714,48 @@ foreach ($box in $ui.PackQuery, $ui.ModQuery) {
     $box.Background = $brush
 }
 
-$images = @{}
+# Ikony pobiera i rozpakowuje osobny wątek, a gotowe leżą na dysku. Formatu nieznanego Windowsowi po prostu nie widać.
+Add-Type -ReferencedAssemblies PresentationCore, PresentationFramework, WindowsBase, System.Xaml, System.Net.Http -TypeDefinition @"
+using System; using System.Collections.Concurrent; using System.IO; using System.Net.Http; using System.Security.Cryptography; using System.Text; using System.Threading; using System.Threading.Tasks;
+using System.Windows; using System.Windows.Controls; using System.Windows.Media.Imaging; using System.Windows.Threading;
+public static class BpIcons {
+    static readonly ConcurrentDictionary<string, Lazy<Task<BitmapSource>>> all = new ConcurrentDictionary<string, Lazy<Task<BitmapSource>>>();
+    static readonly SemaphoreSlim slots = new SemaphoreSlim(6);
+    static readonly HttpClient http = new HttpClient { Timeout = TimeSpan.FromSeconds(20), MaxResponseContentBufferSize = 4 << 20 };
+    public static void Show(string url, string folder, Image picture, TextBlock letter) {
+        var task = all.GetOrAdd(url, u => new Lazy<Task<BitmapSource>>(() => Load(u, folder))).Value;
+        if (task.IsCompleted) { Put(task, picture, letter); return; }
+        task.ContinueWith(t => picture.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => Put(t, picture, letter))));
+    }
+    public static void Pause(int time) {
+        var frame = new DispatcherFrame();
+        var timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(time) };
+        timer.Tick += (a, b) => { timer.Stop(); frame.Continue = false; };
+        timer.Start(); Dispatcher.PushFrame(frame);
+    }
+    static void Put(Task<BitmapSource> task, Image picture, TextBlock letter) {
+        if (task.Result == null) return;
+        picture.Source = task.Result; letter.Visibility = Visibility.Hidden;
+    }
+    static async Task<BitmapSource> Load(string url, string folder) {
+        await slots.WaitAsync().ConfigureAwait(false);
+        try {
+            return await Task.Run(async () => {
+                string file; using (var sha = SHA1.Create()) file = Path.Combine(folder, BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(url))).Replace("-", ""));
+                byte[] data;
+                if (File.Exists(file)) data = File.ReadAllBytes(file);
+                else { data = await http.GetByteArrayAsync(url).ConfigureAwait(false); Directory.CreateDirectory(folder); string tmp = file + "." + Guid.NewGuid().ToString("N"); File.WriteAllBytes(tmp, data); try { File.Move(tmp, file); } catch (IOException) { File.Delete(tmp); } }
+                var image = new BitmapImage(); image.BeginInit(); image.CacheOption = BitmapCacheOption.OnLoad; image.DecodePixelWidth = 100; image.StreamSource = new MemoryStream(data); image.EndInit(); image.Freeze();
+                return (BitmapSource)image;
+            }).ConfigureAwait(false);
+        } catch (Exception) { Lazy<Task<BitmapSource>> gone; all.TryRemove(url, out gone); return null; } finally { slots.Release(); }
+    }
+}
+"@
 function Set-RowIcon($row, $url, $title) {
     $row.FindName('letter').Text = if ($title) { $title.Substring(0, 1).ToUpper() } else { '' }
-    if (-not $url) { return }
-    if (-not $images[$url]) {
-        # obrazki dociągają się w tle; formatu nieznanego Windowsowi po prostu nie widać
-        try {
-            $image = New-Object Windows.Media.Imaging.BitmapImage
-            $image.BeginInit(); $image.DecodePixelWidth = 100; $image.UriSource = [Uri]$url; $image.EndInit()
-            $images[$url] = $image
-        } catch { return }
-    }
-    $picture = $row.FindName('icon')
-    $picture.Source = $images[$url]
-    $letter = $row.FindName('letter')
-    if ($images[$url].IsDownloading) { $images[$url].Add_DownloadCompleted({ $letter.Visibility = 'Hidden' }.GetNewClosure()) } else { $letter.Visibility = 'Hidden' }
-}
-function New-Row($template) { $win.FindResource($template).LoadContent() }
+    if ($url -like 'https://*') { [BpIcons]::Show($url, "$runtime\ikony", $row.FindName('icon'), $row.FindName('letter')) }
+}function New-Row($template) { $win.FindResource($template).LoadContent() }
 function Add-Message($list, $text) {
     [void]$list.Children.Add((New-Object Windows.Controls.TextBlock -Property @{ Text = $text; Margin = '4,20'; Foreground = '#8C9198'; TextWrapping = 'Wrap' }))
 }
@@ -1659,11 +1807,11 @@ function Update-ProfileList {
 function Remove-Profile($p) {
     if ($p.builtIn) { throw 'Głównego profilu nie da się usunąć.' }
     Assert-Closed
-    if (-not (Confirm-Action "Usunąć profil $($p.name)?`n`nJego mody, światy i ustawienia trafią do Kosza.")) { return }
+    if (-not (Confirm-Action 'Jego mody, światy i ustawienia trafią do Kosza.' 'Usuń' 'Anuluj' "Usunąć profil $($p.name)?")) { return }
     if ($p.id -eq $current.id) { Switch-Profile @(Get-Profiles)[0] }
     Add-Type -AssemblyName Microsoft.VisualBasic
     [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($p.dir, 'OnlyErrorDialogs', 'SendToRecycleBin')
-    $ui.Status.Text = "Profil $($p.name) jest w Koszu."
+    Set-Done "Profil $($p.name) jest w Koszu."
     Update-ProfileList
 }
 
@@ -1774,7 +1922,8 @@ function New-ProfileFromForm {
     $name = $ui.NewName.Text.Trim()
     if (-not $name) { $name = $ui.BannerTitle.Text }
     $script:made = $null
-    Invoke-Busy {
+    Show-Work "Tworzę profil $name"
+    try { Invoke-Busy {
         $ui.Create.IsEnabled = $false
         try {
             $ram = [int]$ui.NewRam.Value
@@ -1790,10 +1939,10 @@ function New-ProfileFromForm {
                 if ($download) { Remove-Item -LiteralPath $download }
             }
         } finally { $ui.Create.IsEnabled = $true }
-    }
+    } } finally { Hide-Work }
     Switch-Profile $script:made
     Show-Page 'Play'
-    $ui.Status.Text = "Profil $name jest gotowy. Kliknij Graj, a gra sama się pobierze."
+    Set-Done "Profil $name jest gotowy. Kliknij Graj, a gra sama się pobierze."
 }
 
 # ---------------------------------------------------------------- mody
@@ -1832,6 +1981,8 @@ function Get-TabMods {
     $builtIn = [bool]$ui.TabBuiltIn.IsChecked
     @(Get-ModFiles | Where-Object { ($ours -contains ($_.Name -replace '\.disabled$', '')) -eq $builtIn })
 }
+$modRows = @{}       # gotowe wiersze listy, żeby kolejne wejście w zakładkę niczego nie budowało od nowa
+$modShown = ''      # co jest teraz na liście
 function Show-ModList {
     $script:modRun = $script:modRun + 1
     $run = $script:modRun
@@ -1842,18 +1993,36 @@ function Show-ModList {
     $found = Get-Updates
     $items = for ($i = 0; $i -lt $files.Count; $i++) {
         $info = $known[$sums[$i]]
-        $meta = if (-not $info) { Get-ModMeta $files[$i] $sums[$i] }
+        $meta = if (-not $info) {
+            if (-not $modMeta[$sums[$i]]) { Update-Window; if ($run -ne $script:modRun) { return } }
+            Get-ModMeta $files[$i] $sums[$i]
+        }
         $title = if ($info) { $info.title } else { $meta.title }
         $text = if ($info -and $plain[$info.slug]) { $plain[$info.slug] } elseif ($info) { $info.text } elseif ($plain[$meta.id]) { $plain[$meta.id] } else { $meta.text }
-        [pscustomobject]@{ file = $files[$i]; sum = $sums[$i]; title = $title; text = $text; icon = $info.icon; number = $info.number; new = $(if (-not $builtIn) { $found[$sums[$i]] }) }
+        [pscustomobject]@{ key = "$($files[$i].FullName)|$($sums[$i])|$title|$($info.number)|$(if (-not $builtIn) { $found[$sums[$i]].version_number })"; file = $files[$i]; sum = $sums[$i]; title = $title; text = $text; icon = $info.icon; number = $info.number; new = $(if (-not $builtIn) { $found[$sums[$i]] }) }
     }
+    $items = @($items | Sort-Object { -not $_.new }, title)
+    $shown = "$game|$builtIn|$($current.loader)|$($items.key -join '|')"
+    if ($shown -eq $script:modShown) { return }
+    $script:modShown = ''
     $offset = $ui.ModScroll.VerticalOffset
     $ui.ModList.Children.Clear()
+    if ($modRows.Count -gt 600) { $modRows.Clear() }
+    $watch = [Diagnostics.Stopwatch]::StartNew()
     if ($current.loader -eq 'vanilla') { Add-Message $ui.ModList 'Ten profil to czysty Minecraft, więc nie przyjmie modów. Utwórz profil z Fabric, żeby je dodawać.'; return }
     if (-not $files) { Add-Message $ui.ModList $(if ($builtIn) { 'Te mody pojawią się po pierwszym uruchomieniu gry.' } else { 'Nie masz jeszcze własnych modów. Znajdziesz je w zakładce Dodaj z Modrinth.' }) }
     $count = 0
-    foreach ($item in $items | Sort-Object { -not $_.new }, title) {
-        $row = New-Row 'ModRow'
+    foreach ($item in $items) {
+        # po kilku wierszach oddajemy czas oknu, żeby animacje i kliknięcia się nie zacinały
+        if ($watch.ElapsedMilliseconds -gt 10 -or $count -ge 8) { Update-Window; if ($run -ne $script:modRun) { return }; $watch.Restart(); $count = 0 }
+        $count++
+        $row = $modRows[$item.key]
+        if ($row) {
+            $row.FindName('toggle').IsChecked = $item.file.Extension -eq '.jar'
+            [void]$ui.ModList.Children.Add($row)
+            continue
+        }
+        $row = $modRows[$item.key] = New-Row 'ModRow'
         $row.FindName('title').Text = $item.title
         $row.FindName('text').Text = if ($item.text) { $item.text } else { 'Autor nie dodał opisu.' }
         $row.FindName('number').Text = if ($item.new) { "$($item.number) → $($item.new.version_number)" } else { [string]$item.number }
@@ -1869,7 +2038,7 @@ function Show-ModList {
         $remove.Tag = $toggle.Tag = $item.file.FullName
         $remove.Add_Click({ param($sender) Invoke-Safe {
             Assert-Closed
-            if (Confirm-Action "Usunąć $(Split-Path $sender.Tag -Leaf)?") { Remove-Item -LiteralPath $sender.Tag; Update-ModList }
+            if (Confirm-Action (Split-Path $sender.Tag -Leaf) 'Usuń' 'Anuluj' 'Usunąć ten mod?') { Remove-Item -LiteralPath $sender.Tag; Update-ModList }
         } })
         $toggle.IsChecked = $item.file.Extension -eq '.jar'
         $toggle.Add_Click({ param($sender) Invoke-Safe {
@@ -1877,13 +2046,13 @@ function Show-ModList {
                 Assert-Closed
                 $path = [string]$sender.Tag
                 $target = if ($sender.IsChecked) { $path -replace '\.disabled$', '' } else { "$path.disabled" }
-                Move-Item -LiteralPath $path -Destination $target
-            } finally { Update-ModList }
+                Move-Item -LiteralPath $path -Destination $target -ErrorAction Stop
+            } catch { $sender.IsChecked = -not $sender.IsChecked; throw }
+            Update-ModList
         } })
         [void]$ui.ModList.Children.Add($row)
-        # długa lista modpacka nie może zamrozić okna
-        if (++$count % 20 -eq 0) { Update-Window; if ($run -ne $script:modRun) { return } }
     }
+    $script:modShown = $shown
     $ui.ModScroll.ScrollToVerticalOffset($offset)
 }
 function Update-ModBar {
@@ -1913,7 +2082,8 @@ function Start-ModCheck([switch]$loud) {
     if ($script:checking) { return }
     $script:checking = $true
     try { Update-ModBar; Update-ModUpdates } catch { if ($loud) { throw } } finally { $script:checking = $false; if (-not $script:closed) { Update-ModBar } }
-    if ($ui.PageMods.Visibility -eq 'Visible') { Update-ModList }
+    # także przy zamkniętej zakładce: lista czeka gotowa, zanim ktoś ją otworzy
+    if (-not $script:closed) { Update-ModList }
 }
 
 # ---------------------------------------------------------------- wyszukiwarka Modrinth
@@ -1921,6 +2091,7 @@ $searchRun = 0
 function Search-Projects($type, $list, $query, $offset) {
     $script:searchRun = $script:searchRun + 1
     $run = $script:searchRun
+    if ($type -eq 'mod') { $script:modShown = '' }
     if (-not $offset) { $list.Children.Clear(); Add-Message $list 'Szukam...' }
     if ($type -eq 'mod') {
         if ($current.loader -eq 'vanilla') { $list.Children.Clear(); Add-Message $list 'Ten profil to czysty Minecraft, więc nie przyjmie modów. Utwórz profil z Fabric, żeby je dodawać.'; return }
@@ -1933,6 +2104,8 @@ function Search-Projects($type, $list, $query, $offset) {
     if ($offset) { $list.Children.RemoveAt($list.Children.Count - 1) } else { $list.Children.Clear() }
     if (-not $answer.total_hits) { Add-Message $list 'Nic nie znaleziono. Spróbuj krótszej nazwy, najlepiej po angielsku.' }
     foreach ($hit in $answer.hits) {
+        Update-Window
+        if ($run -ne $script:searchRun) { return }
         $row = New-Row 'ModRow'
         $row.FindName('toggle').Visibility = $row.FindName('remove').Visibility = 'Collapsed'
         $row.FindName('title').Text = $hit.title
@@ -1976,7 +2149,7 @@ $typing.Add_Tick({
 function Invoke-Repair {
     Assert-Closed
     if (-not ($ui.FixGame.IsChecked -or $ui.FixMods.IsChecked -or $ui.FixOptions.IsChecked -or $ui.FixTemp.IsChecked -or $ui.FixPacks.IsChecked)) { throw 'Zaznacz przynajmniej jedną opcję.' }
-    if (-not (Confirm-Action 'Wykonać zaznaczone naprawy?')) { return }
+    if (-not (Confirm-Action "Dotyczy profilu $($current.name). Światy zostaną nietknięte." 'Napraw' 'Anuluj' 'Wykonać zaznaczone naprawy?')) { return }
     $options = "$game\options.txt"
     # bez launch.json następny start sprawdzi sumy wszystkich plików i pobierze tylko uszkodzone
     if ($ui.FixGame.IsChecked -and (Test-Path -LiteralPath $launchFile)) { Remove-Item -LiteralPath $launchFile }
@@ -1994,14 +2167,24 @@ function Invoke-Repair {
         foreach ($p in "$game\logs", "$game\crash-reports") { if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force } }
         if (Test-Path -LiteralPath "$game\mods") { Get-ChildItem -LiteralPath "$game\mods" -Filter *.tmp | ForEach-Object { Remove-Item -LiteralPath $_.FullName } }
     }
-    Set-Status 'Naprawione. Brakujące pliki pobiorą się przy następnym uruchomieniu.'
+    Set-Done 'Naprawione. Brakujące pliki pobiorą się przy następnym uruchomieniu.'
 }
 
 # ---------------------------------------------------------------- zdarzenia
 $ui.TitleBar.Add_MouseLeftButtonDown({ $win.DragMove() })
 $ui.Min.Add_Click({ $win.WindowState = 'Minimized' })
 $ui.Close.Add_Click({ $win.Close() })
-$win.Add_Closed({ $script:closed = $true })
+$win.Add_Closed({ $script:closed = $true; Close-Dialog $false })
+$ui.DialogYes.Add_Click({ Close-Dialog $true })
+$ui.DialogNo.Add_Click({ Close-Dialog $false })
+$ui.DialogMin.Add_Click({ $win.WindowState = 'Minimized' })
+$ui.DialogClose.Add_Click({ $win.Close() })
+$ui.Dialog.Add_KeyDown({ param($sender, $e) if ($e.Key -eq 'Escape' -and $script:asking) { $e.Handled = $true; Close-Dialog $false } })
+# przyciemniony pasek tytułu nadal przesuwa okno
+$ui.Dialog.Add_MouseLeftButtonDown({ param($sender, $e) if ($e.GetPosition($sender).Y -lt 76) { $win.DragMove() } })
+$toastTimer = New-Object Windows.Threading.DispatcherTimer -Property @{ Interval = [TimeSpan]::FromSeconds(5) }
+$toastTimer.Add_Tick({ $toastTimer.Stop(); $ui.Toast.Visibility = 'Collapsed' })
+$ui.Toast.Add_MouseLeftButtonDown({ $toastTimer.Stop(); $ui.Toast.Visibility = 'Collapsed' })
 $ui.NavPlay.Add_Click({ Show-Page 'Play' })
 $ui.NavSettings.Add_Click({ Show-Page 'Settings' })
 $ui.NavRepair.Add_Click({ Show-Page 'Repair' })
@@ -2012,7 +2195,6 @@ $ui.NavMods.Add_Click({ Show-Page 'Mods'; Invoke-Safe { Show-ModsTab } })
 function Show-ModsTab {
     $script:searchRun = $script:searchRun + 1
     $script:modRun = $script:modRun + 1
-    $ui.ModList.Children.Clear()
     Update-ModList
     if ($ui.TabSearch.IsChecked) { Search-Projects 'mod' $ui.ModList $ui.ModQuery.Text 0 }
 }
@@ -2052,13 +2234,13 @@ foreach ($box in 'PackQuery', 'ModQuery') {
 }
 
 $ui.Ram.Add_ValueChanged({ Update-RamText })
-$ui.Save.Add_Click({ Invoke-Safe { Save-Settings; Set-Status 'Zapisano. Ustawienia zadziałają przy następnym uruchomieniu.' } })
+$ui.Save.Add_Click({ Invoke-Safe { Save-Settings; Set-Done 'Zapisano. Ustawienia zadziałają przy następnym uruchomieniu.' } })
 $ui.Repair.Add_Click({ Invoke-Safe { Invoke-Repair } })
 $ui.Shortcut.Add_Click({ Invoke-Safe {
     if (-not (Test-Path -LiteralPath $exe)) { throw 'Brakuje pliku Black Panther.exe obok launchera.' }
     foreach ($file in $desktopLink, $menuLink) { Save-Shortcut $file }
     Set-Status 'Skrót Black Panther jest na pulpicie i w menu Start.'
-    Show-Info "Gotowe. Launcher włączysz teraz z pulpitu albo z menu Start, a jego folder może zostać tam, gdzie jest.`n`nŻeby przypiąć go do paska zadań, kliknij ikonę Black Panther na pasku prawym przyciskiem i wybierz Przypnij do paska zadań. Windows nie pozwala programom robić tego samodzielnie."
+    Show-Info "Launcher włączysz teraz z pulpitu albo z menu Start, a jego folder może zostać tam, gdzie jest.`n`nŻeby przypiąć go do paska zadań, kliknij ikonę Black Panther na pasku prawym przyciskiem i wybierz Przypnij do paska zadań. Windows nie pozwala programom robić tego samodzielnie." 'Skrót jest na pulpicie'
 } })
 
 # Folder gry powstaje przy pierwszym Graj, bo wtedy można też skopiować dane z MultiMC
@@ -2082,7 +2264,7 @@ $ui.Logs.Add_Click({ Invoke-Safe {
     $log = "$game\logs\latest.log"
     if (-not (Test-Path -LiteralPath $log)) { throw 'Nie ma jeszcze logów. Uruchom najpierw grę.' }
     [Windows.Clipboard]::SetText((Get-Content -LiteralPath $log -Raw -Encoding UTF8))
-    Set-Status 'Skopiowano logi do schowka.'
+    Set-Done 'Skopiowano logi do schowka.'
 } })
 
 $ui.Play.Add_Click({
@@ -2099,7 +2281,7 @@ $ui.Play.Add_Click({
             try { Install-Switcher } catch {
                 if ($script:closed) { throw }
                 # przy profilu bez takiej wersji moda mówimy o tym tylko raz
-                if (-not $current.warned) { Show-Info "Nie udało się dodać moda do logowania, więc zagrasz bez konta, tylko w trybie jednoosobowym.`n`n$($_.Exception.Message)" }
+                if (-not $current.warned) { Show-Info "Zagrasz bez konta, tylko w trybie jednoosobowym.`n`n$($_.Exception.Message)" 'Nie udało się dodać moda do logowania' }
                 if (-not $current.builtIn) { $current.warned = $true; Save-Profile $current }
             }
             Update-LoginPanel
@@ -2111,7 +2293,7 @@ $ui.Play.Add_Click({
             $limit = (Get-Date).AddMinutes(5)
             Wait-Until { $process.Refresh(); $process.HasExited -or $process.MainWindowHandle -ne 0 -or (Get-Date) -gt $limit }
             if ($process.HasExited) { throw "Gra zamknęła się podczas startu (kod $($process.ExitCode)). Przyczynę znajdziesz w zakładce Naprawa, pod przyciskiem Kopiuj logi." }
-            Start-Discord $process
+            Start-Companion $process
             $win.Close()  # po starcie gry launcher nie musi działać
         } finally {
             $script:busy = $false

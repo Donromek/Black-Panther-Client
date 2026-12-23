@@ -1,8 +1,48 @@
-﻿# Aktywność na Discordzie: rozmawia z aplikacją Discord na tym komputerze i kończy się razem z grą.
-param([int]$gameId, [string]$client, [string]$details, [string]$state)
+﻿# Towarzysz gry: pilnuje nazwy i ikony jej okna i pokazuje ją na Discordzie. Kończy się razem z grą.
+param([int]$gameId, [string]$client, [string]$details, [string]$state, [string]$title, [string]$icon)
 $ErrorActionPreference = 'Stop'
 $game = Get-Process -Id $gameId -ErrorAction SilentlyContinue
 if (-not $game) { exit }
+
+# Gra sama zmienia nazwę okna (np. po wejściu na serwer), więc osobny wątek co chwilę ją poprawia
+if ($title) {
+    Add-Type -TypeDefinition @"
+using System; using System.Runtime.InteropServices; using System.Text; using System.Threading;
+public static class BpWindow {
+    delegate bool Each(IntPtr window, IntPtr data);
+    [DllImport("user32.dll")] static extern bool EnumWindows(Each each, IntPtr data);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out int process);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder text, int size);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder text, int size);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr a, string b, uint flags, uint wait, out IntPtr result);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr a, IntPtr b, uint flags, uint wait, out IntPtr result);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr LoadImage(IntPtr module, string file, uint type, int w, int h, uint flags);
+    [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
+    static IntPtr small, big; static int ticks;
+    public static void Watch(int process, string title, string icon) {
+        if (icon != "brak") { big = LoadImage(IntPtr.Zero, icon, 1, GetSystemMetrics(11), GetSystemMetrics(12), 16); small = LoadImage(IntPtr.Zero, icon, 1, GetSystemMetrics(49), GetSystemMetrics(50), 16); }
+        Each each = (window, data) => {
+            int owner; GetWindowThreadProcessId(window, out owner);
+            if (owner != process) return true;
+            var text = new StringBuilder(260); GetClassName(window, text, 260);
+            // tylko okno gry: zależnie od wersji ma klasę GLFW, SDL albo LWJGL; okna z błędami loaderów zostawiamy
+            string kind = text.ToString();
+            if (!kind.StartsWith("GLFW") && !kind.StartsWith("SDL") && kind != "LWJGL") return true;
+            text.Clear(); GetWindowText(window, text, 260);
+            IntPtr done;
+            if (text.Length > 0 && text.ToString() != title) SendMessageTimeout(window, 0x000C, IntPtr.Zero, title, 2, 500, out done);
+            // gra ustawia swoją ikonę chwilę po otwarciu okna
+            if (ticks % 8 == 0 && small != IntPtr.Zero) { SendMessageTimeout(window, 0x0080, IntPtr.Zero, small, 2, 500, out done); SendMessageTimeout(window, 0x0080, (IntPtr)1, big, 2, 500, out done); }
+            return true;
+        };
+        var thread = new Thread(() => { while (true) { EnumWindows(each, IntPtr.Zero); ticks++; Thread.Sleep(250); } });
+        thread.IsBackground = true; thread.Start();
+    }
+}
+"@
+    [BpWindow]::Watch($gameId, $title, $icon)
+}
+if ($client -notmatch '^\d+$') { $game.WaitForExit(); exit }
 $began = [long]($game.StartTime.ToUniversalTime() - [DateTime]'1970-01-01').TotalSeconds
 
 function Send-Frame($pipe, [int]$kind, $data) {
