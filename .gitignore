@@ -2,6 +2,7 @@
 /game/
 /game.import/
 /runtime/
+/profiles/
 # ustawienia tego komputera
 /settings.json
 /multimc.txt

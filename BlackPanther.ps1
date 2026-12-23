@@ -1,5 +1,5 @@
-﻿# Black Panther Launcher - sam pobiera i uruchamia Minecrafta z Fabric (bez MultiMC)
-Add-Type -AssemblyName System.Windows.Forms, PresentationFramework, PresentationCore, WindowsBase, System.Net.Http
+﻿# Black Panther Launcher - sam pobiera i uruchamia Minecrafta (bez MultiMC)
+Add-Type -AssemblyName System.Windows.Forms, PresentationFramework, PresentationCore, WindowsBase, System.Net.Http, System.IO.Compression, System.IO.Compression.FileSystem
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 [Net.ServicePointManager]::DefaultConnectionLimit = 16
 $ProgressPreference = 'SilentlyContinue'
@@ -31,11 +31,11 @@ function Show-Info($text) { [Windows.MessageBox]::Show($win, $text, 'Black Panth
 function Confirm-Action($text) { [Windows.MessageBox]::Show($win, $text, 'Black Panther', 'YesNo', 'Question') -eq 'Yes' }
 function Assert-Closed {
     if ($script:busy) { throw 'Poczekaj, aż launcher skończy przygotowywać grę.' }
-    if (Get-Process javaw -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $java }) { throw 'Najpierw zamknij grę.' }
+    if (Get-Process javaw -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith("$runtime\java", [StringComparison]::OrdinalIgnoreCase) }) { throw 'Najpierw zamknij grę.' }
 }
 # ---------------------------------------------------------------- ustawienia
 $settingsFile = "$root\settings.json"
-$settings = @{ ram = 4096; width = 1280; height = 720; jvm = ''; prelaunch = ''; gpu = $false }
+$settings = @{ ram = 4096; width = 1280; height = 720; jvm = ''; prelaunch = ''; gpu = $false; discord = $true; profile = '' }
 if (Test-Path -LiteralPath "$root\ram.txt") { $settings.ram = [int](Get-Content -LiteralPath "$root\ram.txt") }
 if (Test-Path -LiteralPath $settingsFile) {
     try {
@@ -50,13 +50,15 @@ function Save-Settings {
         throw 'Podaj poprawną rozdzielczość (minimum 320 x 240).'
     }
     $script:gpuBefore = $settings.gpu
-    $settings.ram = [int]$ui.Ram.Value
+    if ($current.builtIn) { $settings.ram = [int]$ui.Ram.Value } else { $current.ram = [int]$ui.Ram.Value; Save-Profile $current }
     $settings.width = $w; $settings.height = $h
     $settings.jvm = $ui.Jvm.Text.Trim()
     $settings.prelaunch = $ui.PreLaunch.Text.Trim()
     $settings.gpu = [bool]$ui.Gpu.IsChecked
-    [IO.File]::WriteAllText($settingsFile, ($settings | ConvertTo-Json), $utf8)
+    $settings.discord = [bool]$ui.Discord.IsChecked
+    Write-Settings
 }
+function Write-Settings { [IO.File]::WriteAllText($settingsFile, ($settings | ConvertTo-Json), $utf8) }
 
 # ---------------------------------------------------------------- pobieranie
 Add-Type -ReferencedAssemblies System.Net.Http -TypeDefinition @"
@@ -70,7 +72,7 @@ public class BpFetcher {
     public BpFetcher(string root) { this.root = Path.GetFullPath(root).TrimEnd('\\') + "\\"; }
     public void Add(string url, string relative, string sha1, long size) {
         string path = Path.GetFullPath(Path.Combine(root, relative));
-        if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase)) throw new IOException("Niedozwolona sciezka: " + relative);
+        if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase)) throw new IOException("Niedozwolona ścieżka: " + relative);
         if (!url.StartsWith("https://")) throw new IOException("Niedozwolony adres: " + url);
         if (seen.Add(path)) { jobs.Add(new Job { Url = url, Path = path, Sha1 = sha1, Size = size }); Total += size; }
     }
@@ -92,6 +94,16 @@ public class BpFetcher {
             h.TransformFinalBlock(buffer, 0, 0);
             return BitConverter.ToString(h.Hash).Replace("-", "").Equals(git ? sha1.Substring(4) : sha1, StringComparison.OrdinalIgnoreCase);
         }
+    }
+    public static Task<string[]> Sums(string[] paths) {
+        return Task.Factory.StartNew(() => {
+            var sums = new string[paths.Length];
+            Parallel.For(0, paths.Length, new ParallelOptions { MaxDegreeOfParallelism = 4 }, i => {
+                try { using (var f = File.OpenRead(paths[i])) using (var h = SHA1.Create()) sums[i] = BitConverter.ToString(h.ComputeHash(f)).Replace("-", "").ToLowerInvariant(); }
+                catch (IOException) { sums[i] = ""; }
+            });
+            return sums;
+        }, TaskCreationOptions.LongRunning);
     }
     void Get(HttpClient http, Job j) {
         if (Valid(j.Path, j.Sha1)) { Interlocked.Add(ref done, j.Size); return; }
@@ -152,76 +164,295 @@ function Wait-Fetch($fetch, $label) {
             $ui.Status.Text = "${label}: {0:N1} z {1:N1} MB" -f ($fetch.Done / 1MB), ($fetch.Total / 1MB)
         }
     } catch { $fetch.Cancel(); throw } finally { $ui.Progress.Visibility = 'Collapsed' }
-    if ($task.IsFaulted) { throw "Pobieranie nie powiodło się: $($task.Exception.Flatten().InnerExceptions[0].GetBaseException().Message)" }
+    if ($task.IsFaulted) { throw "Pobieranie nie powiodło się. Spróbuj ponownie, pobrane pliki zostały zachowane.`n`n $($task.Exception.Flatten().InnerExceptions[0].GetBaseException().Message)" }
 }
 
-# Pobiera (albo sprawdza i naprawia) Minecrafta, Fabric i Javę, a na końcu zapisuje launch.json
-function Install-Game {
-    if (-not [Environment]::Is64BitOperatingSystem) { throw 'Launcher wymaga 64-bitowego Windowsa.' }
-    Set-Status 'Sprawdzam wersję gry...'
-    $mc = $cfg.minecraft
-    $entry = (Invoke-RestMethod 'https://piston-meta.mojang.com/mc/game/version_manifest_v2.json').versions | Where-Object { $_.id -eq $mc }
-    if (-not $entry) { throw "Nie ma takiej wersji Minecrafta: $mc" }
-    $version = Invoke-RestMethod $entry.url
-    $loaders = Invoke-RestMethod "https://meta.fabricmc.net/v2/versions/loader/$mc"
-    $loader = ($loaders | Where-Object { $_.loader.stable } | Select-Object -First 1).loader.version
-    if (-not $loader) { $loader = ($loaders | Select-Object -First 1).loader.version }
-    if (-not $loader) { throw "Fabric nie obsługuje Minecrafta $mc." }
-    $fabric = Invoke-RestMethod "https://meta.fabricmc.net/v2/versions/loader/$mc/$loader/profile/json"
+# Zapytanie do serwisu internetowego; okno cały czas działa. Z $body wysyła dane (POST).
+$web = New-Object Net.Http.HttpClient
+$web.Timeout = [TimeSpan]::FromSeconds(25)
+[void]$web.DefaultRequestHeaders.TryAddWithoutValidation('User-Agent', 'minecraft-launcher')
+function Invoke-Web($url, $body, [switch]$raw) {
+    $task = if ($null -ne $body) {
+        $web.PostAsync($url, (New-Object Net.Http.StringContent (ConvertTo-Json $body -Depth 6 -Compress), ([Text.Encoding]::UTF8), 'application/json'))
+    } else { $web.GetAsync($url) }
+    Wait-Until { $task.IsCompleted }
+    $site = ([Uri]$url).Host
+    if ($task.Status -ne 'RanToCompletion') { throw "Brak połączenia z $site. Sprawdź internet i spróbuj ponownie." }
+    if (-not $task.Result.IsSuccessStatusCode) { throw "$site odpowiada błędem $([int]$task.Result.StatusCode)." }
+    $text = $task.Result.Content.ReadAsStringAsync().Result
+    if ($raw) { return $text }
+    return ($text | ConvertFrom-Json)
+}
 
-    $fetch = New-Object BpFetcher $runtime
-    $libs = New-Object Collections.Generic.List[string]
-    $have = @{}
-    # biblioteki Fabric mają pierwszeństwo przed tymi samymi z Minecrafta
-    foreach ($lib in $fabric.libraries) {
+# ---------------------------------------------------------------- profile
+# Profil "Black Panther" to folder game obok launchera. Pozostałe leżą w profiles\<nazwa>, każdy z własnymi modami i światami.
+$profilesDir = "$root\profiles"
+$loaderNames = @{ vanilla = 'bez modów'; fabric = 'Fabric'; quilt = 'Quilt'; neoforge = 'NeoForge'; forge = 'Forge' }
+$builtInId = 'blackpanther'
+
+function Get-Profiles {
+    [pscustomobject]@{ id = $builtInId; name = 'Black Panther'; minecraft = $cfg.minecraft; loader = 'fabric'; loaderVersion = ''; ram = 0
+        client = $true; modpack = ''; icon = ''; warned = $false; dir = $root; game = "$root\game"; launch = "$runtime\launch.json"; builtIn = $true }
+    if (-not (Test-Path -LiteralPath $profilesDir)) { return }
+    foreach ($d in Get-ChildItem -LiteralPath $profilesDir -Directory | Sort-Object CreationTime) {
+        $file = "$($d.FullName)\profile.json"
+        if ($d.Name -like '.*' -or -not (Test-Path -LiteralPath $file)) { continue }
+        try { $p = [IO.File]::ReadAllText($file) | ConvertFrom-Json } catch { continue }
+        if (-not $loaderNames.ContainsKey([string]$p.loader) -or $p.minecraft -notmatch '^[\w\.\- ]+$') { continue }
+        [pscustomobject]@{ id = $d.Name; name = [string]$p.name; minecraft = [string]$p.minecraft; loader = [string]$p.loader; loaderVersion = [string]$p.loaderVersion
+            ram = [int]$p.ram; client = [bool]$p.client; modpack = [string]$p.modpack; icon = [string]$p.icon; warned = [bool]$p.warned
+            dir = $d.FullName; game = "$($d.FullName)\game"; launch = "$($d.FullName)\launch.json"; builtIn = $false }
+    }
+}
+function Save-Profile($p) {
+    if ($p.builtIn) { return }
+    [IO.File]::WriteAllText("$($p.dir)\profile.json", ($p | Select-Object name, minecraft, loader, loaderVersion, ram, client, modpack, icon, warned | ConvertTo-Json), $utf8)
+}
+function Get-LoaderText($p) { if ($p.loader -eq 'vanilla') { 'bez modów' } else { "z $($loaderNames[$p.loader])" } }
+function Get-Ram { if ($current.builtIn -or $current.ram -lt 1024) { $settings.ram } else { $current.ram } }
+
+# Od tej chwili Graj, Mody, Ustawienia i Naprawa dotyczą wybranego profilu
+function Select-Profile($p) {
+    $script:current = $p
+    $script:game = $p.game
+    $script:launchFile = $p.launch
+    if ($settings.profile -ne $p.id) { $settings.profile = $p.id; Write-Settings }
+}
+
+# Nazwa folderu bez polskich znaków i spacji, bo starsze wersje gry się na nich wykładają
+function New-ProfileDir($name) {
+    $plain = -join ($name.Replace('ł', 'l').Replace('Ł', 'L').Normalize('FormD').ToCharArray() | Where-Object { [int]$_ -lt 128 })
+    $slug = ($plain -replace '[^A-Za-z0-9\.]+', '-').Trim('-', '.')
+    if ($slug.Length -gt 40) { $slug = $slug.Substring(0, 40).Trim('-', '.') }
+    if (-not $slug -or $slug -match '^(con|prn|aux|nul|com\d|lpt\d)(\.|$)' -or $slug -eq $builtInId) { $slug = "profil-$slug".Trim('-') }
+    $dir = "$profilesDir\$slug"
+    for ($i = 2; Test-Path -LiteralPath $dir; $i++) { $dir = "$profilesDir\$slug-$i" }
+    return $dir
+}
+# Nowy profil powstaje obok, w folderze z kropką, i dopiero gotowy dostaje swoją nazwę. $fill dostaje folder gry.
+function New-Profile($data, [scriptblock]$fill) {
+    $name = ([string]$data.name).Trim()
+    if (-not $name) { throw 'Wpisz nazwę profilu.' }
+    $stage = "$profilesDir\.nowy-$([Guid]::NewGuid().ToString('N').Substring(0, 8))"
+    New-Item -ItemType Directory -Force "$stage\game\mods" | Out-Null
+    try {
+        if ($fill) { & $fill "$stage\game" }
+        $dir = New-ProfileDir $name
+        $p = [pscustomobject]@{ name = $name; minecraft = $data.minecraft; loader = $data.loader; loaderVersion = [string]$data.loaderVersion; ram = [int]$data.ram
+            client = [bool]$data.client; modpack = [string]$data.modpack; icon = [string]$data.icon; warned = $false; dir = $stage; builtIn = $false }
+        Save-Profile $p
+        Move-Item -LiteralPath $stage -Destination $dir
+    } catch {
+        if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
+        throw
+    }
+    return (Get-Profiles | Where-Object { $_.dir -eq $dir })
+}
+
+# ---------------------------------------------------------------- wersje gry i mod loaderów
+function Get-VersionList {
+    if (-not $script:versionList) { $script:versionList = (Invoke-Web 'https://piston-meta.mojang.com/mc/game/version_manifest_v2.json').versions }
+    return $script:versionList
+}
+# Wydania od 1.7.10; starsze trzymają zasoby zupełnie inaczej
+function Get-Releases { @(Get-VersionList | Where-Object { $_.type -eq 'release' -and $_.id -match '^\d+(\.\d+)+$' -and [version]$_.id -ge [version]'1.7.10' } | ForEach-Object { $_.id }) }
+
+function Get-NeoForgePrefix($mc) {
+    if ($mc -eq '1.20.1') { return '1.20.1-47.1.' }
+    $n = $mc.Split('.')
+    if ($n[0] -eq '1') { return "$($n[1]).$(if ($n[2]) { $n[2] } else { 0 })." }
+    return "$($n[0]).$($n[1]).$(if ($n[2]) { $n[2] } else { 0 })."
+}
+function Get-NeoForgeProject($mc) { if ($mc -eq '1.20.1') { 'forge' } else { 'neoforge' } }
+
+# Które loadery działają z daną wersją. Listy pobieramy raz; gdy serwis nie odpowiada, jego loadera nie proponujemy.
+function Get-Loaders($mc) {
+    if (-not $script:loaderLists) {
+        $lists = @{}
+        foreach ($s in @(
+            @('fabric', 'https://meta.fabricmc.net/v2/versions/game'), @('quilt', 'https://meta.quiltmc.org/v3/versions/game'),
+            @('neoforge', 'https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge'),
+            @('forge', 'https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json'))) {
+            try { $lists[$s[0]] = Invoke-Web $s[1] } catch { if ($script:closed) { throw } }
+        }
+        $script:loaderLists = $lists
+    }
+    $l = $script:loaderLists
+    'vanilla'
+    if ($l.fabric.version -contains $mc) { 'fabric' }
+    if ($mc -eq '1.20.1' -or @($l.neoforge.versions | Where-Object { $_.StartsWith((Get-NeoForgePrefix $mc)) }).Count) { 'neoforge' }
+    # starsze wersje Forge mają instalator, którego nie da się uruchomić bez okna
+    if ([version]$mc -ge [version]'1.12.2' -and $l.forge.promos."$mc-latest") { 'forge' }
+    if ($l.quilt.version -contains $mc) { 'quilt' }
+}
+
+# Dopisuje do kolejki biblioteki Fabric albo Quilt i zwraca opis loadera
+function Get-FabricLoader($mc, $fetch) {
+    $base = if ($current.loader -eq 'quilt') { 'https://meta.quiltmc.org/v3' } else { 'https://meta.fabricmc.net/v2' }
+    $loader = $current.loaderVersion
+    if (-not $loader) {
+        $list = @(Invoke-Web "$base/versions/loader/$mc")
+        $stable = @($list | Where-Object { if ($null -ne $_.loader.stable) { $_.loader.stable } else { $_.loader.version -match '^\d+(\.\d+)+$' } })
+        # Quilt podaje wersje bez kolejności
+        if ($current.loader -eq 'quilt') { $stable = @($stable | Sort-Object { [version]$_.loader.version } -Descending) }
+        $loader = (($stable + $list) | Select-Object -First 1).loader.version
+    }
+    if (-not $loader) { throw "$($loaderNames[$current.loader]) nie obsługuje Minecrafta $mc." }
+    $json = Invoke-Web "$base/versions/loader/$mc/$loader/profile/json"
+    $libs = foreach ($lib in $json.libraries) {
         $g, $a, $v = $lib.name.Split(':')
         $path = "$($g.Replace('.', '/'))/$a/$v/$a-$v.jar"
         $url = $lib.url.TrimEnd('/') + "/$path"
         $sha1 = $lib.sha1
-        if (-not $sha1) { $sha1 = ([string](Invoke-RestMethod "$url.sha1")).Trim() }
+        if (-not $sha1) { $sha1 = (Invoke-Web "$url.sha1" -raw).Trim().Substring(0, 40) }
         $fetch.Add($url, "libraries/$path", $sha1, [long]$lib.size)
-        $have["$g`:$a"] = $true
-        $libs.Add("libraries/$path")
+        [pscustomobject]@{ key = "$g`:$a"; path = "libraries/$path" }
     }
+    return [pscustomobject]@{ version = $loader; mainClass = $json.mainClass; libs = @($libs); jvm = @($json.arguments.jvm); game = @($json.arguments.game); legacy = '' }
+}
+
+# Forge i NeoForge instaluje ich własny, oficjalny instalator (bez okna), bo to on przerabia pliki gry
+function Get-ForgeInstaller($mc) {
+    $v = $current.loaderVersion
+    if ($current.loader -eq 'neoforge') {
+        $project = Get-NeoForgeProject $mc
+        if (-not $v) {
+            $all = @((Invoke-Web "https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/$project").versions | Where-Object { $_.StartsWith((Get-NeoForgePrefix $mc)) })
+            $v = @(@($all | Where-Object { $_ -match 'alpha|beta' }) + @($all | Where-Object { $_ -notmatch 'alpha|beta' })) | Select-Object -Last 1
+            if (-not $v) { throw "NeoForge nie obsługuje Minecrafta $mc." }
+        }
+        if ($project -eq 'forge' -and $v -notlike "$mc-*") { $v = "$mc-$v" }
+        return [pscustomobject]@{ version = $v; url = "https://maven.neoforged.net/releases/net/neoforged/$project/$v/$project-$v-installer.jar" }
+    }
+    if (-not $v) {
+        $promos = (Invoke-Web 'https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json').promos
+        $v = if ($promos."$mc-recommended") { $promos."$mc-recommended" } else { $promos."$mc-latest" }
+        if (-not $v) { throw "Forge nie obsługuje Minecrafta $mc." }
+    }
+    if ($v -notlike "$mc-*") { $v = "$mc-$v" }
+    return [pscustomobject]@{ version = $v; url = "https://maven.minecraftforge.net/net/minecraftforge/forge/$v/forge-$v-installer.jar" }
+}
+function Install-Forge($jar, $javaDir, $version) {
+    $zip = [IO.Compression.ZipFile]::OpenRead($jar)
+    try {
+        $reader = New-Object IO.StreamReader $zip.GetEntry('install_profile.json').Open()
+        try { $id = ($reader.ReadToEnd() | ConvertFrom-Json).version } finally { $reader.Dispose() }
+    } finally { $zip.Dispose() }
+    if ($id -notmatch '^[\w\.\-]+$') { throw 'Tej wersji Forge nie da się zainstalować automatycznie. Wybierz nowszą.' }
+    # instalator odmawia pracy bez pliku oficjalnego launchera
+    if (-not (Test-Path -LiteralPath "$runtime\launcher_profiles.json")) { [IO.File]::WriteAllText("$runtime\launcher_profiles.json", '{"profiles":{}}', $utf8) }
+    $start = New-Object Diagnostics.ProcessStartInfo "$runtime\$javaDir\bin\java.exe", "-jar `"$jar`" --installClient `"$runtime`""
+    $start.WorkingDirectory = Split-Path $jar
+    $start.UseShellExecute = $false; $start.CreateNoWindow = $true
+    $p = [Diagnostics.Process]::Start($start)
+    $begin = Get-Date
+    try { Wait-Until { $p.HasExited } { $ui.Status.Text = "Instaluję $($loaderNames[$current.loader]), to potrwa do kilku minut ({0:m\:ss})" -f ((Get-Date) - $begin) } }
+    catch { if (-not $p.HasExited) { $p.Kill() }; throw }
+    $file = "$runtime\versions\$id\$id.json"
+    if ($p.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $file)) { throw "Instalator $($loaderNames[$current.loader]) zakończył się błędem (kod $($p.ExitCode)). Spróbuj ponownie." }
+    $json = [IO.File]::ReadAllText($file) | ConvertFrom-Json
+    $fetch = New-Object BpFetcher $runtime
+    $libs = foreach ($lib in $json.libraries) {
+        if (-not (Test-Rules $lib.rules)) { continue }
+        $f = $lib.downloads.artifact
+        if (-not $f.path) { continue }
+        if ($f.url) { $fetch.Add($f.url, "libraries/$($f.path)", $f.sha1, [long]$f.size) }
+        elseif (-not (Test-Path -LiteralPath "$runtime\libraries\$($f.path)")) { throw "Instalator nie przygotował pliku $($f.path)." }
+        $n = $lib.name.Split('@')[0].Split(':')
+        [pscustomobject]@{ key = (@($n[0], $n[1]) + @($n[3] | Where-Object { $_ })) -join ':'; path = "libraries/$($f.path)" }
+    }
+    Wait-Fetch $fetch "Pobieram $($loaderNames[$current.loader])"
+    return [pscustomobject]@{ version = $version; mainClass = $json.mainClass; libs = @($libs); jvm = @(Select-Arguments $json.arguments.jvm)
+        game = @(Select-Arguments $json.arguments.game); legacy = [string]$json.minecraftArguments }
+}
+
+# Java pobrana przez wcześniejsze wersje launchera leży w "java" i to jest Java 21
+function Get-JavaDir($component) { if ($component -eq 'java-runtime-delta') { 'java' } else { "java-$component" } }
+
+# Pobiera (albo sprawdza i naprawia) Minecrafta, loader i Javę wybranego profilu, a na końcu zapisuje launch.json
+function Install-Game {
+    if (-not [Environment]::Is64BitOperatingSystem) { throw 'Launcher wymaga 64-bitowego Windowsa.' }
+    Set-Status 'Sprawdzam wersję gry...'
+    $mc = $current.minecraft
+    $entry = Get-VersionList | Where-Object { $_.id -eq $mc }
+    if (-not $entry) { throw "Nie ma takiej wersji Minecrafta: $mc" }
+    $version = Invoke-Web $entry.url
+    $fetch = New-Object BpFetcher $runtime
+
+    $loader = $null; $installer = $null
+    if ($current.loader -in 'fabric', 'quilt') { $loader = Get-FabricLoader $mc $fetch }
+    if ($current.loader -in 'forge', 'neoforge') {
+        $installer = Get-ForgeInstaller $mc
+        $jar = "installers/$($current.loader)-$($installer.version)\installer.jar"
+        $fetch.Add($installer.url, $jar, (Invoke-Web "$($installer.url).sha1" -raw).Trim().Substring(0, 40), 0)
+    }
+
+    $vanilla = New-Object Collections.Generic.List[object]
+    $natives = New-Object Collections.Generic.List[string]
     foreach ($lib in $version.libraries) {
         $n = $lib.name.Split(':')
-        if (-not (Test-Rules $lib.rules) -or $n[3] -match 'arm64|x86$|aarch' -or $have["$($n[0]):$($n[1])"]) { continue }
+        if (-not (Test-Rules $lib.rules) -or $n[3] -match 'arm64|x86$|aarch') { continue }
+        # do 1.18 pliki .dll były w osobnych archiwach, które launcher ma rozpakować
+        if ($lib.natives.windows) {
+            $f = $lib.downloads.classifiers.($lib.natives.windows.Replace('${arch}', '64'))
+            if ($f) { $fetch.Add($f.url, "libraries/$($f.path)", $f.sha1, $f.size); $natives.Add("libraries/$($f.path)") }
+        }
         $f = $lib.downloads.artifact
         if (-not $f) { continue }
         $fetch.Add($f.url, "libraries/$($f.path)", $f.sha1, $f.size)
-        $libs.Add("libraries/$($f.path)")
+        $vanilla.Add([pscustomobject]@{ key = (@($n[0], $n[1]) + @($n[3] | Where-Object { $_ })) -join ':'; path = "libraries/$($f.path)" })
     }
     $client = $version.downloads.client
     $fetch.Add($client.url, "versions/$mc.jar", $client.sha1, $client.size)
-    $libs.Add("versions/$mc.jar")
     $log = $version.logging.client
     if ($log) { $fetch.Add($log.file.url, "assets/log_configs/$($log.file.id)", $log.file.sha1, $log.file.size) }
 
     $index = $version.assetIndex
-    New-Item -ItemType Directory -Force "$runtime\assets\indexes", "$runtime\natives" | Out-Null
+    $nativesDir = if ($natives.Count) { "natives-$mc" } else { 'natives' }
+    New-Item -ItemType Directory -Force "$runtime\assets\indexes", "$runtime\$nativesDir" | Out-Null
     $indexFile = "$runtime\assets\indexes\$($index.id).json"
-    Invoke-WebRequest $index.url -OutFile $indexFile -UseBasicParsing
+    [IO.File]::WriteAllText($indexFile, (Invoke-Web $index.url -raw), $utf8)
     if ((Get-FileHash -LiteralPath $indexFile -Algorithm SHA1).Hash -ne $index.sha1) { throw 'Uszkodzona lista zasobów. Spróbuj ponownie.' }
     foreach ($o in ([IO.File]::ReadAllText($indexFile) | ConvertFrom-Json).objects.PSObject.Properties.Value) {
         $part = "$($o.hash.Substring(0, 2))/$($o.hash)"
         $fetch.Add("https://resources.download.minecraft.net/$part", "assets/objects/$part", $o.hash, $o.size)
     }
 
-    $all = Invoke-RestMethod 'https://launchermeta.mojang.com/v1/products/java-runtime/2ec0cc96c44e5a76b9c8b7c39df7210883d12871/all.json'
-    $jre = @($all.'windows-x64'.($version.javaVersion.component))[0]
+    $component = if ($version.javaVersion.component) { $version.javaVersion.component } else { 'jre-legacy' }
+    $javaDir = Get-JavaDir $component
+    $all = Invoke-Web 'https://launchermeta.mojang.com/v1/products/java-runtime/2ec0cc96c44e5a76b9c8b7c39df7210883d12871/all.json'
+    $jre = @($all.'windows-x64'.$component)[0]
     if (-not $jre) { throw 'Mojang nie udostępnia Javy dla tej wersji gry.' }
-    foreach ($p in (Invoke-RestMethod $jre.manifest.url).files.PSObject.Properties) {
+    foreach ($p in (Invoke-Web $jre.manifest.url).files.PSObject.Properties) {
         if ($p.Value.type -ne 'file') { continue }
         $raw = $p.Value.downloads.raw
-        $fetch.Add($raw.url, "java/$($p.Name)", $raw.sha1, $raw.size)
+        $fetch.Add($raw.url, "$javaDir/$($p.Name)", $raw.sha1, $raw.size)
     }
 
     Wait-Fetch $fetch 'Pobieram grę'
+    if ($installer) { $loader = Install-Forge ([IO.Path]::GetFullPath("$runtime\$jar")) $javaDir $installer.version }
+    foreach ($path in $natives) {
+        $zip = [IO.Compression.ZipFile]::OpenRead("$runtime\$path")
+        try {
+            foreach ($e in $zip.Entries | Where-Object { $_.FullName -match '^[\w\.\-]+\.dll$' }) {
+                $target = "$runtime\$nativesDir\$($e.FullName)"
+                if (-not (Test-Path -LiteralPath $target) -or (Get-Item -LiteralPath $target).Length -ne $e.Length) { [IO.Compression.ZipFileExtensions]::ExtractToFile($e, $target, $true) }
+            }
+        } finally { $zip.Dispose() }
+    }
 
+    # biblioteki loadera mają pierwszeństwo przed tymi samymi z Minecrafta
+    $have = @($loader.libs | ForEach-Object { $_.key })
+    $libs = @($loader.libs | ForEach-Object { $_.path }) + @($vanilla | Where-Object { $have -notcontains $_.key } | ForEach-Object { $_.path }) + "versions/$mc.jar"
+    # do 1.12 argumenty były jednym napisem, a argumenty Javy ustalał sam launcher
+    $old = -not $version.arguments
+    $jvm = if ($old) { '-Djava.library.path=${natives_directory}', '-cp', '${classpath}' } else { Select-Arguments $version.arguments.jvm }
+    $gameArgs = if ($loader.legacy) { $loader.legacy.Split(' ') } elseif ($old) { $version.minecraftArguments.Split(' ') } else { Select-Arguments $version.arguments.game }
     $info = [ordered]@{
-        minecraft = $mc; loader = $loader; mainClass = $fabric.mainClass; libraries = $libs; assetIndex = $index.id
-        jvm = @(Select-Arguments $version.arguments.jvm) + @($fabric.arguments.jvm)
-        game = @(Select-Arguments $version.arguments.game) + @($fabric.arguments.game)
+        minecraft = $mc; loaderType = $current.loader; loader = $loader.version; java = $javaDir; natives = $nativesDir; legacy = ($component -eq 'jre-legacy')
+        mainClass = $(if ($loader) { $loader.mainClass } else { $version.mainClass }); libraries = @($libs | Select-Object -Unique); assetIndex = $index.id
+        jvm = @($jvm) + @($loader.jvm | Where-Object { $_ })
+        game = @($gameArgs) + @($loader.game | Where-Object { $_ })
         log = $(if ($log) { $log.argument.Replace('${path}', "`${assets_root}\log_configs\$($log.file.id)") } else { '' })
     }
     [IO.File]::WriteAllText($launchFile, ($info | ConvertTo-Json -Depth 5), $utf8)
@@ -232,8 +463,14 @@ function Get-LaunchInfo {
     foreach ($try in 1, 2) {
         if (Test-Path -LiteralPath $launchFile) {
             $info = [IO.File]::ReadAllText($launchFile) | ConvertFrom-Json
+            # opis zapisany przez starszą wersję launchera nie ma tych pól
+            if (-not $info.java) { $info | Add-Member java 'java' -Force }
+            if (-not $info.natives) { $info | Add-Member natives 'natives' -Force }
+            if (-not $info.loaderType) { $info | Add-Member loaderType 'fabric' -Force }
+            $script:java = "$runtime\$($info.java)\bin\javaw.exe"
             $missing = $info.libraries | Where-Object { -not [IO.File]::Exists("$runtime\$_") }
-            if ($info.minecraft -eq $cfg.minecraft -and -not $missing -and [IO.File]::Exists($java)) { return $info }
+            $same = $info.minecraft -eq $current.minecraft -and $info.loaderType -eq $current.loader -and (-not $current.loaderVersion -or $info.loader -like "*$($current.loaderVersion)")
+            if ($same -and -not $missing -and [IO.File]::Exists($java)) { return $info }
         }
         if ($try -eq 1) { Install-Game }
     }
@@ -248,10 +485,12 @@ function ConvertTo-Argument($a) {
 # Gra startuje bez konta: użytkownik loguje się w menu przez In-Game Account Switcher
 function Start-Game($info) {
     $values = @{
-        auth_player_name = 'Player'; auth_uuid = '00000000000000000000000000000000'; auth_access_token = '0'
-        version_name = "fabric-loader-$($info.loader)-$($info.minecraft)"; version_type = 'release'
-        game_directory = $game; assets_root = "$runtime\assets"; assets_index_name = $info.assetIndex
-        natives_directory = "$runtime\natives"; launcher_name = 'BlackPanther'; launcher_version = '2'
+        auth_player_name = 'Player'; auth_uuid = '00000000000000000000000000000000'; auth_access_token = '0'; auth_session = '0'
+        user_properties = '{}'; user_type = $(if ($info.legacy) { 'legacy' } else { '' })
+        # Forge szuka pliku gry po tej nazwie, a u nas leży on w versions\<wersja>.jar
+        version_name = $(if ($info.loaderType -in 'fabric', 'quilt') { "$($info.loaderType)-loader-$($info.loader)-$($info.minecraft)" } else { $info.minecraft }); version_type = 'release'
+        game_directory = $game; assets_root = "$runtime\assets"; game_assets = "$runtime\assets"; assets_index_name = $info.assetIndex
+        natives_directory = "$runtime\$($info.natives)"; library_directory = "$runtime\libraries"; classpath_separator = ';'; launcher_name = 'BlackPanther'; launcher_version = '2'
         classpath = ($info.libraries | ForEach-Object { "$runtime\$($_.Replace('/', '\'))" }) -join ';'
     }
     $fill = { param($a) [regex]::Replace($a, '\$\{(\w+)\}', { param($m) [string]$values[$m.Groups[1].Value] }) }
@@ -261,7 +500,7 @@ function Start-Game($info) {
         $i = [Array]::IndexOf($gameArgs, $skip)
         if ($i -ge 0) { $gameArgs = @($gameArgs | Select-Object -Index (@(0..($gameArgs.Count - 1)) -ne $i -ne ($i + 1))) }
     }
-    $before = @("-Xms1024M", "-Xmx$($settings.ram)M") + @($info.jvm) + @($info.log | Where-Object { $_ })
+    $before = @("-Xms1024M", "-Xmx$(Get-Ram)M") + @($info.jvm) + @($info.log | Where-Object { $_ })
     $after = @($info.mainClass) + $gameArgs + @('--width', "$($settings.width)", '--height', "$($settings.height)")
     $line = (@($before | ForEach-Object { ConvertTo-Argument (& $fill $_) }) + @($settings.jvm | Where-Object { $_ }) +
         @($after | ForEach-Object { ConvertTo-Argument (& $fill $_) })) -join ' '
@@ -269,6 +508,16 @@ function Start-Game($info) {
     $start.WorkingDirectory = $game
     $start.UseShellExecute = $false
     return [Diagnostics.Process]::Start($start)
+}
+
+# Pokazuje na Discordzie, że trwa gra. Mały proces w tle żyje tyle co gra, bo Discord zdejmuje aktywność razem z nim.
+function Start-Discord($process) {
+    if (-not $settings.discord -or $cfg.discordId -notmatch '^\d{15,22}$' -or -not (Test-Path -LiteralPath "$root\discord.ps1")) { return }
+    $state = if ($current.modpack) { $current.modpack } elseif ($current.loader -eq 'vanilla') { 'Bez modów' } else { $loaderNames[$current.loader] }
+    $values = '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', "$root\discord.ps1", "$($process.Id)", $cfg.discordId, "Minecraft $($current.minecraft)", $state
+    $start = New-Object Diagnostics.ProcessStartInfo "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe", (($values | ForEach-Object { ConvertTo-Argument $_ }) -join ' ')
+    $start.UseShellExecute = $false; $start.CreateNoWindow = $true
+    [void][Diagnostics.Process]::Start($start)
 }
 
 function Invoke-PreLaunch {
@@ -294,7 +543,7 @@ function Set-GpuPreference {
 # ---------------------------------------------------------------- automatyczna aktualizacja z GitHuba
 # Repo jest źródłem prawdy: launcher porównuje sumy plików i pobiera tylko te, które się zmieniły.
 $updateFile = "$runtime\update.json"
-$updatable = '^(BlackPanther\.ps1|Black Panther\.exe|tlo/[\w\.\-]+\.(mp4|jpg|png|ico|ttf|txt)|config\.json|mods\.json|mods/[\w\.\+\- ]+\.jar)$'
+$updatable = '^(BlackPanther\.ps1|Black Panther\.exe|tlo/[\w\.\-]+\.(mp4|jpg|png|ico|ttf|txt)|discord\.ps1|opisy\.json|config\.json|mods\.json|mods/[\w\.\+\- ]+\.jar)$'
 
 function Invoke-GitHub($path, $accept = 'application/vnd.github+json') {
     $client = New-Object Net.Http.HttpClient
@@ -399,6 +648,7 @@ function Get-MultiMCGame {
     }
 }
 function Initialize-GameDir {
+    if (-not $current.builtIn) { New-Item -ItemType Directory -Force "$game\mods" | Out-Null; return }
     if (-not (Test-Path -LiteralPath $game)) {
         $source = Get-MultiMCGame
         if ($source -and (Confirm-Action "Skopiować mody, światy, ustawienia i konta zapisane w Account Switcherze z MultiMC?`n`nOryginały zostaną na swoim miejscu. Jeśli wybierzesz Nie, zaczniesz z czystą grą.")) {
@@ -416,7 +666,6 @@ function Initialize-GameDir {
     }
     New-Item -ItemType Directory -Force "$game\mods" | Out-Null
 }
-Add-Type -AssemblyName System.IO.Compression.FileSystem
 # Odczytuje identyfikator moda z pliku jar; pusty, gdy to nie jest mod Fabric
 function Get-ModId($path) {
     try {
@@ -518,44 +767,270 @@ function Update-Mods {
     [IO.File]::WriteAllLines($listFile, [string[]]$new, $utf8)
 }
 
+# ---------------------------------------------------------------- Modrinth
+$modrinth = 'https://api.modrinth.com/v2'
+$cacheFile = "$runtime\modrinth.json"
+# suma SHA1 pliku -> co to za mod; z dysku, żeby opisy były od razu i bez internetu
+$known = @{}
+if (Test-Path -LiteralPath $cacheFile) {
+    try { foreach ($m in [IO.File]::ReadAllText($cacheFile) | ConvertFrom-Json) { $known[$m.sha1] = $m } } catch { }
+}
+# polskie objaśnienia popularnych modów; reszta ma opis autora z Modrinth
+$plain = @{}
+if (Test-Path -LiteralPath "$root\opisy.json") {
+    try { foreach ($d in ([IO.File]::ReadAllText("$root\opisy.json") | ConvertFrom-Json).PSObject.Properties) { $plain[$d.Name] = $d.Value } } catch { }
+}
+$hashes = @{}      # plik|rozmiar|data -> suma
+$checked = @{}     # sumy sprawdzone w tej sesji
+$updates = @{}     # folder gry -> @{ suma starego pliku = nowa wersja }
+
+function Get-ModLoaders { if ($current.loader -eq 'quilt') { 'quilt', 'fabric' } else { $current.loader } }
+function Get-ModFiles { @(if (Test-Path -LiteralPath "$game\mods") { Get-ChildItem -LiteralPath "$game\mods" -File | Where-Object { $_.Name -match '\.jar(\.disabled)?$' } }) }
+# Pliki, którymi zarządza launcher (mody Black Panther Client)
+function Get-ClientMods {
+    $list = "$game\blackpanther-mods.txt"
+    if (Test-Path -LiteralPath $list) { @(Get-Content -LiteralPath $list -Encoding UTF8 | Where-Object { $_ }) } else { @() }
+}
+function Get-Hashes($files) {
+    $new = @($files | Where-Object { -not $hashes["$($_.FullName)|$($_.Length)|$($_.LastWriteTimeUtc.Ticks)"] })
+    if ($new) {
+        $task = [BpFetcher]::Sums([string[]]$new.FullName)
+        Wait-Until { $task.IsCompleted }
+        for ($i = 0; $i -lt $new.Count; $i++) { $hashes["$($new[$i].FullName)|$($new[$i].Length)|$($new[$i].LastWriteTimeUtc.Ticks)"] = $task.Result[$i] }
+    }
+    foreach ($f in $files) { $hashes["$($f.FullName)|$($f.Length)|$($f.LastWriteTimeUtc.Ticks)"] }
+}
+function Get-Chunks($list, $size) { for ($i = 0; $i -lt $list.Count; $i += $size) { , @($list[$i..([Math]::Min($list.Count, $i + $size) - 1)]) } }
+function ConvertTo-Query($value) { [Uri]::EscapeDataString((ConvertTo-Json @($value) -Compress -Depth 4)) }
+
+# Rozpoznaje mody po sumach plików. Zwraca $true, gdy dowiedzieliśmy się czegoś nowego.
+function Update-ModInfo($sums) {
+    $ask = @($sums | Where-Object { $_ -and -not $checked[$_] } | Select-Object -Unique)
+    if (-not $ask) { return $false }
+    $found = @{}
+    foreach ($part in Get-Chunks $ask 200) {
+        foreach ($v in (Invoke-Web "$modrinth/version_files" @{ hashes = $part; algorithm = 'sha1' }).PSObject.Properties) { $found[$v.Name] = $v.Value }
+    }
+    $projects = @{}
+    foreach ($part in Get-Chunks @($found.Values | ForEach-Object { $_.project_id } | Select-Object -Unique) 80) {
+        foreach ($p in Invoke-Web "$modrinth/projects?ids=$(ConvertTo-Query $part)") { $projects[$p.id] = $p }
+    }
+    foreach ($sum in $found.Keys) {
+        $v = $found[$sum]; $p = $projects[$v.project_id]
+        $known[$sum] = [pscustomobject]@{ sha1 = $sum; project = $v.project_id; slug = $p.slug; title = $p.title; text = $p.description; icon = $p.icon_url
+            version = $v.id; number = $v.version_number; date = ([DateTime]$v.date_published).ToUniversalTime().ToString('o') }
+    }
+    foreach ($sum in $ask) { $checked[$sum] = $true }
+    New-Item -ItemType Directory -Force $runtime | Out-Null
+    [IO.File]::WriteAllText($cacheFile, (ConvertTo-Json @($known.Values)), $utf8)
+    return $found.Count -gt 0
+}
+
+# Nowsze stabilne wersje modów gracza dla wersji gry i loadera z profilu. Mody klienta aktualizuje sam launcher.
+function Update-ModUpdates {
+    if ($current.loader -eq 'vanilla') { return }
+    $folder = $game
+    $ours = Get-ClientMods
+    $files = @(Get-ModFiles | Where-Object { $ours -notcontains ($_.Name -replace '\.disabled$', '') })
+    $found = @{}
+    if ($files) {
+        $sums = @(Get-Hashes $files)
+        [void](Update-ModInfo $sums)
+        $mine = @($sums | Where-Object { $known[$_] })
+        foreach ($part in Get-Chunks $mine 200) {
+            $answer = Invoke-Web "$modrinth/version_files/update" @{ hashes = $part; algorithm = 'sha1'; loaders = @(Get-ModLoaders); game_versions = @($current.minecraft); version_types = @('release') }
+            foreach ($v in $answer.PSObject.Properties) {
+                $old = $known[$v.Name]
+                # ktoś z nowszą betą nie dostaje "aktualizacji" do starszego wydania
+                if ($v.Value.id -ne $old.version -and $v.Value.version_type -eq 'release' -and ([DateTime]$v.Value.date_published).ToUniversalTime() -gt ([DateTime]$old.date).ToUniversalTime()) { $found[$v.Name] = $v.Value }
+            }
+        }
+    }
+    $updates[$folder] = $found
+}
+function Get-Updates { if ($updates[$game]) { $updates[$game] } else { @{} } }
+
+function Get-PrimaryFile($version) {
+    $file = @(@($version.files | Where-Object { $_.primary }) + @($version.files))[0]
+    if ($file.filename -notmatch '^[^\\/:*?"<>|]+\.jar$' -or $file.url -notlike 'https://cdn.modrinth.com/*') { throw "Modrinth podał nietypowy plik: $($file.filename)" }
+    return $file
+}
+# Najnowsze stabilne wydanie moda dla profilu; $null, gdy autor go nie przygotował
+function Get-ModVersion($project) {
+    $url = "$modrinth/project/$([Uri]::EscapeDataString($project))/version?loaders=$(ConvertTo-Query (Get-ModLoaders))&game_versions=$(ConvertTo-Query $current.minecraft)"
+    return @(Invoke-Web $url | Where-Object { $_.version_type -eq 'release' } | Sort-Object { [DateTime]$_.date_published } -Descending)[0]
+}
+
+# Dokłada do listy wersji brakujące mody, bez których gra by nie wstała
+function Add-Dependencies($versions) {
+    $have = @{}
+    foreach ($sum in Get-Hashes (Get-ModFiles)) { if ($known[$sum]) { $have[$known[$sum].project] = $true } }
+    foreach ($v in $versions) { $have[$v.project_id] = $true }
+    $queue = New-Object Collections.Generic.Queue[object]
+    foreach ($v in $versions) { $queue.Enqueue($v) }
+    while ($queue.Count) {
+        $v = $queue.Dequeue()
+        $v
+        foreach ($d in $v.dependencies | Where-Object { $_.dependency_type -eq 'required' }) {
+            $project = $d.project_id
+            if (-not $project -and $d.version_id) { $project = (Invoke-Web "$modrinth/version/$($d.version_id)").project_id }
+            if (-not $project -or $have[$project]) { continue }
+            $have[$project] = $true
+            $need = Get-ModVersion $project
+            if (-not $need) { throw "Ten mod wymaga innego, który nie ma stabilnej wersji dla Minecrafta $($current.minecraft)." }
+            $queue.Enqueue($need)
+        }
+    }
+}
+# Pobiera wersje i dopiero gotowe wkłada do folderu mods. $replace: suma starego pliku -> projekt, który go zastępuje.
+function Install-Versions($versions, $replace = @{}) {
+    $stage = "$runtime\mody"
+    $fetch = New-Object BpFetcher $stage
+    $items = foreach ($v in $versions) {
+        $f = Get-PrimaryFile $v
+        $fetch.Add($f.url, $f.filename, $f.hashes.sha1, $f.size)
+        [pscustomobject]@{ project = $v.project_id; name = $f.filename }
+    }
+    Wait-Fetch $fetch 'Pobieram mody'
+    New-Item -ItemType Directory -Force "$game\mods" | Out-Null
+    $files = Get-ModFiles
+    $sums = @(Get-Hashes $files)
+    foreach ($item in $items) {
+        $suffix = ''
+        for ($i = 0; $i -lt $files.Count; $i++) {
+            if ($replace[$sums[$i]] -ne $item.project -or -not (Test-Path -LiteralPath $files[$i].FullName)) { continue }
+            # stara wersja zostaje w mods-zastapione, żeby dało się do niej wrócić; wyłączony mod zostaje wyłączony
+            if ($files[$i].Extension -eq '.disabled') { $suffix = '.disabled' }
+            New-Item -ItemType Directory -Force "$game\mods-zastapione" | Out-Null
+            Move-Item -LiteralPath $files[$i].FullName -Destination "$game\mods-zastapione\$($files[$i].Name -replace '\.disabled$', '')" -Force
+        }
+        Move-Item -LiteralPath "$stage\$($item.name)" -Destination "$game\mods\$($item.name)$suffix" -Force
+    }
+    Remove-Item -LiteralPath $stage -Recurse -Force
+}
+
+# Wspólna osłona dla dłuższych prac: bez drugiego kliknięcia w trakcie i bez włączonej gry
+function Invoke-Busy([scriptblock]$action) {
+    Assert-Closed
+    $script:busy = $true
+    $ui.Play.IsEnabled = $false
+    try { & $action } finally {
+        $script:busy = $false
+        $ui.Play.IsEnabled = $true
+    }
+}
+
+function Add-Mod($project, $title) {
+    Invoke-Busy {
+        Set-Status "Sprawdzam $title..."
+        [void](Update-ModInfo (Get-Hashes (Get-ModFiles)))
+        $version = Get-ModVersion $project
+        if (-not $version) { throw "$title nie ma stabilnej wersji dla Minecrafta $($current.minecraft) $(Get-LoaderText $current)." }
+        $list = @(Add-Dependencies @($version))
+        Install-Versions $list
+        $more = $list.Count - 1
+        Set-Status $(if ($more) { "Dodano $title i potrzebne mu mody ($more)." } else { "Dodano $title." })
+    }
+}
+function Update-UserMods($sums) {
+    $found = Get-Updates
+    $sums = @($sums | Where-Object { $found[$_] })
+    if (-not $sums) { return }
+    $lines = @($sums | Sort-Object { $known[$_].title } | ForEach-Object { "$($known[$_].title): $($known[$_].number) → $($found[$_].version_number)" })
+    $shown = @($lines | Select-Object -First 18)
+    if ($lines.Count -gt 18) { $shown += "i jeszcze $($lines.Count - 18)" }
+    if (-not (Confirm-Action "Zaktualizować te mody?`n`n$($shown -join "`n")`n`nStare wersje zostaną w folderze mods-zastapione.")) { return }
+    Invoke-Busy {
+        Set-Status 'Sprawdzam, czego potrzebują nowe wersje...'
+        $replace = @{}
+        foreach ($s in $sums) { $replace[$s] = $found[$s].project_id }
+        Install-Versions @(Add-Dependencies @($sums | ForEach-Object { $found[$_] })) $replace
+        Update-ModUpdates
+        Set-Status "Zaktualizowano mody: $($sums.Count)."
+    }
+}
+
+function Find-Project($type, $query, $offset) {
+    $facets = @(, @("project_type:$type"))
+    if ($type -eq 'mod') {
+        $facets += , @("versions:$($current.minecraft)")
+        $facets += , @(Get-ModLoaders | ForEach-Object { "categories:$_" })
+        $facets += , @('client_side:required', 'client_side:optional', 'client_side:unknown')
+    }
+    $sort = if ($query) { 'relevance' } else { 'downloads' }
+    $json = '[' + (($facets | ForEach-Object { '["' + ($_ -join '","') + '"]' }) -join ',') + ']'
+    return Invoke-Web "$modrinth/search?limit=20&offset=$offset&index=$sort&query=$([Uri]::EscapeDataString($query))&facets=$([Uri]::EscapeDataString($json))"
+}
+
+# ---------------------------------------------------------------- modpacki (.mrpack)
+$packHosts = 'cdn.modrinth.com', 'github.com', 'raw.githubusercontent.com', 'gitlab.com'
+function Read-Pack($file) {
+    try { $zip = [IO.Compression.ZipFile]::OpenRead($file) } catch { throw 'To nie jest plik .mrpack albo jest uszkodzony.' }
+    try {
+        $entry = $zip.GetEntry('modrinth.index.json')
+        if (-not $entry) { throw 'W tym pliku nie ma modpacka z Modrinth.' }
+        $reader = New-Object IO.StreamReader $entry.Open()
+        try { $index = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
+    } finally { $zip.Dispose() }
+    if ($index.formatVersion -ne 1 -or $index.game -ne 'minecraft') { throw 'Launcher nie zna tego formatu modpacka.' }
+    $d = $index.dependencies
+    $loader, $version = if ($d.'fabric-loader') { 'fabric', $d.'fabric-loader' } elseif ($d.'quilt-loader') { 'quilt', $d.'quilt-loader' } elseif ($d.neoforge) { 'neoforge', $d.neoforge } elseif ($d.forge) { 'forge', $d.forge } else { 'vanilla', '' }
+    if ($version -and $version -notmatch '^[\w\.\-\+]+$') { throw 'Modpack podaje niepoprawną wersję loadera.' }
+    return [pscustomobject]@{ file = $file; name = [string]$index.name; number = [string]$index.versionId; minecraft = [string]$d.minecraft; loader = $loader; loaderVersion = $version; files = @($index.files) }
+}
+function Install-PackFiles($pack, $target) {
+    $base = [IO.Path]::GetFullPath($target).TrimEnd('\') + '\'
+    $fetch = New-Object BpFetcher $target
+    foreach ($f in $pack.files) {
+        if ($f.env.client -eq 'unsupported') { continue }
+        $url = @($f.downloads | Where-Object { $_ -like 'https://*' -and $packHosts -contains ([Uri]$_).Host })[0]
+        if (-not $url) { throw "Modpack pobiera plik spoza dozwolonych stron: $($f.path)" }
+        $fetch.Add($url, $f.path, $f.hashes.sha1, [long]$f.fileSize)
+    }
+    Wait-Fetch $fetch 'Pobieram modpack'
+    # ustawienia autora modpacka; "client-overrides" na końcu, bo mają pierwszeństwo
+    Set-Status 'Kopiuję ustawienia modpacka...'
+    $zip = [IO.Compression.ZipFile]::OpenRead($pack.file)
+    try {
+        foreach ($folder in 'overrides/', 'client-overrides/') {
+            foreach ($e in $zip.Entries) {
+                if (-not $e.FullName.StartsWith($folder) -or $e.FullName.EndsWith('/')) { continue }
+                $path = [IO.Path]::GetFullPath($base + $e.FullName.Substring($folder.Length))
+                if (-not $path.StartsWith($base, [StringComparison]::OrdinalIgnoreCase)) { throw "Niedozwolona ścieżka w modpacku: $($e.FullName)" }
+                [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
+                [IO.Compression.ZipFileExtensions]::ExtractToFile($e, $path, $true)
+            }
+        }
+    } finally { $zip.Dispose() }
+}
+# Pobiera plik .mrpack wybranej wersji modpacka
+function Get-PackFile($version) {
+    $f = @(@($version.files | Where-Object { $_.primary }) + @($version.files))[0]
+    if ($f.filename -notmatch '^[^\\/:*?"<>|]+\.mrpack$' -or $f.url -notlike 'https://cdn.modrinth.com/*') { throw "Modrinth podał nietypowy plik: $($f.filename)" }
+    $fetch = New-Object BpFetcher "$runtime\modpack"
+    $fetch.Add($f.url, "$($f.hashes.sha1).mrpack", $f.hashes.sha1, $f.size)
+    Wait-Fetch $fetch 'Pobieram modpack'
+    return "$runtime\modpack\$($f.hashes.sha1).mrpack"
+}
+
 # ---------------------------------------------------------------- logowanie w grze (In-Game Account Switcher)
-# Stan moda w instancji: 'on', 'off' (wyłączony w zakładce Mody) albo 'missing'
+# Stan moda w profilu: 'on', 'off' (wyłączony w zakładce Mody), 'missing' albo 'none' (czysty Minecraft)
 function Get-SwitcherState {
-    $modsDir = "$game\mods"
-    $names = @(if (Test-Path -LiteralPath $modsDir) { (Get-ChildItem -LiteralPath $modsDir -File).Name })
+    if ($current.loader -eq 'vanilla') { return 'none' }
+    $names = @((Get-ModFiles).Name)
     if ($names -match '^IAS-.*\.jar$') { return 'on' }
     if ($names -match '^IAS-.*\.jar\.disabled$') { return 'off' }
     return 'missing'
 }
 
-# Pobiera z Modrinth najnowsze stabilne wydanie moda dla wersji z config.json i sprawdza sumę SHA1
-function Install-ModrinthMod($project) {
-    $modsDir = "$game\mods"
-    $mc = [Uri]::EscapeDataString("[`"$($cfg.minecraft)`"]")
-    $loaders = [Uri]::EscapeDataString('["fabric"]')
-    $versions = Invoke-RestMethod "https://api.modrinth.com/v2/project/$project/version?game_versions=$mc&loaders=$loaders" -UserAgent 'minecraft-launcher'
-    $version = $versions | Where-Object { $_.version_type -eq 'release' } | Select-Object -First 1
-    if (-not $version) { throw "Brak moda $project dla Minecrafta $($cfg.minecraft)." }
-    $file = @($version.files | Where-Object { $_.primary }) + @($version.files) | Select-Object -First 1
-    if ($file.filename -notmatch '^[\w\.\+\- ]+\.jar$') { throw "Zła nazwa moda: $($file.filename)" }
-    $target = Join-Path $modsDir $file.filename
-    Set-Status "Pobieram $($file.filename)..."
-    try {
-        Invoke-WebRequest $file.url -OutFile "$target.tmp" -UseBasicParsing -UserAgent 'minecraft-launcher'
-        if ((Get-FileHash -LiteralPath "$target.tmp" -Algorithm SHA1).Hash -ne $file.hashes.sha1) { throw "Uszkodzony plik: $($file.filename)" }
-        Move-Item -LiteralPath "$target.tmp" -Destination $target -Force
-    } finally {
-        if (Test-Path -LiteralPath "$target.tmp") { Remove-Item -LiteralPath "$target.tmp" }
-    }
-}
-
 # Dokłada mod, jeśli go brakuje. Wyłączonego nie rusza.
 function Install-Switcher {
     if ((Get-SwitcherState) -ne 'missing') { return }
-    # Fabric API musi być pierwsze: bez niego gra z IAS się nie uruchomi
-    $names = @((Get-ChildItem -LiteralPath "$game\mods" -File).Name)
-    if (-not ($names -match '^fabric-api-\d.*\.jar$')) { Install-ModrinthMod 'fabric-api' }
-    Install-ModrinthMod 'in-game-account-switcher'
+    Set-Status 'Dodaję mod do logowania...'
+    [void](Update-ModInfo (Get-Hashes (Get-ModFiles)))
+    $version = Get-ModVersion 'in-game-account-switcher'
+    if (-not $version) { throw "In-Game Account Switcher nie ma wersji dla Minecrafta $($current.minecraft) $(Get-LoaderText $current)." }
+    Install-Versions @(Add-Dependencies @($version))
 }
 
 function Update-LoginPanel {
@@ -563,15 +1038,71 @@ function Update-LoginPanel {
         'on'      { 'Mod do logowania jest gotowy.', '#A9CDB0' }
         'off'     { 'Mod do logowania jest wyłączony. Włączysz go w zakładce Mody.', '#F2A65A' }
         'missing' { 'Mod do logowania zainstaluje się po kliknięciu Graj.', '#8C9198' }
+        'none'    { 'Ten profil działa bez konta.', '#F2A65A' }
     }
     $ui.LoginState.Text = $text
     $ui.LoginState.Foreground = $color
+    $ui.LoginHelp.Text = if ($current.loader -eq 'vanilla') { 'Czysty Minecraft nie obsługuje moda do logowania, więc zagrasz tylko w trybie jednoosobowym. Do serwerów online wybierz profil z Fabric.' }
+        elseif ($current.client) { 'Konto Microsoft podłączysz w menu gry, ikoną kont pod przyciskami. Bez niego nie wejdziesz na serwery online.' }
+        else { 'Konto Microsoft podłączysz w menu gry przez In-Game Account Switcher. Każdy profil ma osobne logowanie.' }
+}
+
+# Skróty i pasek zadań. Okno należy do PowerShella, więc bez tych danych Windows przypiąłby PowerShella zamiast launchera.
+Add-Type -TypeDefinition @"
+using System; using System.Runtime.InteropServices; using System.Runtime.InteropServices.ComTypes;
+public static class BpShell {
+    [StructLayout(LayoutKind.Sequential, Pack = 4)] public struct Key { public Guid Set; public uint Id; }
+    [StructLayout(LayoutKind.Sequential)] public struct Value { public ushort Type; public ushort A, B, C; public IntPtr Text; public IntPtr Rest; }
+    [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IStore {
+        void GetCount(out uint count); void GetAt(uint i, out Key key); void GetValue(ref Key key, out Value value); void SetValue(ref Key key, ref Value value); void Commit(); }
+    [ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface ILink {
+        void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] System.Text.StringBuilder path, int size, IntPtr data, uint flags); void GetIDList(out IntPtr list); void SetIDList(IntPtr list);
+        void GetDescription(IntPtr text, int size); void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string text); void GetWorkingDirectory(IntPtr text, int size); void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string path);
+        void GetArguments(IntPtr text, int size); void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string text); void GetHotkey(out ushort key); void SetHotkey(ushort key); void GetShowCmd(out int show); void SetShowCmd(int show);
+        void GetIconLocation(IntPtr path, int size, out int index); void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string path, int index); void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string path, uint reserved);
+        void Resolve(IntPtr window, uint flags); void SetPath([MarshalAs(UnmanagedType.LPWStr)] string path); }
+    [ComImport, Guid("00021401-0000-0000-C000-000000000046")] class Link { }
+    [DllImport("shell32.dll", PreserveSig = false)] static extern void SHGetPropertyStoreForWindow(IntPtr window, ref Guid id, out IStore store);
+    static void Set(IStore store, uint id, string text) {
+        var key = new Key { Set = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), Id = id };
+        var value = new Value { Type = 31, Text = Marshal.StringToCoTaskMemUni(text) };
+        try { store.SetValue(ref key, ref value); } finally { Marshal.FreeCoTaskMem(value.Text); }
+    }
+    public static void Window(IntPtr window, string app, string command, string name, string icon) {
+        var id = new Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"); IStore store;
+        SHGetPropertyStoreForWindow(window, ref id, out store);
+        Set(store, 5, app); Set(store, 2, command); Set(store, 4, name); Set(store, 3, icon);
+        store.Commit(); Marshal.ReleaseComObject(store);
+    }
+    public static void Shortcut(string file, string target, string folder, string icon, string app, string text) {
+        var link = (ILink)new Link();
+        link.SetPath(target); link.SetWorkingDirectory(folder); link.SetIconLocation(icon, 0); link.SetDescription(text);
+        var store = (IStore)link; Set(store, 5, app); store.Commit();
+        ((IPersistFile)link).Save(file, true); Marshal.ReleaseComObject(link);
+    }
+    public static string Target(string file) {
+        var link = (ILink)new Link(); ((IPersistFile)link).Load(file, 0);
+        var path = new System.Text.StringBuilder(1024); link.GetPath(path, path.Capacity, IntPtr.Zero, 4); Marshal.ReleaseComObject(link); return path.ToString();
+    }
+}
+"@
+$appId = 'BlackPanther.Launcher'
+$exe = "$root\Black Panther.exe"
+$iconFile = if (Test-Path -LiteralPath "$root\tlo\panther.ico") { "$root\tlo\panther.ico" } else { $exe }
+$desktopLink = "$([Environment]::GetFolderPath('DesktopDirectory'))\Black Panther.lnk"
+$menuLink = "$([Environment]::GetFolderPath('Programs'))\Black Panther.lnk"
+function Save-Shortcut($file) { [BpShell]::Shortcut($file, $exe, $root, $iconFile, $appId, 'Black Panther Client') }
+# Po przeniesieniu folderu launchera jego skróty prowadzą donikąd, więc je poprawiamy
+function Repair-Shortcuts {
+    foreach ($file in $desktopLink, $menuLink) {
+        try { if ((Test-Path -LiteralPath $file) -and -not (Test-Path -LiteralPath ([BpShell]::Target($file)))) { Save-Shortcut $file } } catch { }
+    }
 }
 
 # ---------------------------------------------------------------- okno
 # Własny identyfikator na pasku zadań, żeby Windows nie pokazywał ikony PowerShella
 $shell = Add-Type -Name Shell -Namespace BlackPanther -PassThru -MemberDefinition '[DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern int SetCurrentProcessExplicitAppUserModelID(string id);'
-[void]$shell::SetCurrentProcessExplicitAppUserModelID('BlackPanther.Launcher')
+[void]$shell::SetCurrentProcessExplicitAppUserModelID($appId)
 # Zaokrąglone rogi okna w Windows 11; w Windows 10 zostają proste
 $dwm = Add-Type -Name Dwm -Namespace BlackPanther -PassThru -MemberDefinition '[DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);'
 # Kolory z futra pantery: czerń #060708, grafit #101214, dym #8C9198, srebro #D5DAE0, oczy #C6D478
@@ -671,11 +1202,11 @@ $xaml = @'
       </Setter.Value></Setter>
     </Style>
     <Style TargetType="TextBox">
-      <Setter Property="Foreground" Value="#ECEEF1"/><Setter Property="CaretBrush" Value="#D5DAE0"/>
+      <Setter Property="Foreground" Value="#ECEEF1"/><Setter Property="CaretBrush" Value="#D5DAE0"/><Setter Property="Background" Value="Transparent"/>
       <Setter Property="Template"><Setter.Value>
         <ControlTemplate TargetType="TextBox">
           <Border x:Name="b" Background="#99000000" BorderBrush="#30FFFFFF" BorderThickness="1" CornerRadius="4" Padding="9,7">
-            <ScrollViewer x:Name="PART_ContentHost"/>
+            <Border Background="{TemplateBinding Background}"><ScrollViewer x:Name="PART_ContentHost"/></Border>
           </Border>
           <ControlTemplate.Triggers>
             <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#D5DAE0"/></Trigger>
@@ -721,6 +1252,83 @@ $xaml = @'
         </ControlTemplate>
       </Setter.Value></Setter>
     </Style>
+    <Style TargetType="ComboBoxItem">
+      <Setter Property="Foreground" Value="#ECEEF1"/><Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBoxItem">
+        <Border x:Name="b" Background="Transparent" CornerRadius="3" Padding="10,7" Margin="4,1"><ContentPresenter/></Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="b" Property="Background" Value="#26FFFFFF"/></Trigger>
+          <Trigger Property="IsSelected" Value="True"><Setter TargetName="b" Property="Background" Value="#D5DAE0"/><Setter Property="Foreground" Value="#08090A"/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style TargetType="ComboBox">
+      <Setter Property="Foreground" Value="#ECEEF1"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+      <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBox">
+        <Grid>
+          <ToggleButton Focusable="False" ClickMode="Press" IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+            <ToggleButton.Template><ControlTemplate TargetType="ToggleButton">
+              <Border x:Name="b" Background="#99000000" BorderBrush="#30FFFFFF" BorderThickness="1" CornerRadius="4">
+                <Path Data="M0,0 L5,5 L10,0" Stroke="#8C9198" StrokeThickness="1.6" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,13,0"/>
+              </Border>
+              <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#D5DAE0"/></Trigger>
+                <Trigger Property="IsChecked" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#D5DAE0"/></Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate></ToggleButton.Template>
+          </ToggleButton>
+          <ContentPresenter IsHitTestVisible="False" Margin="11,8,32,8" VerticalAlignment="Center" Content="{TemplateBinding SelectionBoxItem}"/>
+          <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom" AllowsTransparency="True" Focusable="False" PopupAnimation="Fade" VerticalOffset="4">
+            <Border Background="#F5101214" BorderBrush="#30FFFFFF" BorderThickness="1" CornerRadius="4" Padding="0,4" MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}">
+              <ScrollViewer MaxHeight="250" VerticalScrollBarVisibility="Auto"><ItemsPresenter/></ScrollViewer>
+            </Border>
+          </Popup>
+        </Grid>
+        <ControlTemplate.Triggers><Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger></ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+
+    <DataTemplate x:Key="ModRow">
+      <Border Background="#14FFFFFF" CornerRadius="4" Padding="12,9" Margin="0,0,8,6">
+        <DockPanel>
+          <CheckBox x:Name="toggle" VerticalAlignment="Center" Margin="0,0,2,0"/>
+          <Grid Width="40" Height="40" Margin="0,0,14,0" VerticalAlignment="Center">
+            <Border CornerRadius="4" Background="#1FFFFFFF"/>
+            <TextBlock x:Name="letter" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="19" FontWeight="SemiBold" Foreground="#8C9198"/>
+            <Image x:Name="icon" RenderOptions.BitmapScalingMode="HighQuality"/>
+          </Grid>
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
+            <Button x:Name="main" Padding="13,6" FontSize="14"/>
+            <Button x:Name="remove" Padding="13,6" FontSize="14" Margin="8,0,0,0" Content="Usuń"/>
+          </StackPanel>
+          <StackPanel VerticalAlignment="Center">
+            <TextBlock TextTrimming="CharacterEllipsis"><Run x:Name="title" FontWeight="SemiBold"/><Run Text="   "/><Run x:Name="number" FontSize="13" Foreground="#8C9198"/></TextBlock>
+            <TextBlock x:Name="text" FontSize="13.5" LineHeight="17" Foreground="#A3A9B0" TextWrapping="Wrap" MaxHeight="36" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+          </StackPanel>
+        </DockPanel>
+      </Border>
+    </DataTemplate>
+    <DataTemplate x:Key="ProfileRow">
+      <Border x:Name="frame" CornerRadius="5" BorderThickness="1" BorderBrush="#26FFFFFF" Background="#14FFFFFF" Margin="0,0,8,8" Padding="16,13">
+        <DockPanel>
+          <Grid Width="50" Height="50" Margin="0,0,16,0">
+            <Border CornerRadius="5" Background="#1FFFFFFF"/>
+            <TextBlock x:Name="letter" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="23" FontWeight="SemiBold" Foreground="#8C9198"/>
+            <Image x:Name="icon" RenderOptions.BitmapScalingMode="HighQuality"/>
+          </Grid>
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
+            <Button x:Name="main" Padding="15,8" FontSize="14"/>
+            <Button x:Name="folder" Padding="13,8" FontSize="14" Margin="8,0,0,0" Content="Folder"/>
+            <Button x:Name="remove" Padding="13,8" FontSize="14" Margin="8,0,0,0" Content="Usuń"/>
+          </StackPanel>
+          <StackPanel VerticalAlignment="Center">
+            <TextBlock x:Name="title" FontSize="18" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+            <TextBlock x:Name="text" FontSize="13.5" Foreground="#A3A9B0" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+          </StackPanel>
+        </DockPanel>
+      </Border>
+    </DataTemplate>
   </Window.Resources>
 
   <Grid>
@@ -747,6 +1355,7 @@ $xaml = @'
         <Image x:Name="Logo" Width="44" Height="44" Margin="0,0,20,0" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
           <RadioButton x:Name="NavPlay" Style="{StaticResource Nav}" Content="Start" IsChecked="True"/>
+          <RadioButton x:Name="NavProfiles" Style="{StaticResource Nav}" Content="Profile"/>
           <RadioButton x:Name="NavMods" Style="{StaticResource Nav}" Content="Mody"/>
           <RadioButton x:Name="NavSettings" Style="{StaticResource Nav}" Content="Ustawienia"/>
           <RadioButton x:Name="NavRepair" Style="{StaticResource Nav}" Content="Naprawa"/>
@@ -764,46 +1373,117 @@ $xaml = @'
         </TextBlock>
         <TextBlock x:Name="Version" Foreground="#B4BAC1" FontSize="17" Margin="0,14,0,0"/>
         <TextBlock x:Name="LoginState" TextWrapping="Wrap" FontSize="14" Margin="0,22,0,0"/>
-        <TextBlock TextWrapping="Wrap" Margin="0,4,0,0" FontSize="14" LineHeight="20" Foreground="#8C9198" MaxWidth="400" HorizontalAlignment="Left"
-          Text="Konto Microsoft podłączysz w menu gry, ikoną kont pod przyciskami. Bez niego nie wejdziesz na serwery online."/>
+        <TextBlock x:Name="LoginHelp" TextWrapping="Wrap" Margin="0,4,0,0" FontSize="14" LineHeight="20" Foreground="#8C9198" MaxWidth="400" HorizontalAlignment="Left"/>
         <TextBlock x:Name="News" TextWrapping="Wrap" Margin="0,12,0,0" FontSize="14" Foreground="#C6D478" Visibility="Collapsed"/>
       </StackPanel>
 
-      <Border x:Name="Sheet" HorizontalAlignment="Left" Width="640" Background="#D9060708" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="6" Padding="24,20" Visibility="Collapsed">
+      <Border x:Name="Sheet" HorizontalAlignment="Left" Width="720" Background="#D9060708" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="6" Padding="24,20" Visibility="Collapsed">
         <Grid>
+          <DockPanel x:Name="PageProfiles" Visibility="Collapsed">
+            <DockPanel DockPanel.Dock="Top" Margin="0,0,8,14" LastChildFill="False">
+              <StackPanel>
+                <TextBlock Text="Profile" FontWeight="SemiBold" FontSize="24"/>
+                <TextBlock Text="Każdy ma własną wersję gry, mody, światy i ustawienia." FontSize="14" Foreground="#8C9198"/>
+              </StackPanel>
+              <Button x:Name="AddProfile" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Nowy profil" VerticalAlignment="Center"/>
+            </DockPanel>
+            <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="ProfileList"/></ScrollViewer>
+          </DockPanel>
+
+          <DockPanel x:Name="PageNew" Visibility="Collapsed">
+            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="-14,-8,0,12">
+              <RadioButton x:Name="NewCustom" Style="{StaticResource Nav}" GroupName="new" Content="Własny profil" IsChecked="True"/>
+              <RadioButton x:Name="NewPack" Style="{StaticResource Nav}" GroupName="new" Content="Modpack z Modrinth"/>
+              <RadioButton x:Name="NewFile" Style="{StaticResource Nav}" GroupName="new" Content="Z pliku .mrpack"/>
+            </StackPanel>
+            <Grid>
+              <DockPanel x:Name="PackSearch" Visibility="Collapsed">
+                <TextBox x:Name="PackQuery" DockPanel.Dock="Top" Margin="0,0,8,12" Tag="Szukaj modpacka"/>
+                <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="PackList"/></ScrollViewer>
+              </DockPanel>
+              <StackPanel x:Name="FilePick" Visibility="Collapsed" VerticalAlignment="Center" HorizontalAlignment="Center">
+                <TextBlock Text="Plik .mrpack to modpack zapisany z Modrinth albo z innego launchera." Foreground="#A3A9B0" Margin="0,0,0,16"/>
+                <Button x:Name="ChooseFile" Style="{StaticResource Primary}" Content="Wybierz plik" HorizontalAlignment="Center"/>
+              </StackPanel>
+              <DockPanel x:Name="NewForm" Margin="0,0,8,0">
+                <Border x:Name="Banner" DockPanel.Dock="Top" Height="84" CornerRadius="5" Margin="0,0,0,14">
+                  <Border CornerRadius="5" Padding="20,0">
+                    <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#F2050607" Offset="0"/><GradientStop Color="#99050607" Offset="0.5"/><GradientStop Color="#00050607" Offset="0.85"/></LinearGradientBrush></Border.Background>
+                    <StackPanel VerticalAlignment="Center">
+                      <TextBlock x:Name="BannerTitle" FontSize="28" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                      <TextBlock x:Name="BannerText" FontSize="14" Foreground="#B4BAC1" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                  </Border>
+                </Border>
+                <DockPanel DockPanel.Dock="Bottom" LastChildFill="False">
+                  <Button x:Name="Create" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Utwórz profil"/>
+                  <Button x:Name="CancelNew" DockPanel.Dock="Right" Content="Anuluj" Margin="0,0,10,0"/>
+                </DockPanel>
+                <StackPanel>
+                  <DockPanel Margin="0,0,0,8"><TextBlock Text="Nazwa" Width="130" VerticalAlignment="Center"/><TextBox x:Name="NewName" MaxLength="48"/></DockPanel>
+                  <DockPanel x:Name="VersionRow" Margin="0,0,0,8"><TextBlock x:Name="VersionLabel" Text="Wersja gry" Width="130" VerticalAlignment="Center"/><ComboBox x:Name="NewVersion"/></DockPanel>
+                  <DockPanel x:Name="LoaderRow" Margin="0,0,0,8"><TextBlock Text="Mod loader" Width="130" VerticalAlignment="Center"/><ComboBox x:Name="NewLoader"/></DockPanel>
+                  <DockPanel Margin="0,4,0,8"><TextBlock Text="Pamięć RAM" Width="130" VerticalAlignment="Center"/><TextBlock x:Name="NewRamText" DockPanel.Dock="Right" Width="80" TextAlignment="Right" VerticalAlignment="Center"/>
+                    <Slider x:Name="NewRam" Minimum="2048" Maximum="16384" TickFrequency="256" IsSnapToTickEnabled="True" SmallChange="256" LargeChange="1024"/></DockPanel>
+                  <CheckBox x:Name="NewClient" Content="Dodaj mody Black Panther Client (radar, HUD, tła)" Margin="0,4,0,0"/>
+                  <TextBlock x:Name="NewNote" TextWrapping="Wrap" FontSize="14" Foreground="#8C9198" Margin="0,4,0,0"/>
+                </StackPanel>
+              </DockPanel>
+            </Grid>
+          </DockPanel>
+
           <DockPanel x:Name="PageMods" Visibility="Collapsed">
-            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="-14,-8,0,14">
+            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="-14,-8,0,10">
               <RadioButton x:Name="TabUser" Style="{StaticResource Nav}" GroupName="mods" Content="Twoje mody" IsChecked="True"/>
-              <RadioButton x:Name="TabBuiltIn" Style="{StaticResource Nav}" GroupName="mods" Content="Mody paczki"/>
+              <RadioButton x:Name="TabBuiltIn" Style="{StaticResource Nav}" GroupName="mods" Content="Mody Black Panther Client"/>
+              <RadioButton x:Name="TabSearch" Style="{StaticResource Nav}" GroupName="mods" Content="Dodaj z Modrinth"/>
             </StackPanel>
-            <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
-              <Button x:Name="OpenFolder" Content="Otwórz folder" Margin="0,0,10,0"/>
-              <Button x:Name="AddMods" Style="{StaticResource Primary}" Content="Dodaj mody"/>
-            </StackPanel>
-            <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="ModList"/></ScrollViewer>
+            <DockPanel x:Name="ModBar" DockPanel.Dock="Top" Margin="0,0,8,12">
+              <Button x:Name="UpdateAll" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Aktualizuj wszystkie" Padding="16,8" Margin="14,0,0,0"/>
+              <TextBlock x:Name="ModBarText" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="14" Foreground="#B4BAC1"/>
+            </DockPanel>
+            <TextBox x:Name="ModQuery" DockPanel.Dock="Top" Margin="0,0,8,12" Tag="Szukaj moda" Visibility="Collapsed"/>
+            <DockPanel x:Name="ModButtons" DockPanel.Dock="Bottom" LastChildFill="False" Margin="0,14,8,0">
+              <Button x:Name="CheckMods" DockPanel.Dock="Right" Content="Sprawdź wersje"/>
+              <Button x:Name="AddMods" DockPanel.Dock="Right" Content="Dodaj z pliku" Margin="0,0,10,0"/>
+              <Button x:Name="OpenFolder" Content="Otwórz folder"/>
+            </DockPanel>
+            <ScrollViewer x:Name="ModScroll" VerticalScrollBarVisibility="Auto"><StackPanel x:Name="ModList"/></ScrollViewer>
           </DockPanel>
 
           <StackPanel x:Name="PageSettings" Visibility="Collapsed">
-            <TextBlock x:Name="RamText" Margin="0,0,0,4"/>
+            <TextBlock x:Name="RamText" Margin="0,0,0,4" TextTrimming="CharacterEllipsis"/>
             <Slider x:Name="Ram" Minimum="2048" Maximum="16384" TickFrequency="256" IsSnapToTickEnabled="True" SmallChange="256" LargeChange="1024"/>
-            <TextBlock Text="Rozdzielczość okna gry" Margin="0,16,0,6"/>
-            <StackPanel Orientation="Horizontal">
-              <TextBox x:Name="Width" Width="110"/><TextBlock Text="×" Margin="12,8"/><TextBox x:Name="Height" Width="110"/>
-            </StackPanel>
-            <TextBlock Text="Argumenty JVM" Margin="0,16,0,6"/>
+            <DockPanel Margin="0,14,0,0" LastChildFill="False">
+              <StackPanel>
+                <TextBlock Text="Rozdzielczość okna gry" Margin="0,0,0,6"/>
+                <StackPanel Orientation="Horizontal">
+                  <TextBox x:Name="Width" Width="100"/><TextBlock Text="×" Margin="12,8"/><TextBox x:Name="Height" Width="100"/>
+                </StackPanel>
+              </StackPanel>
+              <StackPanel DockPanel.Dock="Right">
+                <TextBlock Text="Launcher pod ręką" Margin="0,0,0,6"/>
+                <Button x:Name="Shortcut" Content="Skrót na pulpicie i w menu Start" Padding="16,8"/>
+              </StackPanel>
+            </DockPanel>
+            <TextBlock Text="Argumenty JVM" Margin="0,14,0,6"/>
             <TextBox x:Name="Jvm"/>
-            <TextBlock Text="Komenda przed uruchomieniem" Margin="0,16,0,6"/>
+            <TextBlock Text="Komenda przed uruchomieniem" Margin="0,14,0,6"/>
             <TextBox x:Name="PreLaunch"/>
-            <DockPanel Margin="0,22,0,0" LastChildFill="False">
-              <CheckBox x:Name="Gpu" Content="Preferuj dedykowaną kartę graficzną" VerticalAlignment="Center"/>
-              <Button x:Name="Save" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Zapisz ustawienia"/>
+            <DockPanel Margin="0,18,0,0" LastChildFill="False">
+              <StackPanel>
+                <CheckBox x:Name="Gpu" Content="Preferuj dedykowaną kartę graficzną"/>
+                <CheckBox x:Name="Discord" Content="Pokazuj na Discordzie, że grasz" Margin="0,12,0,0"/>
+              </StackPanel>
+              <Button x:Name="Save" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Zapisz ustawienia" VerticalAlignment="Center"/>
             </DockPanel>
           </StackPanel>
 
           <StackPanel x:Name="PageRepair" Visibility="Collapsed">
-            <TextBlock Text="Co naprawić?" FontWeight="SemiBold" FontSize="24" Margin="0,0,0,14"/>
+            <TextBlock Text="Co naprawić?" FontWeight="SemiBold" FontSize="24"/>
+            <TextBlock x:Name="RepairText" FontSize="14" Foreground="#8C9198" Margin="0,0,0,12"/>
             <CheckBox x:Name="FixGame" Content="Sprawdź i pobierz ponownie pliki Minecrafta" Margin="0,9"/>
-            <CheckBox x:Name="FixMods" Content="Zainstaluj ponownie mody paczki" Margin="0,9"/>
+            <CheckBox x:Name="FixMods" Content="Zainstaluj ponownie mody Black Panther Client" Margin="0,9"/>
             <CheckBox x:Name="FixOptions" Content="Zresetuj ustawienia gry (powstanie kopia)" Margin="0,9"/>
             <CheckBox x:Name="FixTemp" Content="Usuń pliki tymczasowe i logi" Margin="0,9"/>
             <CheckBox x:Name="FixPacks" Content="Wyłącz paczki zasobów" Margin="0,9"/>
@@ -819,6 +1499,12 @@ $xaml = @'
     <DockPanel VerticalAlignment="Bottom" Margin="36,0,36,30">
       <Button x:Name="Play" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Graj" Width="230" Height="64" FontSize="27">
         <Button.Effect><DropShadowEffect Color="#D5DAE0" BlurRadius="38" ShadowDepth="0" Opacity="0.28"/></Button.Effect>
+      </Button>
+      <Button x:Name="PickProfile" DockPanel.Dock="Right" Width="230" Height="64" Margin="0,0,14,0" Padding="16,0" ToolTip="Zmień profil">
+        <StackPanel Width="196">
+          <TextBlock x:Name="PickName" FontSize="17" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+          <TextBlock x:Name="PickText" FontSize="13" Foreground="#8C9198" TextTrimming="CharacterEllipsis"/>
+        </StackPanel>
       </Button>
       <StackPanel VerticalAlignment="Center" Margin="0,0,40,0">
         <TextBlock x:Name="Status" Text="Gotowe do startu" Foreground="#B4BAC1" FontSize="14" MaxHeight="40" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"/>
@@ -862,78 +1548,429 @@ if ((Test-Path -LiteralPath "$art\pantera.mp4") -and [Windows.SystemParameters]:
 }
 $win.Add_SourceInitialized({
     $round = 2
-    try { [void]$dwm::DwmSetWindowAttribute((New-Object Windows.Interop.WindowInteropHelper $win).Handle, 33, [ref]$round, 4) } catch { }
+    $handle = (New-Object Windows.Interop.WindowInteropHelper $win).Handle
+    try { [void]$dwm::DwmSetWindowAttribute($handle, 33, [ref]$round, 4) } catch { }
+    # dzięki temu "Przypnij do paska zadań" przypina launcher
+    try { [BpShell]::Window($handle, $appId, "`"$exe`"", 'Black Panther', "$iconFile,0") } catch { }
 })
-$ui.Version.Text = "Minecraft $($cfg.minecraft) z Fabric"
-$ui.Ram.Value = $settings.ram
-$ui.RamText.Text = "Pamięć RAM: $([int]$ui.Ram.Value) MB"
+# Pantera na pasku nowego profilu: wycinek z oczami
+if (Test-Path -LiteralPath "$art\pantera.jpg") {
+    $ui.Banner.Background = New-Object Windows.Media.ImageBrush (Get-Picture "$art\pantera.jpg") -Property @{ Stretch = 'UniformToFill'; Viewbox = '0.3,0.3,0.6,0.32'; AlignmentY = 'Center' }
+}
 $ui.Width.Text = "$($settings.width)"; $ui.Height.Text = "$($settings.height)"
 $ui.Jvm.Text = $settings.jvm; $ui.PreLaunch.Text = $settings.prelaunch
 $ui.Gpu.IsChecked = [bool]$settings.gpu
+$ui.Discord.IsChecked = [bool]$settings.discord
+if ($cfg.discordId -notmatch '^\d{15,22}$') { $ui.Discord.Visibility = 'Collapsed' }
 
 # Uruchamia akcję i pokazuje błąd w okienku
 function Invoke-Safe([scriptblock]$action) {
     try { & $action } catch {
         if ($script:closed) { return }
-        Set-Status "Błąd: $($_.Exception.Message)"
-        Show-Info $_.Exception.Message
+        # błąd z kodu C# ma dookoła angielski opis PowerShella
+        $problem = if ($_.Exception -is [Management.Automation.MethodInvocationException]) { $_.Exception.GetBaseException().Message } else { $_.Exception.Message }
+        Set-Status "Błąd: $problem"
+        Show-Info $problem
     }
 }
 
 function Show-Page($name) {
     $ui.Shade.Visibility = $ui.Sheet.Visibility = if ($name -eq 'Play') { 'Collapsed' } else { 'Visible' }
-    foreach ($p in 'Play','Mods','Settings','Repair') { $ui["Page$p"].Visibility = if ($p -eq $name) { 'Visible' } else { 'Collapsed' } }
+    foreach ($p in 'Play', 'Profiles', 'New', 'Mods', 'Settings', 'Repair') { $ui["Page$p"].Visibility = if ($p -eq $name) { 'Visible' } else { 'Collapsed' } }
+    $nav = if ($name -eq 'New') { 'Profiles' } else { $name }
+    $ui["Nav$nav"].IsChecked = $true
     Update-LoginPanel
 }
 
-# ---------------------------------------------------------------- mody
-function Update-ModList {
-    $ui.ModList.Children.Clear()
-    $modsDir = "$game\mods"
-    $listFile = "$game\blackpanther-mods.txt"
-    $pack = if (Test-Path -LiteralPath $listFile) { @(Get-Content -LiteralPath $listFile -Encoding UTF8) } else { @() }
-    $builtIn = [bool]$ui.TabBuiltIn.IsChecked
-    $files = @(if (Test-Path -LiteralPath $modsDir) {
-        Get-ChildItem -LiteralPath $modsDir -File | Where-Object { $_.Name -match '\.jar(\.disabled)?$' -and ($pack -contains ($_.Name -replace '\.disabled$', '')) -eq $builtIn }
-    })
-    if (-not $files) {
-        $empty = New-Object Windows.Controls.TextBlock -Property @{ Margin = '4,20'; Foreground = '#8C9198' }
-        $empty.Text = if ($builtIn) { 'Mody paczki pojawią się po pierwszym uruchomieniu.' } else { 'Brak własnych modów. Kliknij "Dodaj mody".' }
-        [void]$ui.ModList.Children.Add($empty)
+# Podpowiedź w pustym polu wyszukiwania
+foreach ($box in $ui.PackQuery, $ui.ModQuery) {
+    $hint = New-Object Windows.Controls.TextBlock -Property @{ FontFamily = $win.FontFamily; FontSize = 15; Text = $box.Tag; Foreground = '#8C9198'; Margin = '2,0,0,0' }
+    $brush = New-Object Windows.Media.VisualBrush $hint -Property @{ Stretch = 'None'; AlignmentX = 'Left' }
+    $box.Tag = $brush
+    $box.Background = $brush
+}
+
+$images = @{}
+function Set-RowIcon($row, $url, $title) {
+    $row.FindName('letter').Text = if ($title) { $title.Substring(0, 1).ToUpper() } else { '' }
+    if (-not $url) { return }
+    if (-not $images[$url]) {
+        # obrazki dociągają się w tle; formatu nieznanego Windowsowi po prostu nie widać
+        try {
+            $image = New-Object Windows.Media.Imaging.BitmapImage
+            $image.BeginInit(); $image.DecodePixelWidth = 100; $image.UriSource = [Uri]$url; $image.EndInit()
+            $images[$url] = $image
+        } catch { return }
     }
-    foreach ($f in $files) {
-        $row = New-Object Windows.Controls.Border -Property @{ Background = '#14FFFFFF'; CornerRadius = 4; Padding = '14,9'; Margin = '0,0,8,6' }
-        $dock = New-Object Windows.Controls.DockPanel
-        $row.Child = $dock
-        $label = $f.Name -replace '\.jar(\.disabled)?$', ''
-        if (-not $builtIn) {
-            $del = New-Object Windows.Controls.Button -Property @{ Content = 'Usuń'; Padding = '12,5'; Tag = $f.FullName }
-            [Windows.Controls.DockPanel]::SetDock($del, 'Right')
-            $del.Add_Click({
-                param($sender)
-                Invoke-Safe {
-                    Assert-Closed
-                    if (Confirm-Action "Usunąć $(Split-Path $sender.Tag -Leaf)?") { Remove-Item -LiteralPath $sender.Tag; Update-ModList }
-                }
-            })
-            [void]$dock.Children.Add($del)
-        }
-        $toggle = New-Object Windows.Controls.CheckBox -Property @{ Content = $label; IsChecked = ($f.Extension -eq '.jar'); Tag = $f.FullName; VerticalAlignment = 'Center' }
-        $toggle.Add_Click({
-            param($sender)
-            Invoke-Safe {
-                try {
-                    Assert-Closed
-                    $path = [string]$sender.Tag
-                    $target = if ($sender.IsChecked) { $path -replace '\.disabled$', '' } else { "$path.disabled" }
-                    Move-Item -LiteralPath $path -Destination $target
-                } finally { Update-ModList }
-            }
-        })
-        [void]$dock.Children.Add($toggle)
-        [void]$ui.ModList.Children.Add($row)
+    $picture = $row.FindName('icon')
+    $picture.Source = $images[$url]
+    $letter = $row.FindName('letter')
+    if ($images[$url].IsDownloading) { $images[$url].Add_DownloadCompleted({ $letter.Visibility = 'Hidden' }.GetNewClosure()) } else { $letter.Visibility = 'Hidden' }
+}
+function New-Row($template) { $win.FindResource($template).LoadContent() }
+function Add-Message($list, $text) {
+    [void]$list.Children.Add((New-Object Windows.Controls.TextBlock -Property @{ Text = $text; Margin = '4,20'; Foreground = '#8C9198'; TextWrapping = 'Wrap' }))
+}
+
+# ---------------------------------------------------------------- wybór profilu
+function Update-ProfileUi {
+    $ui.Version.Text = "Minecraft $($current.minecraft) $(Get-LoaderText $current)"
+    $ui.PickName.Text = $current.name
+    $ui.PickText.Text = "Minecraft $($current.minecraft) $(Get-LoaderText $current)"
+    $ui.Ram.Value = Get-Ram
+    Update-RamText
+    $ui.TabBuiltIn.Visibility = if ($current.client) { 'Visible' } else { 'Collapsed' }
+    $ui.FixMods.Visibility = $ui.TabBuiltIn.Visibility
+    $ui.RepairText.Text = "Dotyczy profilu $($current.name)."
+    if (-not $current.client -and $ui.TabBuiltIn.IsChecked) { $ui.TabUser.IsChecked = $true }
+    Update-LoginPanel
+    Update-ModBar
+}
+function Update-RamText { $ui.RamText.Text = "Pamięć RAM dla profilu $($current.name): $([int]$ui.Ram.Value) MB" }
+function Switch-Profile($p) {
+    if ($script:busy) { throw 'Poczekaj, aż launcher skończy.' }
+    Select-Profile $p
+    Update-ProfileUi
+    $ui.Status.Text = "Wybrano profil $($p.name)."
+}
+function Update-ProfileList {
+    $ui.ProfileList.Children.Clear()
+    foreach ($p in Get-Profiles) {
+        $row = New-Row 'ProfileRow'
+        $row.FindName('title').Text = $p.name
+        $row.FindName('text').Text = "Minecraft $($p.minecraft) $(Get-LoaderText $p)$(if ($p.modpack) { ", modpack $($p.modpack)" } elseif ($p.builtIn) { ', radar, HUD i tła' })"
+        if ($p.builtIn) { $row.FindName('icon').Source = $ui.Logo.Source } else { Set-RowIcon $row $p.icon $p.name }
+        $main = $row.FindName('main'); $folder = $row.FindName('folder'); $remove = $row.FindName('remove')
+        $main.Tag = $folder.Tag = $remove.Tag = $p
+        if ($p.id -eq $current.id) {
+            $main.Content = 'Wybrany'; $main.IsEnabled = $false
+            $row.BorderBrush = '#D5DAE0'
+        } else { $main.Content = 'Wybierz' }
+        if ($p.builtIn) { $remove.Visibility = 'Collapsed' }
+        $main.Add_Click({ param($sender) Invoke-Safe { Switch-Profile $sender.Tag; Update-ProfileList; Start-ModCheck } })
+        $folder.Add_Click({ param($sender) Invoke-Safe {
+            if (-not (Test-Path -LiteralPath $sender.Tag.game)) { throw 'Najpierw uruchom grę przyciskiem Graj.' }
+            Start-Process explorer.exe "`"$($sender.Tag.game)`""
+        } })
+        $remove.Add_Click({ param($sender) Invoke-Safe { Remove-Profile $sender.Tag } })
+        [void]$ui.ProfileList.Children.Add($row)
     }
 }
+function Remove-Profile($p) {
+    if ($p.builtIn) { throw 'Głównego profilu nie da się usunąć.' }
+    Assert-Closed
+    if (-not (Confirm-Action "Usunąć profil $($p.name)?`n`nJego mody, światy i ustawienia trafią do Kosza.")) { return }
+    if ($p.id -eq $current.id) { Switch-Profile @(Get-Profiles)[0] }
+    Add-Type -AssemblyName Microsoft.VisualBasic
+    [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($p.dir, 'OnlyErrorDialogs', 'SendToRecycleBin')
+    $ui.Status.Text = "Profil $($p.name) jest w Koszu."
+    Update-ProfileList
+}
+
+# ---------------------------------------------------------------- nowy profil
+$newMode = 'custom'     # custom, pack albo file
+$picked = $null         # wybrany modpack: @{ title, text, icon, versions } albo @{ title, pack }
+
+# Wersje gry i loadery, które mają mod do logowania; bez internetu lista zostaje pusta i nie ostrzegamy
+$loginFor = @{}
+function Read-LoginSupport {
+    if ($loginFor.Count) { return }
+    try {
+        foreach ($v in Invoke-Web "$modrinth/project/in-game-account-switcher/version?include_changelog=false" | Where-Object { $_.version_type -eq 'release' }) {
+            foreach ($mc in $v.game_versions) { foreach ($l in $v.loaders) { $loginFor["$mc $l"] = $true } }
+        }
+    } catch { if ($script:closed) { throw } }
+}
+function Test-ClientFits($mc, $loader) { $mc -eq $cfg.minecraft -and $loader -eq 'fabric' }
+function Show-NewPage($mode) {
+    $script:newMode = $mode
+    $script:picked = $null
+    $ui[@{ custom = 'NewCustom'; pack = 'NewPack'; file = 'NewFile' }[$mode]].IsChecked = $true
+    $ui.NewName.Text = ''
+    $ui.NewRam.Value = [Math]::Max(4096, $settings.ram)
+    $ui.NewClient.IsChecked = $true
+    $ui.PackSearch.Visibility = if ($mode -eq 'pack') { 'Visible' } else { 'Collapsed' }
+    $ui.FilePick.Visibility = if ($mode -eq 'file') { 'Visible' } else { 'Collapsed' }
+    $ui.NewForm.Visibility = if ($mode -eq 'custom') { 'Visible' } else { 'Collapsed' }
+    if ($mode -eq 'pack') { Search-Projects 'modpack' $ui.PackList $ui.PackQuery.Text 0 }
+    if ($mode -eq 'custom') {
+        $script:wanted = 'fabric'
+        $ui.VersionLabel.Text = 'Wersja gry'
+        $ui.VersionRow.Visibility = $ui.LoaderRow.Visibility = 'Visible'
+        $ui.NewVersion.Items.Clear(); $ui.NewLoader.Items.Clear()
+        $ui.BannerTitle.Text = 'Minecraft'; $ui.BannerText.Text = 'Wczytuję listę wersji...'
+        $releases = @(Get-Releases)
+        Read-LoginSupport
+        # ktoś mógł w tym czasie przejść do innej zakładki albo kliknąć jeszcze raz
+        if ($newMode -ne 'custom' -or $ui.NewVersion.Items.Count) { return }
+        foreach ($v in $releases) { [void]$ui.NewVersion.Items.Add($v) }
+        $ui.NewVersion.SelectedIndex = 0
+    }
+}
+# Formularz dla wybranego modpacka
+function Show-PickedPack {
+    $ui.PackSearch.Visibility = $ui.FilePick.Visibility = $ui.LoaderRow.Visibility = 'Collapsed'
+    $ui.NewForm.Visibility = 'Visible'
+    $ui.NewName.Text = $picked.title
+    $ui.VersionLabel.Text = 'Wersja modpacka'
+    $ui.VersionRow.Visibility = if ($picked.versions) { 'Visible' } else { 'Collapsed' }
+    $ui.NewVersion.Items.Clear()
+    foreach ($v in $picked.versions) { [void]$ui.NewVersion.Items.Add($v.label) }
+    if ($picked.versions) { $ui.NewVersion.SelectedIndex = 0 } else { Update-NewForm }
+}
+function Get-PickedVersion { if ($ui.NewVersion.SelectedIndex -ge 0) { @($picked.versions)[$ui.NewVersion.SelectedIndex] } }
+# Pasek, podpowiedź i mody klienta zależą od tego, co jest wybrane
+function Update-NewForm {
+    $mc = ''; $loader = ''
+    if ($newMode -eq 'custom') {
+        $mc = [string]$ui.NewVersion.SelectedItem
+        $loader = if ($ui.NewLoader.SelectedItem) { [string]$ui.NewLoader.SelectedItem.Tag } else { 'vanilla' }
+        $ui.BannerTitle.Text = "Minecraft $mc"
+        $ui.BannerText.Text = if ($loader -eq 'vanilla') { 'Czysta gra bez modów' } else { "Z $($loaderNames[$loader])" }
+    } else {
+        $from = if ($picked.pack) { $picked.pack } else { Get-PickedVersion }
+        if (-not $from) { return }
+        $mc = $from.minecraft; $loader = $from.loader
+        $ui.BannerTitle.Text = $picked.title
+        $ui.BannerText.Text = "Minecraft $mc $(Get-LoaderText $from)"
+    }
+    $fits = Test-ClientFits $mc $loader
+    $ui.NewClient.Visibility = if ($fits) { 'Visible' } else { 'Collapsed' }
+    $ui.NewNote.Text = if ($loader -eq 'vanilla') { 'Do gry na serwerach online wybierz wersję z Fabric: czysty Minecraft nie obsługuje moda do logowania, więc zagrasz tylko w trybie jednoosobowym.' }
+        elseif ($fits) { '' }
+        elseif ($loginFor.Count -and -not $loginFor["$mc $loader"]) { "Mod do logowania nie ma jeszcze wydania dla Minecrafta $mc z $($loaderNames[$loader]), więc zagrasz tylko w trybie jednoosobowym. Do gry na serwerach wybierz inną wersję." }
+        else { "Mody Black Panther Client działają na Minecrafcie $($cfg.minecraft) z Fabric, więc ten profil ich nie dostanie." }
+}
+$wanted = 'fabric'     # loader wybrany przez gracza; stara wersja bez niego nie zmienia wyboru
+function Update-NewLoaders {
+    $mc = [string]$ui.NewVersion.SelectedItem
+    if (-not $mc) { return }
+    Update-NewForm
+    $list = @(Get-Loaders $mc)
+    if ($newMode -ne 'custom' -or $mc -ne [string]$ui.NewVersion.SelectedItem) { return }
+    $script:filling = $true
+    $ui.NewLoader.Items.Clear()
+    foreach ($l in $list) { [void]$ui.NewLoader.Items.Add((New-Object Windows.Controls.ComboBoxItem -Property @{ Content = $(if ($l -eq 'vanilla') { 'Vanilla (bez modów)' } else { $loaderNames[$l] }); Tag = $l })) }
+    $ui.NewLoader.SelectedIndex = [Math]::Max(0, [Array]::IndexOf($list, $wanted))
+    $script:filling = $false
+}
+function Select-Pack($hit) {
+    Set-Status "Sprawdzam wersje $($hit.title)..."
+    Read-LoginSupport
+    $all = @(Invoke-Web "$modrinth/project/$($hit.project_id)/version" | Where-Object { @($_.loaders | Where-Object { $loaderNames.ContainsKey($_) }).Count })
+    $stable = @($all | Where-Object { $_.version_type -eq 'release' })
+    if (-not $stable) { $stable = $all }
+    if (-not $stable) { throw "$($hit.title) nie ma wersji, którą launcher umie zainstalować." }
+    $versions = foreach ($v in $stable | Sort-Object { [DateTime]$_.date_published } -Descending) {
+        $loader = @($v.loaders | Where-Object { $loaderNames.ContainsKey($_) })[0]
+        $mc = @($v.game_versions)[-1]
+        [pscustomobject]@{ label = "$($v.version_number), Minecraft $mc z $($loaderNames[$loader])"; minecraft = $mc; loader = $loader; source = $v }
+    }
+    $script:picked = [pscustomobject]@{ title = $hit.title; icon = $hit.icon_url; versions = @($versions); pack = $null }
+    Set-Status 'Gotowe do startu'
+    if ($newMode -eq 'pack') { Show-PickedPack }
+}
+function New-ProfileFromForm {
+    $name = $ui.NewName.Text.Trim()
+    if (-not $name) { $name = $ui.BannerTitle.Text }
+    $script:made = $null
+    Invoke-Busy {
+        $ui.Create.IsEnabled = $false
+        try {
+            $ram = [int]$ui.NewRam.Value
+            if ($newMode -eq 'custom') {
+                if (-not $ui.NewVersion.SelectedItem -or -not $ui.NewLoader.SelectedItem) { throw 'Poczekaj, aż wczytają się wersje, i wybierz jedną z nich.' }
+                $mc = [string]$ui.NewVersion.SelectedItem; $loader = [string]$ui.NewLoader.SelectedItem.Tag
+                $script:made = New-Profile @{ name = $name; minecraft = $mc; loader = $loader; ram = $ram; client = ($ui.NewClient.IsChecked -and (Test-ClientFits $mc $loader)) }
+            } else {
+                $download = if ($picked.pack) { '' } else { Get-PackFile (Get-PickedVersion).source }
+                $pack = if ($download) { Read-Pack $download } else { $picked.pack }
+                $script:made = New-Profile @{ name = $name; minecraft = $pack.minecraft; loader = $pack.loader; loaderVersion = $pack.loaderVersion; ram = $ram; icon = $picked.icon
+                    modpack = "$($pack.name) $($pack.number)".Trim(); client = ($ui.NewClient.IsChecked -and (Test-ClientFits $pack.minecraft $pack.loader)) } { param($target) Install-PackFiles $pack $target }
+                if ($download) { Remove-Item -LiteralPath $download }
+            }
+        } finally { $ui.Create.IsEnabled = $true }
+    }
+    Switch-Profile $script:made
+    Show-Page 'Play'
+    $ui.Status.Text = "Profil $name jest gotowy. Kliknij Graj, a gra sama się pobierze."
+}
+
+# ---------------------------------------------------------------- mody
+$modRun = 0
+$modMeta = @{}
+# Nazwa i opis z samego pliku, dla modów spoza Modrinth
+function Get-ModMeta($file, $sum) {
+    if ($modMeta[$sum]) { return $modMeta[$sum] }
+    $meta = [pscustomobject]@{ id = ''; title = ($file.Name -replace '\.jar(\.disabled)?$', ''); text = '' }
+    try {
+        $zip = [IO.Compression.ZipFile]::OpenRead($file.FullName)
+        try {
+            foreach ($name in 'fabric.mod.json', 'quilt.mod.json', 'META-INF/neoforge.mods.toml', 'META-INF/mods.toml') {
+                $entry = $zip.GetEntry($name)
+                if (-not $entry) { continue }
+                $reader = New-Object IO.StreamReader $entry.Open()
+                try { $text = $reader.ReadToEnd() } finally { $reader.Dispose() }
+                if ($name -like '*.toml') {
+                    if ($text -match '(?m)^\s*modId\s*=\s*"([^"]+)"') { $meta.id = $Matches[1] }
+                    if ($text -match '(?m)^\s*displayName\s*=\s*"([^"]+)"') { $meta.title = $Matches[1] }
+                    if ($text -match "(?s)description\s*=\s*'''(.*?)'''") { $meta.text = ($Matches[1] -replace '\s+', ' ').Trim() }
+                } else {
+                    $meta.id = Get-ModId $file.FullName
+                    if ($text -match '(?m)^\s{0,4}"name"\s*:\s*"((?:[^"\\]|\\.)+)"') { $meta.title = [regex]::Unescape($Matches[1]) }
+                    if ($text -match '(?m)^\s{0,4}"description"\s*:\s*"((?:[^"\\]|\\.)+)"') { $meta.text = ([regex]::Unescape($Matches[1]) -replace '\s+', ' ').Trim() }
+                }
+                break
+            }
+        } finally { $zip.Dispose() }
+    } catch { }
+    $modMeta[$sum] = $meta
+    return $meta
+}
+function Get-TabMods {
+    $ours = Get-ClientMods
+    $builtIn = [bool]$ui.TabBuiltIn.IsChecked
+    @(Get-ModFiles | Where-Object { ($ours -contains ($_.Name -replace '\.disabled$', '')) -eq $builtIn })
+}
+function Show-ModList {
+    $script:modRun = $script:modRun + 1
+    $run = $script:modRun
+    $builtIn = [bool]$ui.TabBuiltIn.IsChecked
+    $files = Get-TabMods
+    $sums = @(Get-Hashes $files)
+    if ($run -ne $script:modRun) { return }
+    $found = Get-Updates
+    $items = for ($i = 0; $i -lt $files.Count; $i++) {
+        $info = $known[$sums[$i]]
+        $meta = if (-not $info) { Get-ModMeta $files[$i] $sums[$i] }
+        $title = if ($info) { $info.title } else { $meta.title }
+        $text = if ($info -and $plain[$info.slug]) { $plain[$info.slug] } elseif ($info) { $info.text } elseif ($plain[$meta.id]) { $plain[$meta.id] } else { $meta.text }
+        [pscustomobject]@{ file = $files[$i]; sum = $sums[$i]; title = $title; text = $text; icon = $info.icon; number = $info.number; new = $(if (-not $builtIn) { $found[$sums[$i]] }) }
+    }
+    $offset = $ui.ModScroll.VerticalOffset
+    $ui.ModList.Children.Clear()
+    if ($current.loader -eq 'vanilla') { Add-Message $ui.ModList 'Ten profil to czysty Minecraft, więc nie przyjmie modów. Utwórz profil z Fabric, żeby je dodawać.'; return }
+    if (-not $files) { Add-Message $ui.ModList $(if ($builtIn) { 'Te mody pojawią się po pierwszym uruchomieniu gry.' } else { 'Nie masz jeszcze własnych modów. Znajdziesz je w zakładce Dodaj z Modrinth.' }) }
+    $count = 0
+    foreach ($item in $items | Sort-Object { -not $_.new }, title) {
+        $row = New-Row 'ModRow'
+        $row.FindName('title').Text = $item.title
+        $row.FindName('text').Text = if ($item.text) { $item.text } else { 'Autor nie dodał opisu.' }
+        $row.FindName('number').Text = if ($item.new) { "$($item.number) → $($item.new.version_number)" } else { [string]$item.number }
+        $row.ToolTip = $item.file.Name
+        if ($builtIn -and -not $item.icon) { $row.FindName('icon').Source = $ui.Logo.Source } else { Set-RowIcon $row $item.icon $item.title }
+        $main = $row.FindName('main'); $remove = $row.FindName('remove'); $toggle = $row.FindName('toggle')
+        if ($item.new) {
+            $row.FindName('number').Foreground = '#C6D478'
+            $main.Content = 'Aktualizuj'; $main.Tag = $item.sum
+            $main.Add_Click({ param($sender) Invoke-Safe { Update-UserMods @($sender.Tag); Update-ModList } })
+        } else { $main.Visibility = 'Collapsed' }
+        if ($builtIn) { $remove.Visibility = 'Collapsed' }
+        $remove.Tag = $toggle.Tag = $item.file.FullName
+        $remove.Add_Click({ param($sender) Invoke-Safe {
+            Assert-Closed
+            if (Confirm-Action "Usunąć $(Split-Path $sender.Tag -Leaf)?") { Remove-Item -LiteralPath $sender.Tag; Update-ModList }
+        } })
+        $toggle.IsChecked = $item.file.Extension -eq '.jar'
+        $toggle.Add_Click({ param($sender) Invoke-Safe {
+            try {
+                Assert-Closed
+                $path = [string]$sender.Tag
+                $target = if ($sender.IsChecked) { $path -replace '\.disabled$', '' } else { "$path.disabled" }
+                Move-Item -LiteralPath $path -Destination $target
+            } finally { Update-ModList }
+        } })
+        [void]$ui.ModList.Children.Add($row)
+        # długa lista modpacka nie może zamrozić okna
+        if (++$count % 20 -eq 0) { Update-Window; if ($run -ne $script:modRun) { return } }
+    }
+    $ui.ModScroll.ScrollToVerticalOffset($offset)
+}
+function Update-ModBar {
+    $count = (Get-Updates).Count
+    $ui.NavMods.Content = if ($count) { "Mody ($count)" } else { 'Mody' }
+    $search = [bool]$ui.TabSearch.IsChecked; $builtIn = [bool]$ui.TabBuiltIn.IsChecked
+    $ui.ModQuery.Visibility = if ($search) { 'Visible' } else { 'Collapsed' }
+    $ui.ModBar.Visibility = if ($search -or $current.loader -eq 'vanilla') { 'Collapsed' } else { 'Visible' }
+    $ui.ModButtons.Visibility = if ($search -or $current.loader -eq 'vanilla') { 'Collapsed' } else { 'Visible' }
+    $ui.CheckMods.Visibility = $ui.AddMods.Visibility = if ($builtIn) { 'Collapsed' } else { 'Visible' }
+    $ui.UpdateAll.Visibility = if ($count -gt 1 -and -not $builtIn) { 'Visible' } else { 'Collapsed' }
+    $ui.ModBarText.Text = if ($builtIn) { 'Te mody tworzą Black Panther Client i aktualizują się same razem z launcherem.' }
+        elseif ($script:checking) { 'Sprawdzam na Modrinth, czy są nowe wersje...' }
+        elseif ($count) { "Nowe stabilne wersje na Modrinth: $count. Nic się nie zmieni, dopóki nie klikniesz Aktualizuj." }
+        elseif ($updates[$game]) { 'Twoje mody mają najnowsze stabilne wersje.' }
+        else { 'Kliknij Sprawdź wersje, żeby porównać mody z Modrinth.' }
+}
+function Update-ModList {
+    Update-ModBar
+    if ($ui.TabSearch.IsChecked) { return }
+    Show-ModList
+    # opisy i ikony przychodzą z Modrinth; bez internetu zostają nazwy z plików
+    try { if (Update-ModInfo (Get-Hashes (Get-TabMods))) { Show-ModList } } catch { if ($script:closed) { throw } }
+}
+# Sprawdza wersje w tle: po starcie launchera i po zmianie profilu
+function Start-ModCheck([switch]$loud) {
+    if ($script:checking) { return }
+    $script:checking = $true
+    try { Update-ModBar; Update-ModUpdates } catch { if ($loud) { throw } } finally { $script:checking = $false; if (-not $script:closed) { Update-ModBar } }
+    if ($ui.PageMods.Visibility -eq 'Visible') { Update-ModList }
+}
+
+# ---------------------------------------------------------------- wyszukiwarka Modrinth
+$searchRun = 0
+function Search-Projects($type, $list, $query, $offset) {
+    $script:searchRun = $script:searchRun + 1
+    $run = $script:searchRun
+    if (-not $offset) { $list.Children.Clear(); Add-Message $list 'Szukam...' }
+    if ($type -eq 'mod') {
+        if ($current.loader -eq 'vanilla') { $list.Children.Clear(); Add-Message $list 'Ten profil to czysty Minecraft, więc nie przyjmie modów. Utwórz profil z Fabric, żeby je dodawać.'; return }
+        $sums = @(Get-Hashes (Get-ModFiles))
+        [void](Update-ModInfo $sums)
+        $mine = @($sums | ForEach-Object { if ($known[$_]) { $known[$_].project } })
+    }
+    $answer = Find-Project $type $query.Trim() $offset
+    if ($run -ne $script:searchRun) { return }
+    if ($offset) { $list.Children.RemoveAt($list.Children.Count - 1) } else { $list.Children.Clear() }
+    if (-not $answer.total_hits) { Add-Message $list 'Nic nie znaleziono. Spróbuj krótszej nazwy, najlepiej po angielsku.' }
+    foreach ($hit in $answer.hits) {
+        $row = New-Row 'ModRow'
+        $row.FindName('toggle').Visibility = $row.FindName('remove').Visibility = 'Collapsed'
+        $row.FindName('title').Text = $hit.title
+        $row.FindName('number').Text = 'pobrań: ' + $(if ($hit.downloads -ge 1000000) { '{0:0.#} mln' -f ($hit.downloads / 1000000) } elseif ($hit.downloads -ge 1000) { '{0:0} tys.' -f ($hit.downloads / 1000) } else { $hit.downloads })
+        $row.FindName('text').Text = if ($plain[$hit.slug]) { $plain[$hit.slug] } else { $hit.description }
+        Set-RowIcon $row $hit.icon_url $hit.title
+        $main = $row.FindName('main')
+        $main.Tag = $hit
+        if ($type -eq 'modpack') {
+            $main.Content = 'Wybierz'
+            $main.Add_Click({ param($sender) Invoke-Safe { Select-Pack $sender.Tag } })
+        } elseif ($mine -contains $hit.project_id) { $main.Content = 'Dodano'; $main.IsEnabled = $false }
+        else {
+            $main.Content = 'Dodaj'
+            $main.Add_Click({ param($sender) Invoke-Safe {
+                Assert-Prepared
+                $sender.IsEnabled = $false; $sender.Content = 'Dodaję...'
+                try { Add-Mod $sender.Tag.project_id $sender.Tag.title; $sender.Content = 'Dodano' } catch { $sender.IsEnabled = $true; $sender.Content = 'Dodaj'; throw }
+            } })
+        }
+        [void]$list.Children.Add($row)
+    }
+    $next = $offset + @($answer.hits).Count
+    if ($next -lt $answer.total_hits) {
+        $more = New-Object Windows.Controls.Button -Property @{ Content = 'Pokaż więcej'; Margin = '0,4,8,6'; Tag = @($type, $list, $query, $next) }
+        $more.Add_Click({ param($sender) Invoke-Safe { $sender.IsEnabled = $false; $a = $sender.Tag; Search-Projects $a[0] $a[1] $a[2] $a[3] } })
+        [void]$list.Children.Add($more)
+    }
+}
+# Szukamy chwilę po ostatnim naciśniętym klawiszu
+$typing = New-Object Windows.Threading.DispatcherTimer -Property @{ Interval = [TimeSpan]::FromMilliseconds(450) }
+$typing.Add_Tick({
+    $typing.Stop()
+    Invoke-Safe {
+        if ($ui.PageNew.Visibility -eq 'Visible') { Search-Projects 'modpack' $ui.PackList $ui.PackQuery.Text 0 }
+        else { Search-Projects 'mod' $ui.ModList $ui.ModQuery.Text 0 }
+    }
+})
 
 # ---------------------------------------------------------------- naprawa
 function Invoke-Repair {
@@ -968,12 +2005,61 @@ $win.Add_Closed({ $script:closed = $true })
 $ui.NavPlay.Add_Click({ Show-Page 'Play' })
 $ui.NavSettings.Add_Click({ Show-Page 'Settings' })
 $ui.NavRepair.Add_Click({ Show-Page 'Repair' })
-$ui.NavMods.Add_Click({ Show-Page 'Mods'; Invoke-Safe { Update-ModList } })
-$ui.TabUser.Add_Click({ Invoke-Safe { Update-ModList } })
-$ui.TabBuiltIn.Add_Click({ Invoke-Safe { Update-ModList } })
-$ui.Ram.Add_ValueChanged({ $ui.RamText.Text = "Pamięć RAM: $([int]$ui.Ram.Value) MB" })
+$ui.NavProfiles.Add_Click({ Show-Page 'Profiles'; Invoke-Safe { Update-ProfileList } })
+$ui.PickProfile.Add_Click({ Show-Page 'Profiles'; Invoke-Safe { Update-ProfileList } })
+$ui.NavMods.Add_Click({ Show-Page 'Mods'; Invoke-Safe { Show-ModsTab } })
+
+function Show-ModsTab {
+    $script:searchRun = $script:searchRun + 1
+    $script:modRun = $script:modRun + 1
+    $ui.ModList.Children.Clear()
+    Update-ModList
+    if ($ui.TabSearch.IsChecked) { Search-Projects 'mod' $ui.ModList $ui.ModQuery.Text 0 }
+}
+foreach ($tab in 'TabUser', 'TabBuiltIn', 'TabSearch') { $ui[$tab].Add_Click({ Invoke-Safe { Show-ModsTab } }) }
+$ui.CheckMods.Add_Click({ Invoke-Safe { Assert-Prepared; Start-ModCheck -loud } })
+$ui.UpdateAll.Add_Click({ Invoke-Safe { Update-UserMods @((Get-Updates).Keys); Update-ModList } })
+
+$ui.AddProfile.Add_Click({ Show-Page 'New'; Invoke-Safe { Show-NewPage 'custom' } })
+$ui.NewCustom.Add_Click({ Invoke-Safe { Show-NewPage 'custom' } })
+$ui.NewPack.Add_Click({ Invoke-Safe { Show-NewPage 'pack' } })
+$ui.NewFile.Add_Click({ Invoke-Safe { Show-NewPage 'file' } })
+$ui.CancelNew.Add_Click({ Invoke-Safe {
+    if ($picked) { Show-NewPage $newMode } else { Show-Page 'Profiles'; Update-ProfileList }
+} })
+$ui.NewVersion.Add_SelectionChanged({ Invoke-Safe { if ($newMode -eq 'custom') { Update-NewLoaders } else { Update-NewForm } } })
+$ui.NewLoader.Add_SelectionChanged({
+    if (-not $ui.NewLoader.SelectedItem) { return }
+    if (-not $script:filling) { $script:wanted = [string]$ui.NewLoader.SelectedItem.Tag }
+    Update-NewForm
+})
+$ui.NewRam.Add_ValueChanged({ $ui.NewRamText.Text = "$([int]$ui.NewRam.Value) MB" })
+$ui.ChooseFile.Add_Click({ Invoke-Safe {
+    $dialog = New-Object Windows.Forms.OpenFileDialog -Property @{ Title = 'Wybierz modpack'; Filter = 'Modpack (*.mrpack)|*.mrpack' }
+    if ($dialog.ShowDialog() -ne 'OK') { return }
+    $pack = Read-Pack $dialog.FileName
+    Read-LoginSupport
+    $script:picked = [pscustomobject]@{ title = $pack.name; icon = ''; versions = @(); pack = $pack }
+    Show-PickedPack
+} })
+$ui.Create.Add_Click({ Invoke-Safe { New-ProfileFromForm; Start-ModCheck } })
+foreach ($box in 'PackQuery', 'ModQuery') {
+    $ui[$box].Add_TextChanged({
+        param($sender)
+        $sender.Background = if ($sender.Text) { $null } else { $sender.Tag }
+        $typing.Stop(); $typing.Start()
+    })
+}
+
+$ui.Ram.Add_ValueChanged({ Update-RamText })
 $ui.Save.Add_Click({ Invoke-Safe { Save-Settings; Set-Status 'Zapisano. Ustawienia zadziałają przy następnym uruchomieniu.' } })
 $ui.Repair.Add_Click({ Invoke-Safe { Invoke-Repair } })
+$ui.Shortcut.Add_Click({ Invoke-Safe {
+    if (-not (Test-Path -LiteralPath $exe)) { throw 'Brakuje pliku Black Panther.exe obok launchera.' }
+    foreach ($file in $desktopLink, $menuLink) { Save-Shortcut $file }
+    Set-Status 'Skrót Black Panther jest na pulpicie i w menu Start.'
+    Show-Info "Gotowe. Launcher włączysz teraz z pulpitu albo z menu Start, a jego folder może zostać tam, gdzie jest.`n`nŻeby przypiąć go do paska zadań, kliknij ikonę Black Panther na pasku prawym przyciskiem i wybierz Przypnij do paska zadań. Windows nie pozwala programom robić tego samodzielnie."
+} })
 
 # Folder gry powstaje przy pierwszym Graj, bo wtedy można też skopiować dane z MultiMC
 function Assert-Prepared { if (-not (Test-Path -LiteralPath "$game\mods")) { throw 'Najpierw uruchom grę przyciskiem Graj.' } }
@@ -1008,18 +2094,24 @@ $ui.Play.Add_Click({
             Save-Settings
             Initialize-GameDir
             $info = Get-LaunchInfo
-            Update-Mods
+            if ($current.client) { Update-Mods }
             # brak internetu lub awaria Modrinth nie może blokować gry
-            try { Install-Switcher } catch { Show-Info "Nie udało się zainstalować moda do logowania, gra uruchomi się bez niego.`n`n$($_.Exception.Message)" }
+            try { Install-Switcher } catch {
+                if ($script:closed) { throw }
+                # przy profilu bez takiej wersji moda mówimy o tym tylko raz
+                if (-not $current.warned) { Show-Info "Nie udało się dodać moda do logowania, więc zagrasz bez konta, tylko w trybie jednoosobowym.`n`n$($_.Exception.Message)" }
+                if (-not $current.builtIn) { $current.warned = $true; Save-Profile $current }
+            }
             Update-LoginPanel
             Set-GpuPreference
             Invoke-PreLaunch
             Set-Status 'Uruchamiam grę...'
             $process = Start-Game $info
             # launcher czeka na okno gry, żeby pokazać błąd, jeśli start się nie uda
-            $limit = (Get-Date).AddMinutes(3)
+            $limit = (Get-Date).AddMinutes(5)
             Wait-Until { $process.Refresh(); $process.HasExited -or $process.MainWindowHandle -ne 0 -or (Get-Date) -gt $limit }
-            if ($process.HasExited) { throw "Gra zamknęła się podczas startu (kod $($process.ExitCode)). Kliknij Kopiuj logi, żeby sprawdzić przyczynę." }
+            if ($process.HasExited) { throw "Gra zamknęła się podczas startu (kod $($process.ExitCode)). Przyczynę znajdziesz w zakładce Naprawa, pod przyciskiem Kopiuj logi." }
+            Start-Discord $process
             $win.Close()  # po starcie gry launcher nie musi działać
         } finally {
             $script:busy = $false
@@ -1028,6 +2120,14 @@ $ui.Play.Add_Click({
     }
 })
 
-$win.Add_ContentRendered({ Invoke-Update })
-Update-LoginPanel
+$win.Add_ContentRendered({
+    Invoke-Update
+    if ($script:closed) { return }
+    Repair-Shortcuts
+    Start-ModCheck
+})
+# ostatnio wybrany profil; usunięty ręcznie z dysku zastępuje główny
+$list = @(Get-Profiles)
+Select-Profile @(@($list | Where-Object { $_.id -eq $settings.profile }) + $list)[0]
+Update-ProfileUi
 [void]$win.ShowDialog()
