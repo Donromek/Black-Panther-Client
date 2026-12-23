@@ -45,7 +45,7 @@ Wbudowany profil **Multikonta** pozwala włączyć tę samą grę kilka razy nar
 ## W grze
 
 - **Prawy Shift** otwiera menu Black Panther: moduły HUD (FPS, TPS, ping, zbroja, efekty mikstur z czasem, tablica wyników, cooldowny i inne), przełączniki modów, tła i wygląd.
-- **Radar** pokazuje znajomych, którzy są online, na ekranie i na liście po lewej. W zakładce Radar włączysz koordynaty przy znacznikach i na liście oraz ustawisz ich rozmiar. Cały radar włączysz i wyłączysz też klawiszem: ustaw go w **Opcje → Sterowanie → Przypisanie klawiszy**, pozycja **Włącz lub wyłącz Friend Radar**.
+- **Radar** pokazuje znajomych, którzy są online, na ekranie i na liście po lewej. W zakładce Radar włączysz koordynaty przy znacznikach i na liście oraz ustawisz ich rozmiar. Cały radar włączysz i wyłączysz też klawiszem: ustaw go w zakładce Radar, pozycja **Klawisz radaru**.
 - Rozmiar główek, strzałek, podpisów, listy znajomych i każdego modułu HUD zmienisz suwakami w ustawieniach radaru i modułów.
 - **Alarm zbroi** ostrzega, gdy część zbroi ma mało wytrzymałości. Próg i dźwięk ustawisz w jego ustawieniach.
 - **Fullbright** i **Cooldowny** są na początku wyłączone. Pierwszy włączysz w zakładce Mody albo własnym klawiszem ze sterowania, drugie w zakładce Moduły.
