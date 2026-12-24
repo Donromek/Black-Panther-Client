@@ -1,6 +1,5 @@
 # Black Panther Client
 
-Owners: Roman & Oskar
 
 Launcher Minecrafta. Główny profil to Minecraft 1.21.11 z Fabric i naszymi modami, a obok możesz mieć profile z innymi wersjami i modpackami. Launcher sam pobiera grę, Javę i mod do logowania, a potem sam się aktualizuje.
 
