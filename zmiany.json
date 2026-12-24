@@ -1,5 +1,12 @@
 [
   {
+    "wersja": "2.16",
+    "data": "2026-12-24",
+    "zmiany": [
+      { "tytul": "Kilka kont jednym kliknięciem", "opis": "W profilu Multikonta wybierz plusem, ile kont włączyć. Launcher włączy je po kolei, a następne ruszy dopiero, gdy poprzednie się wczyta. Kolejkę możesz zatrzymać." }
+    ]
+  },
+  {
     "wersja": "2.15.1",
     "data": "2026-12-24",
     "zmiany": [

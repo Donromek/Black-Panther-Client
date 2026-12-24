@@ -1191,11 +1191,51 @@ function Show-History {
 }
 function Set-GridNote($text) { if ($script:grid) { [BpGrid]::Say($text) } }
 
+# Kolejka: ile kont włączy jedno kliknięcie, po kolei od najniższego wolnego numeru
+$script:queue = 1
+$script:queueOn = $false
+function Get-QueueSize { [Math]::Max(1, [Math]::Min($script:queue, $multiMax - $slots.Count)) }
+function Set-Queue([int]$size) {
+    if ($script:busy) { return }
+    $script:queue = [Math]::Max(1, [Math]::Min($size, $multiMax - $slots.Count))
+    Update-Slots
+}
+function Start-Queue($info) {
+    $size = Get-QueueSize
+    $script:queueOn = $true
+    $ui.QueuePick.Visibility = 'Collapsed'
+    $ui.QueueStop.Visibility = if ($size -gt 1) { 'Visible' } else { 'Collapsed' }
+    try {
+        foreach ($i in 1..$size) {
+            $ui.QueueText.Text = if ($size -gt 1) { "Włączam konto $i z $size" } else { 'Włączam konto' }
+            $n = @(Start-Slot $info) | Where-Object { $_ -is [int] } | Select-Object -Last 1
+            if (-not $n -or -not $script:queueOn -or $i -eq $size) { break }
+            # samo okno pojawia się dużo wcześniej niż menu; bez znaku od moda czekamy najwyżej 90 sekund
+            Set-Status "Konto $n się wczytuje. Potem włączę następne."
+            Set-GridNote "Kolejka: $i z $size"
+            $limit = (Get-Date).AddSeconds(90)
+            Wait-Until { -not $script:queueOn -or $slots[$n].HasExited -or [IO.File]::Exists("$(Get-SlotDir $n)\bp-konsola\gotowe") -or (Get-Date) -gt $limit }
+            if ($slots[$n].HasExited) { throw "Konto $n zamknęło się podczas wczytywania, więc kolejka stoi." }
+            if (-not $script:queueOn) { break }
+        }
+        if (-not $script:queueOn) { Set-Status 'Kolejka zatrzymana.' }
+    } finally {
+        $script:queueOn = $false
+        $script:queue = 1
+        if (-not $script:closed) {
+            $ui.QueueText.Text = 'Ile kont włączyć?'
+            $ui.QueuePick.Visibility = 'Visible'
+            $ui.QueueStop.Visibility = 'Collapsed'
+        }
+    }
+}
+
 # Przycisk pokazuje, które konto włączy; film w tle stoi, gdy działają konta
 function Update-Slots {
     foreach ($n in @($slots.Keys)) { if ($slots[$n].HasExited) { $slots.Remove($n) } }
     $free = Get-FreeSlot
-    $ui.Play.Content = if (-not $current.multi) { 'Graj' } elseif ($free) { "Włącz konto $free" } else { 'Włączone' }
+    $ui.Play.Content = if (-not $current.multi) { 'Graj' } elseif (-not $free) { 'Włączone' } elseif ((Get-QueueSize) -gt 1) { "Włącz $(Get-QueueSize) $(if ((Get-QueueSize) -lt 5) { 'konta' } else { 'kont' })" } else { "Włącz konto $free" }
+    $ui.QueueCount.Text = "$(Get-QueueSize)"
     # numer konta potrzebuje miejsca, które zajmują pazury
     $ui.Play.Tag = if ($current.multi) { $null } else { 'claws' }
     if ($current.multi) {
@@ -1217,6 +1257,7 @@ function Start-Slot($info) {
     # to tylko przyspiesza start: bez tych plików gra zrobi albo pobierze je sama
     try { [void][BpMulti]::Repair($dir); [BpMulti]::Share($multiDir, $n, "$root\game", "minecraft-$($info.minecraft)-$($info.loader)") } catch { }
     Set-Status "Włączam konto $n..."
+    if (Test-Path -LiteralPath "$dir\bp-konsola\gotowe") { Remove-Item -LiteralPath "$dir\bp-konsola\gotowe" }
     $since = Get-Date
     $process = Start-Game $info $dir $n
     # gra, w którą grasz na głównym profilu, ma pierwszeństwo do procesora
@@ -1233,6 +1274,7 @@ function Start-Slot($info) {
     }
     if (-not (Test-GridSlot $n)) { Move-Slot $process $n }
     Set-Status "Konto $n jest włączone."
+    return $n
 }
 
 # Nazwa folderu bez polskich znaków i spacji, bo starsze wersje gry się na nich wykładają
@@ -3453,6 +3495,17 @@ $xaml = @'
         </StackPanel>
       </Grid>
 
+      <!-- kolejka multikont nad przyciskiem, w miejscu serwerów -->
+      <StackPanel x:Name="QueueBox" HorizontalAlignment="Right" VerticalAlignment="Bottom" Width="230" Visibility="Collapsed">
+        <TextBlock x:Name="QueueText" Text="Ile kont włączyć?" FontSize="14" Foreground="#B4BAC1" Margin="0,0,0,8" TextAlignment="Center"/>
+        <Grid x:Name="QueuePick">
+          <Button x:Name="QueueLess" Content="&#x2212;" Width="52" HorizontalAlignment="Left" ToolTip="Mniej"/>
+          <TextBlock x:Name="QueueCount" Text="1" FontSize="24" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          <Button x:Name="QueueMore" Content="+" Width="52" HorizontalAlignment="Right" ToolTip="Więcej"/>
+        </Grid>
+        <Button x:Name="QueueStop" Content="Zatrzymaj kolejkę" Visibility="Collapsed"/>
+      </StackPanel>
+
       <Border x:Name="Sheet" HorizontalAlignment="Left" Width="720" Background="#D9060708" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="6" Padding="24,20" Visibility="Collapsed">
         <Grid>
           <DockPanel x:Name="PageProfiles" Visibility="Collapsed">
@@ -3839,6 +3892,7 @@ function Update-ServerRow($row) {
 }
 function Update-ServerRows { foreach ($row in $ui.ServerList.Children) { Update-ServerRow $row } }
 function Update-Servers {
+    $ui.QueueBox.Visibility = if ($current.multi -and $ui.PagePlay.Visibility -eq 'Visible') { 'Visible' } else { 'Collapsed' }
     $ui.Servers.Visibility = if (Test-ServersShown) { 'Visible' } else { 'Collapsed' }
     $servers = @(Get-Servers)
     $ui.ServersEmpty.Visibility = if ($servers) { 'Collapsed' } else { 'Visible' }
@@ -4773,6 +4827,9 @@ $ui.Explain.Add_Click({ Invoke-Safe {
     Show-Crash $info
 } })
 $ui.PlayTime.Add_Click({ Invoke-Safe { Show-PlayTime } })
+$ui.QueueLess.Add_Click({ Invoke-Safe { Set-Queue ((Get-QueueSize) - 1) } })
+$ui.QueueMore.Add_Click({ Invoke-Safe { Set-Queue ((Get-QueueSize) + 1) } })
+$ui.QueueStop.Add_Click({ $script:queueOn = $false; $ui.QueueText.Text = 'Kończę na tym koncie' })
 $ui.ConsoleClear.Add_Click({ Invoke-Safe { [BpMulti]::Forget($multiDir); Show-History } })
 $ui.ConsoleSend.Add_Click({ Invoke-Safe { Send-Console $false } })
 $ui.ConsoleJoin.Add_Click({ Invoke-Safe { Send-Console $true } })
@@ -4810,7 +4867,7 @@ $ui.Play.Add_Click({
             Update-LoginPanel
             Set-GpuPreference
             Invoke-PreLaunch
-            if ($current.multi) { Start-Slot $info; return }
+            if ($current.multi) { Start-Queue $info; return }
             Set-Status $(if ($script:join) { "Uruchamiam grę. Zaloguj się w niej, a sama wejdzie na $($script:join.name)." } else { 'Uruchamiam grę...' })
             Set-Eyes 0.95 12
             $since = Get-Date

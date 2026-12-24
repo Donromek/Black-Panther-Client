@@ -37,7 +37,7 @@ W zakładce **Profile** wybierz profil, do którego mają trafić dane, i klikni
 Wbudowany profil **Multikonta** pozwala włączyć tę samą grę kilka razy naraz i małym kosztem.
 
 1. W zakładce **Profile** wybierz **Multikonta**.
-2. Kliknij **Włącz konto 1**, a potem kolejne numery. Launcher zostaje otwarty, a pierwsze cztery okna ustawia w rogach ekranu.
+2. Kliknij **Włącz konto 1**, a potem kolejne numery. Plusem nad przyciskiem wybierzesz, ile kont ma się włączyć po kolei. Następne rusza dopiero, gdy poprzednie się wczyta. Launcher zostaje otwarty, a pierwsze cztery okna ustawia w rogach ekranu.
 3. W każdym oknie podłącz raz inne konto Microsoft. Okno z tym samym numerem będzie je pamiętać następnym razem.
 
 - Ten profil ma tylko mody zmniejszające zużycie komputera, bez radaru, HUD i animowanych teł.
