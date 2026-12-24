@@ -233,7 +233,7 @@ public class BpFetcher {
 
 # Stan serwerów i lista zapisana w grze
 Add-Type -TypeDefinition @"
-using System; using System.Collections.Generic; using System.Diagnostics; using System.IO; using System.Net.Sockets;
+using System; using System.Collections.Generic; using System.Diagnostics; using System.IO; using System.IO.Compression; using System.Net.Sockets;
 using System.Runtime.InteropServices; using System.Text; using System.Threading.Tasks;
 public static class BpServers {
     [DllImport("dnsapi.dll", CharSet = CharSet.Unicode)] static extern int DnsQuery_W(string name, ushort type, uint options, IntPtr extra, out IntPtr result, IntPtr reserved);
@@ -309,12 +309,111 @@ public static class BpServers {
         } catch (Exception) { }
         return found.ToArray();
     }
+    // Wycina z servers.dat same wpisy, bajt w bajt. $at to miejsce rodzaju i liczby wpisów, $end to koniec listy.
+    static List<KeyValuePair<string, byte[]>> Entries(byte[] data, out int at, out int end) {
+        var found = new List<KeyValuePair<string, byte[]>>(); at = end = -1;
+        using (var s = new MemoryStream(data)) using (var r = new BinaryReader(s)) {
+            if (r.ReadByte() != 10) throw new InvalidDataException();
+            Text(r);
+            for (int t = r.ReadByte(); t != 0; t = r.ReadByte()) {
+                if (Text(r) != "servers" || t != 9) { Value(r, t, 1); continue; }
+                at = (int)s.Position;
+                int item = r.ReadByte(), count = Int(r);
+                if (count > 0 && item != 10) throw new InvalidDataException();
+                for (int i = 0; i < count; i++) {
+                    int from = (int)s.Position; object ip, hidden;
+                    var server = (Dictionary<string, object>)Value(r, 10, 2);
+                    // ukryte wpisy to ślad po "Połącz bezpośrednio", gracz ich nie zapisał
+                    string address = server.TryGetValue("ip", out ip) ? (string)ip : "";
+                    if (server.TryGetValue("hidden", out hidden) && hidden is byte && (byte)hidden != 0) address = "";
+                    var raw = new byte[(int)s.Position - from]; Buffer.BlockCopy(data, from, raw, 0, raw.Length);
+                    found.Add(new KeyValuePair<string, byte[]>(address, raw));
+                }
+                end = (int)s.Position;
+            }
+        }
+        return found;
+    }
+    // Dopisuje do listy gracza serwery, których na niej nie ma. Zwraca nową zawartość pliku albo null, gdy nie ma czego dodać.
+    public static byte[] Merge(byte[] mine, byte[] other, out int added) {
+        int at, end, x, y; added = 0;
+        if (mine == null || mine.Length == 0) mine = new byte[] { 10, 0, 0, 9, 0, 7, 115, 101, 114, 118, 101, 114, 115, 10, 0, 0, 0, 0, 0 };
+        var have = new HashSet<string>(StringComparer.OrdinalIgnoreCase); var list = Entries(mine, out at, out end);
+        if (at < 0) throw new InvalidDataException();
+        foreach (var e in list) if (e.Key != "") have.Add(e.Key);
+        var more = new MemoryStream();
+        foreach (var e in Entries(other, out x, out y)) if (e.Key != "" && have.Add(e.Key)) { more.Write(e.Value, 0, e.Value.Length); added++; }
+        if (added == 0) return null;
+        int count = list.Count + added; var all = new MemoryStream();
+        all.Write(mine, 0, at); all.WriteByte(10);
+        foreach (int shift in new[] { 24, 16, 8, 0 }) all.WriteByte((byte)(count >> shift));
+        all.Write(mine, at + 5, end - at - 5); more.WriteTo(all); all.Write(mine, end, mine.Length - end);
+        return all.ToArray();
+    }
+    public class World { public string Name, Path, Version; public long Size; }
+    public class Folder { public string Path; public World[] Worlds; public string[] Packs; public long PackSize; public int Servers; public bool Options; public DateTime Used; }
+    // Co da się przenieść z podanych folderów gry. Foldery, w których nic nie ma, pomija.
+    public static Task<Folder[]> Look(string[] paths) {
+        return Task.Factory.StartNew(() => {
+            var all = new List<Folder>();
+            foreach (string path in paths) try { var f = Look(path); if (f != null) all.Add(f); } catch (Exception) { }
+            return all.ToArray();
+        }, TaskCreationOptions.LongRunning);
+    }
+    static Folder Look(string path) {
+        var f = new Folder { Path = path, Options = File.Exists(path + "\\options.txt") };
+        var worlds = new List<World>(); var packs = new List<string>(); int x, y;
+        if (Directory.Exists(path + "\\saves")) foreach (string dir in Directory.GetDirectories(path + "\\saves")) {
+            if (!File.Exists(dir + "\\level.dat")) continue;
+            worlds.Add(new World { Name = Path.GetFileName(dir), Path = dir, Size = Weigh(dir), Version = Version(dir + "\\level.dat") });
+            var played = File.GetLastWriteTime(dir + "\\level.dat"); if (played > f.Used) f.Used = played;
+        }
+        foreach (string kind in new[] { "resourcepacks", "shaderpacks" }) if (Directory.Exists(path + "\\" + kind)) foreach (string item in Directory.GetFileSystemEntries(path + "\\" + kind)) {
+            bool folder = Directory.Exists(item);
+            if (!folder && !item.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) && !(kind == "shaderpacks" && item.EndsWith(".zip.txt", StringComparison.OrdinalIgnoreCase))) continue;
+            packs.Add(kind + "\\" + Path.GetFileName(item)); f.PackSize += folder ? Weigh(item) : new FileInfo(item).Length;
+        }
+        try { foreach (var e in Entries(File.ReadAllBytes(path + "\\servers.dat"), out x, out y)) if (e.Key != "") f.Servers++; } catch (Exception) { f.Servers = 0; }
+        if (f.Options) { var changed = File.GetLastWriteTime(path + "\\options.txt"); if (changed > f.Used) f.Used = changed; }
+        f.Worlds = worlds.ToArray(); f.Packs = packs.ToArray();
+        return worlds.Count + packs.Count + f.Servers > 0 || f.Options ? f : null;
+    }
+    static long Weigh(string dir) {
+        long sum = 0;
+        try {
+            foreach (var i in new DirectoryInfo(dir).EnumerateFileSystemInfos()) {
+                if ((i.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+                var file = i as FileInfo; sum += file != null ? file.Length : Weigh(i.FullName);
+            }
+        } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        return sum;
+    }
+    // Wersja gry, w której świat był ostatnio otwarty; pusta przy światach sprzed 1.9
+    static string Version(string file) {
+        try {
+            var data = new MemoryStream();
+            using (var zip = new GZipStream(File.OpenRead(file), CompressionMode.Decompress)) zip.CopyTo(data);
+            data.Position = 0;
+            using (var r = new BinaryReader(data)) {
+                if (r.ReadByte() != 10) return "";
+                Text(r);
+                var root = (Dictionary<string, object>)Value(r, 10, 0);
+                return (string)((Dictionary<string, object>)((Dictionary<string, object>)root["Data"])["Version"])["Name"];
+            }
+        } catch (Exception) { return ""; }
+    }
+    // Otwarty świat trzyma swój plik session.lock
+    public static bool InUse(string world) {
+        string file = world + "\\session.lock";
+        if (!File.Exists(file)) return false;
+        try { using (File.Open(file, FileMode.Open, FileAccess.Read, FileShare.None)) return false; } catch (IOException) { return true; } catch (UnauthorizedAccessException) { return false; }
+    }
     static int Int(BinaryReader r) { return r.ReadByte() << 24 | r.ReadByte() << 16 | r.ReadByte() << 8 | r.ReadByte(); }
     static string Text(BinaryReader r) { return Encoding.UTF8.GetString(r.ReadBytes(r.ReadByte() << 8 | r.ReadByte())); }
     static object Value(BinaryReader r, int type, int depth) {
         if (depth > 32) throw new InvalidDataException();
         switch (type) {
-            case 1: r.ReadByte(); return null;
+            case 1: return r.ReadByte();
             case 2: r.ReadBytes(2); return null;
             case 3: case 5: r.ReadBytes(4); return null;
             case 4: case 6: r.ReadBytes(8); return null;
@@ -1619,6 +1718,166 @@ function Initialize-GameDir {
     }
     New-Item -ItemType Directory -Force "$game\mods" | Out-Null
 }
+
+# ---------------------------------------------------------------- przenosiny z innych launcherów
+# Kopiujemy tylko światy, paczki, ustawienia gry i listę serwerów. Reszta zostaje, bo obok leżą zapisane konta.
+function Test-GameFolder($path) { foreach ($n in 'saves', 'resourcepacks', 'options.txt', 'servers.dat') { if (Test-Path -LiteralPath "$path\$n") { return $true } }; return $false }
+# Folder gry w podanym miejscu: ono samo albo podfolder, w którym trzymają go Prism, MultiMC i GDLauncher
+function Get-InnerGame($path) {
+    foreach ($p in "$path\.minecraft", "$path\minecraft", "$path\instance", "$path\game", $path) { if (Test-GameFolder $p) { return $p } }
+}
+function Get-SubFolders($path) { if ($path -and (Test-Path -LiteralPath $path)) { Get-ChildItem -LiteralPath $path -Directory -ErrorAction SilentlyContinue } }
+function Find-Games {
+    $list = New-Object Collections.ArrayList
+    $add = { param($launcher, $name, $path) if ($path) { [void]$list.Add([pscustomobject]@{ launcher = $launcher; name = $name; path = [string]$path }) } }
+    $mojang = "$env:APPDATA\.minecraft"
+    & $add 'Zwykły Minecraft' 'Główny folder gry' $mojang
+    # instalacje z własnym folderem gry
+    try {
+        foreach ($p in ([IO.File]::ReadAllText("$mojang\launcher_profiles.json") | ConvertFrom-Json).profiles.PSObject.Properties.Value) {
+            if ($p.gameDir) { & $add 'Zwykły Minecraft' $(if ($p.name) { $p.name } else { Split-Path -Leaf $p.gameDir }) $p.gameDir }
+        }
+    } catch { }
+    foreach ($base in 'ModrinthApp', 'com.modrinth.theseus') { foreach ($d in Get-SubFolders "$env:APPDATA\$base\profiles") { & $add 'Modrinth App' $d.Name $d.FullName } }
+    foreach ($d in Get-SubFolders "$env:USERPROFILE\curseforge\minecraft\Instances") { & $add 'CurseForge' $d.Name $d.FullName }
+    foreach ($d in Get-SubFolders "$env:USERPROFILE\.lunarclient\profiles") { & $add 'Lunar Client' $d.Name $d.FullName }
+    foreach ($d in Get-SubFolders "$env:APPDATA\ATLauncher\instances") { & $add 'ATLauncher' $d.Name $d.FullName }
+    foreach ($d in Get-SubFolders "$env:APPDATA\gdlauncher_carbon\data\instances") { & $add 'GDLauncher' $d.Name (Get-InnerGame $d.FullName) }
+    & $add 'TLauncher' 'Główny folder gry' "$env:APPDATA\.tlauncher\legacy\Minecraft\game"
+    $multi = @($cfg.multimcPath; if (Test-Path -LiteralPath "$root\multimc.txt") { Get-Content -LiteralPath "$root\multimc.txt" -Encoding UTF8 | Select-Object -First 1 }) | Where-Object { $_ } | ForEach-Object { [IO.Path]::GetDirectoryName($_) }
+    foreach ($place in @(@('Prism Launcher', "$env:APPDATA\PrismLauncher", 'prismlauncher.cfg'), @('PolyMC', "$env:APPDATA\PolyMC", 'polymc.cfg')) + @($multi | ForEach-Object { , @('MultiMC', $_, 'multimc.cfg') })) {
+        $dir = 'instances'
+        if (Test-Path -LiteralPath "$($place[1])\$($place[2])") {
+            $line = Get-Content -LiteralPath "$($place[1])\$($place[2])" -Encoding UTF8 | Where-Object { $_ -match '^InstanceDir=.' } | Select-Object -First 1
+            if ($line) { $dir = $line.Substring('InstanceDir='.Length) }
+        }
+        if (-not [IO.Path]::IsPathRooted($dir)) { $dir = "$($place[1])\$dir" }
+        foreach ($d in Get-SubFolders $dir) {
+            $title = $d.Name
+            if (Test-Path -LiteralPath "$($d.FullName)\instance.cfg") {
+                $line = Get-Content -LiteralPath "$($d.FullName)\instance.cfg" -Encoding UTF8 | Where-Object { $_ -match '^name=.' } | Select-Object -First 1
+                if ($line) { $title = $line.Substring(5) }
+            }
+            & $add $place[0] $title (Get-InnerGame $d.FullName)
+        }
+    }
+    return $list
+}
+# Folder wskazany przez gracza: gra, profil albo cały folder z profilami
+function Find-GamesIn($path) {
+    $inner = Get-InnerGame $path
+    if ($inner) { [pscustomobject]@{ launcher = 'Wybrany folder'; name = (Split-Path -Leaf $path); path = $inner } }
+    foreach ($base in $path, "$path\instances", "$path\profiles") {
+        foreach ($d in Get-SubFolders $base) {
+            if ("$path\$($d.Name)" -eq $inner) { continue }
+            $sub = Get-InnerGame $d.FullName
+            if ($sub -and $sub -ne $inner) { [pscustomobject]@{ launcher = 'Wybrany folder'; name = $d.Name; path = $sub } }
+        }
+    }
+}
+# Dopisuje nazwy do tego, co znalazł osobny wątek; bez profilu, do którego kopiujemy, i bez powtórek
+function Read-Games($places) {
+    $names = [ordered]@{}
+    foreach ($p in $places) {
+        try { $full = [IO.Path]::GetFullPath($p.path).TrimEnd('\') } catch { continue }
+        if ($full -ne [IO.Path]::GetFullPath($game).TrimEnd('\') -and -not $names.Contains($full)) { $names[$full] = $p }
+    }
+    if (-not $names.Count) { return }
+    $task = [BpServers]::Look([string[]]@($names.Keys))
+    Wait-Until { $task.IsCompleted }
+    foreach ($f in $task.Result | Sort-Object Used -Descending) { [pscustomobject]@{ launcher = $names[$f.Path].launcher; name = $names[$f.Path].name; data = $f } }
+}
+function Test-Newer($world) { $world.Version -match '^\d+(\.\d+)+$' -and $current.minecraft -match '^\d+(\.\d+)+$' -and [version]$world.Version -gt [version]$current.minecraft }
+function Format-Size($bytes) { if ($bytes -ge 1GB) { '{0:N1} GB' -f ($bytes / 1GB) } else { '{0:N0} MB' -f [Math]::Ceiling($bytes / 1MB) } }
+# Robocopy, bo radzi sobie z długimi ścieżkami; okno w tym czasie działa
+function Copy-Folder($from, $to, $files) {
+    $names = -join ($files | ForEach-Object { " `"$_`"" })
+    $start = New-Object Diagnostics.ProcessStartInfo 'robocopy.exe', "`"$from`" `"$to`"$names $(if (-not $files) { '/E' }) /XJ /MT:8 /R:1 /W:1 /NFL /NDL /NJH /NJS /NP /XF session.lock"
+    $start.UseShellExecute = $false; $start.CreateNoWindow = $true
+    $p = [Diagnostics.Process]::Start($start)
+    try { Wait-Until { $p.HasExited } } catch { if (-not $p.HasExited) { $p.Kill(); $p.WaitForExit() }; throw }
+    if ($p.ExitCode -ge 8) { throw "Nie udało się skopiować: $(Split-Path -Leaf $from) (kod $($p.ExitCode)). Nic nie zostało zmienione." }
+}
+# $want: worlds, packs, options, servers. Wszystko powstaje obok, w folderze tymczasowym, a do profilu trafia dopiero gotowe.
+function Copy-Game($source, $want) {
+    $data = $source.data
+    $worlds = @(if ($want.worlds) { $data.Worlds | Where-Object { -not (Test-Newer $_) } })
+    $packs = @(if ($want.packs) { $data.Packs | Where-Object { -not (Test-Path -LiteralPath "$game\$_") } })
+    foreach ($w in $worlds) { if ([BpServers]::InUse($w.Path)) { throw "Świat $($w.Name) jest teraz otwarty w innej grze. Wyjdź z niego i spróbuj ponownie." } }
+    $size = [long]($worlds | Measure-Object Size -Sum).Sum + $(if ($packs) { $data.PackSize } else { 0 })
+    $drive = New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($game))
+    if ($drive.AvailableFreeSpace -lt $size + 500MB) { throw "Na dysku $($drive.Name) jest za mało miejsca. Potrzeba $(Format-Size ($size + 500MB)), a wolne jest $(Format-Size $drive.AvailableFreeSpace)." }
+    $done = [pscustomobject]@{ worlds = @(); packs = 0; same = $(if ($want.packs) { $data.Packs.Count - $packs.Count } else { 0 }); servers = 0; options = $false; problems = @() }
+    $stage = "$game\.przenosiny"
+    if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
+    $steps = [Math]::Max(1, $worlds.Count + $packs.Count); $step = 0
+    $ui.Progress.Value = 0; $ui.Progress.Visibility = 'Visible'
+    try {
+        foreach ($w in $worlds) {
+            Set-Status "Kopiuję świat $($w.Name) ($(Format-Size $w.Size))..."
+            Copy-Folder $w.Path "$stage\saves\$($w.Name)"
+            $step++; $ui.Progress.Value = 100 * $step / $steps
+        }
+        foreach ($kind in 'resourcepacks', 'shaderpacks') {
+            $names = @($packs | Where-Object { $_ -like "$kind\*" } | ForEach-Object { $_.Substring($kind.Length + 1) })
+            $folders = @($names | Where-Object { Test-Path -LiteralPath "$($data.Path)\$kind\$_" -PathType Container })
+            $files = @($names | Where-Object { $folders -notcontains $_ })
+            foreach ($n in $folders) {
+                Set-Status "Kopiuję paczkę $n..."
+                Copy-Folder "$($data.Path)\$kind\$n" "$stage\$kind\$n"
+                $step++; $ui.Progress.Value = 100 * $step / $steps
+            }
+            for ($i = 0; $i -lt $files.Count; $i += 20) {
+                Set-Status "Kopiuję paczki ($($i + 1) z $($files.Count))..."
+                $part = @($files[$i..[Math]::Min($i + 19, $files.Count - 1)])
+                Copy-Folder "$($data.Path)\$kind" "$stage\$kind" $part
+                $step += $part.Count; $ui.Progress.Value = 100 * $step / $steps
+            }
+        }
+        # robocopy pomija bez błędu plik, który zniknął w trakcie, więc brak świata wychodzi dopiero tutaj
+        foreach ($w in $worlds) { if (-not (Test-Path -LiteralPath "$stage\saves\$($w.Name)\level.dat")) { throw "Nie udało się skopiować świata $($w.Name). Nic nie zostało zmienione." } }
+        Set-Status 'Układam pliki w profilu...'
+        foreach ($w in $worlds) {
+            [void][IO.Directory]::CreateDirectory("$game\saves")
+            $name = $w.Name
+            for ($i = 2; Test-Path -LiteralPath "$game\saves\$name"; $i++) { $name = "$($w.Name) ($i)" }
+            Move-Item -LiteralPath "$stage\saves\$($w.Name)" -Destination "$game\saves\$name"
+            $done.worlds += $name
+        }
+        foreach ($item in $packs) {
+            [void][IO.Directory]::CreateDirectory("$game\$(Split-Path -Parent $item)")
+            if (Test-Path -LiteralPath "$stage\$item") { Move-Item -LiteralPath "$stage\$item" -Destination "$game\$item"; $done.packs++ }
+        }
+        $stamp = Get-Date -Format 'yyyy-MM-dd-HHmmss'
+        if ($want.servers) {
+            try {
+                $mine = if (Test-Path -LiteralPath "$game\servers.dat") { [IO.File]::ReadAllBytes("$game\servers.dat") }
+                $added = 0
+                $new = [BpServers]::Merge($mine, [IO.File]::ReadAllBytes("$($data.Path)\servers.dat"), [ref]$added)
+                if ($new) {
+                    if ($mine) { [IO.File]::WriteAllBytes("$game\servers.dat.kopia-$stamp", $mine) }
+                    [IO.File]::WriteAllBytes("$game\servers.dat", $new)
+                    $done.servers = $added
+                }
+            } catch { $done.problems += 'Listy serwerów nie dało się odczytać, więc zostaje bez zmian.' }
+        }
+        if ($want.options) {
+            try {
+                $lines = @([IO.File]::ReadAllLines("$($data.Path)\options.txt"))
+                $old = @(if (Test-Path -LiteralPath "$game\options.txt") { [IO.File]::ReadAllLines("$game\options.txt") })
+                # bez przeniesionych paczek zostaje obecny wybór paczek
+                if (-not $want.packs) { $lines = @($lines -notmatch '^(incompatibleR|r)esourcePacks:') + @($old -match '^(incompatibleR|r)esourcePacks:') }
+                if ($old) { Copy-Item -LiteralPath "$game\options.txt" -Destination "$game\options.txt.kopia-$stamp" }
+                [IO.File]::WriteAllLines("$game\options.txt", [string[]]$lines, $utf8)
+                $done.options = $true
+            } catch { $done.problems += 'Ustawień gry nie dało się przenieść, więc zostają bez zmian.' }
+        }
+    } finally {
+        $ui.Progress.Visibility = 'Collapsed'
+        if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    return $done
+}
 # Odczytuje identyfikator moda z pliku jar; pusty, gdy to nie jest mod Fabric
 function Get-ModId($path) {
     try {
@@ -2298,7 +2557,7 @@ $xaml = @'
       <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBox">
         <Grid>
-          <ToggleButton Focusable="False" ClickMode="Press" IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+          <ToggleButton Width="Auto" Height="Auto" Margin="0" Focusable="False" ClickMode="Press" IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
             <ToggleButton.Template><ControlTemplate TargetType="ToggleButton">
               <Border x:Name="b" Background="#99000000" BorderBrush="#30FFFFFF" BorderThickness="1" CornerRadius="4">
                 <Path Data="M0,0 L5,5 L10,0" Stroke="#8C9198" StrokeThickness="1.6" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,13,0"/>
@@ -2406,6 +2665,28 @@ $xaml = @'
           <TextBlock x:Name="text" FontSize="13" Foreground="#8C9198" TextTrimming="CharacterEllipsis"/>
         </StackPanel>
       </DockPanel>
+    </DataTemplate>
+    <DataTemplate x:Key="LauncherRow">
+      <Button Margin="0,0,12,8" Padding="0">
+        <DockPanel Width="334" Margin="14,10">
+          <TextBlock DockPanel.Dock="Right" Text="&#x2192;" Foreground="#8C9198" VerticalAlignment="Center" Margin="10,0,0,0"/>
+          <StackPanel>
+            <TextBlock x:Name="title" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+            <TextBlock x:Name="text" FontSize="13" Foreground="#8C9198" TextTrimming="CharacterEllipsis"/>
+          </StackPanel>
+        </DockPanel>
+      </Button>
+    </DataTemplate>
+    <DataTemplate x:Key="MoveForm">
+      <StackPanel Margin="0,0,12,0">
+        <TextBlock Text="Profil" FontSize="13" Foreground="#8C9198" Margin="0,0,0,4"/>
+        <ComboBox x:Name="from"/>
+        <CheckBox x:Name="worlds" Margin="0,14,0,0"/>
+        <CheckBox x:Name="packs" Margin="0,10,0,0"/>
+        <CheckBox x:Name="servers" Margin="0,10,0,0"/>
+        <CheckBox x:Name="options" Margin="0,10,0,0"/>
+        <TextBlock x:Name="note" FontSize="13" Foreground="#F2A65A" TextWrapping="Wrap" Margin="0,12,0,0" Visibility="Collapsed"/>
+      </StackPanel>
     </DataTemplate>
     <DataTemplate x:Key="ProfileRow">
       <Border x:Name="frame" CornerRadius="5" BorderThickness="1" BorderBrush="#26FFFFFF" Background="#14FFFFFF" Margin="0,0,8,8" Padding="16,13">
@@ -2527,9 +2808,10 @@ $xaml = @'
             <DockPanel DockPanel.Dock="Top" Margin="0,0,8,14" LastChildFill="False">
               <StackPanel>
                 <TextBlock Text="Profile" FontWeight="SemiBold" FontSize="24"/>
-                <TextBlock Text="Każdy ma własną wersję gry, mody, światy i ustawienia." FontSize="14" Foreground="#8C9198"/>
+                <TextBlock Text="Każdy ma własną wersję gry, mody, światy i ustawienia." FontSize="14" Foreground="#8C9198" MaxWidth="250" TextWrapping="Wrap"/>
               </StackPanel>
               <Button x:Name="AddProfile" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Nowy profil" VerticalAlignment="Center"/>
+              <Button x:Name="MoveIn" DockPanel.Dock="Right" Content="Przenieś z innego launchera" VerticalAlignment="Center" Margin="0,0,10,0"/>
             </DockPanel>
             <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="ProfileList"/></ScrollViewer>
           </DockPanel>
@@ -3102,6 +3384,106 @@ function Remove-Profile($p) {
     Update-ProfileList
 }
 
+# ---------------------------------------------------------------- okienko przenosin
+function Update-MoveForm {
+    $form = $script:moveForm
+    $pick = $form.FindName('from').SelectedItem
+
+    $data = if ($pick) { $pick.Tag.data }
+    $newer = @($data.Worlds | Where-Object { $_ -and (Test-Newer $_) })
+    $fit = @($data.Worlds | Where-Object { $_ -and -not (Test-Newer $_) })
+    $has = Test-Path -LiteralPath "$game\options.txt"
+    $rows = @{
+        worlds = @($fit.Count, "Światy: $($fit.Count) ($(Format-Size ($fit | Measure-Object Size -Sum).Sum))", $true)
+        packs = @([int]$data.Packs.Count, "Paczki zasobów i shadery: $($data.Packs.Count) ($(Format-Size $data.PackSize))", $true)
+        servers = @([int]$data.Servers, "Serwery z listy w grze: $($data.Servers)", $true)
+        # obecnych ustawień nie zamieniamy bez wyraźnej zgody
+        options = @([int]$data.Options, "Ustawienia i sterowanie$(if ($has) { ' (zastąpią obecne)' })", (-not $has))
+    }
+    foreach ($k in $rows.Keys) {
+        $box = $form.FindName($k)
+        $box.Visibility = if ($rows[$k][0]) { 'Visible' } else { 'Collapsed' }
+        $box.Content = $rows[$k][1]
+        $box.IsChecked = [bool]$rows[$k][0] -and $rows[$k][2]
+    }
+    $note = $form.FindName('note')
+    $note.Text = if ($newer) { "Bez światów z nowszej wersji gry, bo Minecraft $($current.minecraft) ich nie otworzy: $(@($newer | Select-Object -First 4 | ForEach-Object { "$($_.Name) ($($_.Version))" }) -join ', ')$(if ($newer.Count -gt 4) { " i $($newer.Count - 4) więcej" })." } else { '' }
+    $note.Visibility = if ($note.Text) { 'Visible' } else { 'Collapsed' }
+}
+# Krok 1: lista launcherów. Zwraca ich profile albo nic, gdy gracz zrezygnuje.
+function Select-Launcher($found) {
+    $groups = @($found | Group-Object launcher)
+    $rows = @(foreach ($g in $groups) {
+        $row = New-Row 'LauncherRow'
+        $row.Tag = $g.Group
+        $row.FindName('title').Text = $g.Name
+        $worlds = ($g.Group | ForEach-Object { $_.data.Worlds.Count } | Measure-Object -Sum).Sum
+        $packs = ($g.Group | ForEach-Object { $_.data.Packs.Count } | Measure-Object -Sum).Sum
+        $row.FindName('text').Text = "Profile: $($g.Count), światy: $worlds, paczki: $packs"
+        $row.Add_Click({ param($sender) $script:movePick = $sender.Tag; Close-Dialog $true })
+        $row
+    })
+    $text = if ($rows) { 'Wybierz launcher albo wskaż folder gry na dysku.' } else { 'Nie widzę tu innych launcherów z danymi. Możesz wskazać folder gry na dysku.' }
+    while ($true) {
+        $script:movePick = $null
+        if (-not (Show-Dialog $text 'Z którego launchera?' $rows 'Wskaż folder' 'Anuluj')) { return }
+        if ($script:movePick) { return $script:movePick }
+        $dialog = New-Object Windows.Forms.FolderBrowserDialog -Property @{ Description = 'Wskaż folder gry (.minecraft), profil albo folder z profilami'; ShowNewFolderButton = $false }
+        if ($dialog.ShowDialog() -ne 'OK') { continue }
+        $more = Search-Games { Find-GamesIn $dialog.SelectedPath }
+        if ($more) { return $more }
+        $text = 'W tym folderze nie ma światów, paczek, serwerów ani ustawień gry. Wskaż inny.'
+    }
+}
+function Search-Games([scriptblock]$places) {
+    Set-Status 'Sprawdzam światy i paczki...'
+    Show-Work 'Szukam danych do przeniesienia'
+    try { return @(Invoke-Busy { Read-Games (& $places) }) } finally { Hide-Work; if (-not $script:closed) { Set-Status 'Gotowe do startu' } }
+}
+# Krok 2: profil i to, co z niego skopiować. Zwraca $true, gdy gracz chce wrócić do listy launcherów.
+function Show-MoveForm($sources) {
+    $script:moveForm = New-Row 'MoveForm'
+    $from = $script:moveForm.FindName('from')
+    foreach ($s in $sources) {
+        $label = if ($s.name.Length -gt 44) { $s.name.Substring(0, 43) + [char]0x2026 } else { $s.name }
+        [void]$from.Items.Add((New-Object Windows.Controls.ComboBoxItem -Property @{ Content = $label; Tag = $s; ToolTip = $s.data.Path }))
+    }
+    $from.Add_SelectionChanged({ Update-MoveForm })
+    $from.SelectedIndex = 0
+    while (Show-Dialog "Trafi do profilu $($current.name). Oryginały zostaną na swoim miejscu, a kont i modów launcher nie przenosi." "Przenieś z: $(@($sources)[0].launcher)" @($script:moveForm) 'Przenieś' 'Wstecz') {
+        $want = @{}
+        foreach ($k in 'worlds', 'packs', 'servers', 'options') { $want[$k] = [bool]$script:moveForm.FindName($k).IsChecked }
+        if (-not ($want.Values -contains $true)) {
+            $note = $script:moveForm.FindName('note')
+            $note.Text = 'Zaznacz przynajmniej jedną rzecz do przeniesienia.'; $note.Visibility = 'Visible'
+            continue
+        }
+        $source = $from.SelectedItem.Tag
+        Show-Work "Przenoszę: $($source.name)"
+        try { $done = Invoke-Busy { Copy-Game $source $want } } finally { Hide-Work }
+        Set-Status 'Dane są przeniesione.'
+        Update-Servers
+        $lines = @()
+        if ($want.worlds) { $lines += "Światy: $($done.worlds.Count)" + $(if ($done.worlds) { " ($(@($done.worlds | Select-Object -First 5) -join ', ')$(if ($done.worlds.Count -gt 5) { '...' }))" }) }
+        if ($want.packs) { $lines += "Paczki: $($done.packs)" + $(if ($done.same) { ", $($done.same) już tu było" }) }
+        if ($want.servers -and -not ($done.problems -match 'serwerów')) { $lines += if ($done.servers) { "Nowe serwery: $($done.servers)" } else { 'Serwery: wszystkie już tu były' } }
+        if ($done.options) { $lines += 'Ustawienia i sterowanie: przeniesione' }
+        Show-Info ((@($lines) + @($done.problems)) -join "`n") 'Dane są w profilu'
+        return $false
+    }
+    return -not $script:closed
+}
+function Show-Move {
+    if ($current.multi) { throw 'Multikonta mają własne ustawienia. Wybierz najpierw inny profil i spróbuj ponownie.' }
+    Assert-Closed
+    # pierwszy start może najpierw zaproponować dane z MultiMC, tak jak przy Graj
+    Initialize-GameDir
+    $found = @(Search-Games { Find-Games })
+    do {
+        $sources = @(Select-Launcher $found)
+        if (-not $sources) { return }
+    } while (Show-MoveForm $sources)
+}
 # ---------------------------------------------------------------- nowy profil
 $newMode = 'custom'     # custom, pack albo file
 $picked = $null         # wybrany modpack: @{ title, text, icon, versions } albo @{ title, pack }
@@ -3490,6 +3872,7 @@ $ui.CheckMods.Add_Click({ Invoke-Safe { Assert-Prepared; Start-ModCheck -loud } 
 $ui.UpdateAll.Add_Click({ Invoke-Safe { Update-UserMods @((Get-Updates).Keys); Update-ModList } })
 
 $ui.AddProfile.Add_Click({ Show-Page 'New'; Invoke-Safe { Show-NewPage 'custom' } })
+$ui.MoveIn.Add_Click({ Invoke-Safe { Show-Move } })
 $ui.NewCustom.Add_Click({ Invoke-Safe { Show-NewPage 'custom' } })
 $ui.NewPack.Add_Click({ Invoke-Safe { Show-NewPage 'pack' } })
 $ui.NewFile.Add_Click({ Invoke-Safe { Show-NewPage 'file' } })

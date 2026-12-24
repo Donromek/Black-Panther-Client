@@ -1,5 +1,12 @@
 [
   {
+    "wersja": "2.11",
+    "data": "2026-12-24",
+    "zmiany": [
+      { "tytul": "Przenieś z innego launchera", "opis": "W zakładce Profile wybierz launcher, np. zwykłego Minecrafta, Modrinth App albo Lunar Client, i skopiuj z niego światy, paczki, serwery i ustawienia. Oryginały zostają na miejscu, a kont launcher nie rusza." }
+    ]
+  },
+  {
     "wersja": "2.10.1",
     "data": "2026-12-24",
     "zmiany": [
