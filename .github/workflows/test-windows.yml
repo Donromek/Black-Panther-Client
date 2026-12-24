@@ -1,0 +1,21 @@
+name: Test na Windowsie
+on:
+  push:
+    branches: [test-windows]
+permissions:
+  contents: write
+jobs:
+  test:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - shell: powershell
+        run: powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File test-okna.ps1
+        continue-on-error: true
+      - if: always()
+        shell: bash
+        run: |
+          git config user.name github-actions; git config user.email actions@github.com
+          git switch -C test-wyniki; git add -f wyniki; git commit -m "Wyniki testu"; git push -f origin test-wyniki
