@@ -2518,13 +2518,21 @@ if (Test-Path -LiteralPath "$art\pantera.jpg") {
 # $script:load to postęp od 0 do 1 albo $null, gdy nic się nie ładuje.
 $script:load = $null
 $script:eyes = (Test-Path -LiteralPath "$art\oczy.png") -and (Test-Path -LiteralPath "$art\pantera.jpg") -and [Windows.SystemParameters]::ClientAreaAnimation
+# to tylko ozdoba: gdy coś się w niej nie uda, launcher i gra mają działać bez niej
+function Disable-Eyes {
+    $script:eyes = $false
+    $script:load = $null
+    $ui.Eyes.Visibility = 'Collapsed'
+}
 if ($script:eyes) {
-    $sheet = Get-Picture "$art\oczy.png"
-    $y = 0
-    foreach ($part in 'EyesShut', 'EyesDull', 'EyesLit') {
-        $ui[$part].Source = New-Object Windows.Media.Imaging.CroppedBitmap $sheet, (New-Object Windows.Int32Rect 0, $y, 490, 170)
-        $y += 170
-    }
+    try {
+        $sheet = Get-Picture "$art\oczy.png"
+        $y = 0
+        foreach ($part in 'EyesShut', 'EyesDull', 'EyesLit') {
+            $ui[$part].Source = New-Object Windows.Media.Imaging.CroppedBitmap $sheet, (New-Object Windows.Int32Rect 0, $y, 490, 170)
+            $y += 170
+        }
+    } catch { Disable-Eyes }
 }
 # $steps: pary czas w sekundach, wartość. Z $release właściwość wraca na końcu do wartości z okna.
 function Start-Motion($target, $property, [double[]]$steps, [switch]$release) {
@@ -2567,9 +2575,11 @@ function Set-Eyes([double]$value, $seconds = 0.4) {
     $value = [Math]::Min(1, $value)
     if ($value -lt 1 -and $value - $script:load -lt 0.01) { return }
     $script:load = $value
-    Start-Motion $ui.EyesLids $lids ($seconds, (0.38 + 0.62 * $value))
-    Start-Motion $ui.EyesLevel $level ($seconds, (104 * (1 - $value)))
-    Start-Motion $ui.EyesGlow $fade ($seconds, $(if ($value -eq 1) { 1 } else { 0.1 + 0.55 * $value }))
+    try {
+        Start-Motion $ui.EyesLids $lids ($seconds, (0.38 + 0.62 * $value))
+        Start-Motion $ui.EyesLevel $level ($seconds, (104 * (1 - $value)))
+        Start-Motion $ui.EyesGlow $fade ($seconds, $(if ($value -eq 1) { 1 } else { 0.1 + 0.55 * $value }))
+    } catch { Disable-Eyes }
 }
 function Stop-Eyes {
     if ($null -eq $script:load) { return }
@@ -3231,7 +3241,7 @@ $ui.Play.Add_Click({
         $ui.Play.IsEnabled = $false
         Set-GridNote 'Przygotowuję następne konto...'
         try {
-            Start-Eyes
+            try { Start-Eyes } catch { Disable-Eyes }
             Save-Settings
             Initialize-GameDir
             $info = Get-LaunchInfo
@@ -3284,7 +3294,7 @@ $slotTimer.Add_Tick({
 })
 $slotTimer.Start()
 
-$win.Add_Loaded({ Start-Intro })
+$win.Add_Loaded({ try { Start-Intro } catch { Disable-Eyes } })
 $win.Add_ContentRendered({
     Invoke-Update
     if ($script:closed) { return }
