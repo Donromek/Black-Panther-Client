@@ -38,6 +38,7 @@ function Set-Dialog($text, $title, $list) {
     $ui.DialogText.Visibility = if ($ui.DialogText.Text) { 'Visible' } else { 'Collapsed' }
     $ui.DialogList.Children.Clear()
     foreach ($item in $list) {
+        if ($item -is [Windows.UIElement]) { [void]$ui.DialogList.Children.Add($item); continue }
         if ($item.text) {
             $row = New-Row 'NewsRow'
             $row.FindName('title').Text = $item.title
@@ -125,7 +126,7 @@ function Assert-CanPlay {
 # ---------------------------------------------------------------- ustawienia
 $settingsFile = "$root\settings.json"
 $firstRun = -not (Test-Path -LiteralPath $settingsFile)
-$settings = @{ ram = 4096; altRam = 2048; oneWindow = $false; gridSlots = @(1, 2, 3, 4); width = 1280; height = 720; jvm = ''; prelaunch = ''; gpu = $false; discord = $true; profile = ''; seen = '' }
+$settings = @{ ram = 4096; altRam = 2048; oneWindow = $false; gridSlots = @(1, 2, 3, 4); width = 1280; height = 720; jvm = ''; prelaunch = ''; gpu = $false; discord = $true; profile = ''; seen = ''; servers = @() }
 if (Test-Path -LiteralPath "$root\ram.txt") { $settings.ram = [int](Get-Content -LiteralPath "$root\ram.txt") }
 if (Test-Path -LiteralPath $settingsFile) {
     try {
@@ -152,7 +153,7 @@ function Save-Settings {
     $settings.gridSlots = [int[]]@($ui.GridPick.Children | Where-Object { $_.Tag -and $_.IsChecked } | ForEach-Object { $_.Tag })
     Write-Settings
 }
-function Write-Settings { [IO.File]::WriteAllText($settingsFile, ($settings | ConvertTo-Json), $utf8) }
+function Write-Settings { [IO.File]::WriteAllText($settingsFile, ($settings | ConvertTo-Json -Depth 4), $utf8) }
 
 # ---------------------------------------------------------------- pobieranie
 Add-Type -ReferencedAssemblies System.Net.Http -TypeDefinition @"
@@ -226,6 +227,113 @@ public class BpFetcher {
                 Thread.Sleep(700 * attempt);
             }
         }
+    }
+}
+"@
+
+# Stan serwerów i lista zapisana w grze
+Add-Type -TypeDefinition @"
+using System; using System.Collections.Generic; using System.Diagnostics; using System.IO; using System.Net.Sockets;
+using System.Runtime.InteropServices; using System.Text; using System.Threading.Tasks;
+public static class BpServers {
+    [DllImport("dnsapi.dll", CharSet = CharSet.Unicode)] static extern int DnsQuery_W(string name, ushort type, uint options, IntPtr extra, out IntPtr result, IntPtr reserved);
+    [DllImport("dnsapi.dll")] static extern void DnsRecordListFree(IntPtr list, int type);
+    // wynik: czas połączenia w ms, nowa linia i odpowiedź serwera; pusty napis, gdy serwer nie działa
+    public static Task<string> Ask(string address) {
+        return Task.Factory.StartNew(() => { try { return Query(address); } catch (Exception) { return ""; } }, TaskCreationOptions.LongRunning);
+    }
+    // duże serwery trzymają prawdziwy adres w rekordzie SRV
+    static void FindReal(ref string host, ref int port) {
+        IntPtr list;
+        if (DnsQuery_W("_minecraft._tcp." + host, 33, 0, IntPtr.Zero, out list, IntPtr.Zero) != 0) return;
+        try {
+            for (IntPtr r = list; r != IntPtr.Zero; r = Marshal.ReadIntPtr(r)) {
+                if (Marshal.ReadInt16(r, IntPtr.Size * 2) != 33) continue;
+                int data = IntPtr.Size * 2 + 16;
+                host = Marshal.PtrToStringUni(Marshal.ReadIntPtr(r, data));
+                port = (ushort)Marshal.ReadInt16(r, data + IntPtr.Size + 4);
+                return;
+            }
+        } finally { DnsRecordListFree(list, 1); }
+    }
+    static void Number(Stream s, int v) { uint u = (uint)v; do { byte b = (byte)(u & 127); u >>= 7; s.WriteByte((byte)(u != 0 ? b | 128 : b)); } while (u != 0); }
+    static int Number(Stream s) {
+        int v = 0;
+        for (int shift = 0; shift < 35; shift += 7) { int b = s.ReadByte(); if (b < 0) throw new EndOfStreamException(); v |= (b & 127) << shift; if ((b & 128) == 0) return v; }
+        throw new InvalidDataException();
+    }
+    static string Query(string address) {
+        string host = address; int port = 25565, colon = address.LastIndexOf(':');
+        if (colon > 0) { host = address.Substring(0, colon); port = int.Parse(address.Substring(colon + 1)); } else FindReal(ref host, ref port);
+        using (var tcp = new TcpClient()) {
+            var clock = Stopwatch.StartNew();
+            var wait = tcp.BeginConnect(host, port, null, null);
+            if (!wait.AsyncWaitHandle.WaitOne(4000)) return "";
+            tcp.EndConnect(wait);
+            long ms = Math.Max(1, clock.ElapsedMilliseconds);
+            using (var net = tcp.GetStream()) {
+                net.ReadTimeout = net.WriteTimeout = 4000;
+                var hello = new MemoryStream(); var name = Encoding.UTF8.GetBytes(host);
+                Number(hello, 0); Number(hello, -1); Number(hello, name.Length); hello.Write(name, 0, name.Length);
+                hello.WriteByte((byte)(port >> 8)); hello.WriteByte((byte)port); Number(hello, 1);
+                var send = new MemoryStream(); Number(send, (int)hello.Length); hello.WriteTo(send); Number(send, 1); Number(send, 0);
+                net.Write(send.ToArray(), 0, (int)send.Length);
+                Number(net);
+                if (Number(net) != 0) return "";
+                int size = Number(net), got = 0;
+                if (size <= 0 || size > 1000000) return "";
+                var text = new byte[size];
+                while (got < size) {
+                    int n = net.Read(text, got, size - got);
+                    if (n <= 0 || clock.ElapsedMilliseconds > 10000) return "";
+                    got += n;
+                }
+                return ms + "\n" + Encoding.UTF8.GetString(text);
+            }
+        }
+    }
+    // servers.dat z gry (format NBT): nazwa, tabulator, adres
+    public static string[] Saved(string file) {
+        var found = new List<string>();
+        try {
+            using (var r = new BinaryReader(new MemoryStream(File.ReadAllBytes(file)))) {
+                if (r.ReadByte() != 10) return new string[0];
+                Text(r);
+                object list;
+                if (!((Dictionary<string, object>)Value(r, 10, 0)).TryGetValue("servers", out list)) return new string[0];
+                foreach (object o in (List<object>)list) {
+                    var server = o as Dictionary<string, object>; object name, ip;
+                    if (server != null && server.TryGetValue("ip", out ip)) found.Add((server.TryGetValue("name", out name) ? name : ip) + "\t" + ip);
+                }
+            }
+        } catch (Exception) { }
+        return found.ToArray();
+    }
+    static int Int(BinaryReader r) { return r.ReadByte() << 24 | r.ReadByte() << 16 | r.ReadByte() << 8 | r.ReadByte(); }
+    static string Text(BinaryReader r) { return Encoding.UTF8.GetString(r.ReadBytes(r.ReadByte() << 8 | r.ReadByte())); }
+    static object Value(BinaryReader r, int type, int depth) {
+        if (depth > 32) throw new InvalidDataException();
+        switch (type) {
+            case 1: r.ReadByte(); return null;
+            case 2: r.ReadBytes(2); return null;
+            case 3: case 5: r.ReadBytes(4); return null;
+            case 4: case 6: r.ReadBytes(8); return null;
+            case 7: r.ReadBytes(Int(r)); return null;
+            case 8: return Text(r);
+            case 11: r.ReadBytes(checked(Int(r) * 4)); return null;
+            case 12: r.ReadBytes(checked(Int(r) * 8)); return null;
+            case 9: {
+                int item = r.ReadByte(), count = Int(r); var list = new List<object>();
+                for (int i = 0; i < count && item != 0; i++) list.Add(Value(r, item, depth + 1));
+                return list;
+            }
+            case 10: {
+                var map = new Dictionary<string, object>();
+                for (int t = r.ReadByte(); t != 0; t = r.ReadByte()) { string key = Text(r); map[key] = Value(r, t, depth + 1); }
+                return map;
+            }
+        }
+        throw new InvalidDataException();
     }
 }
 "@
@@ -1103,6 +1211,8 @@ function Start-Game($info, $folder = $game, $slot = 0) {
     # Multikonta: Java oddaje systemowi wolną pamięć i sprząta krótkimi porcjami (bez zacięć), najwyżej dwa rdzenie na okno i prostsza kompilacja kodu
     $memory = if ($slot) { "-Xms256M", '-XX:TieredStopAtLevel=1', '-XX:ReservedCodeCacheSize=96M', '-Xss512k', "-Xmx$(Get-Ram)M", '-XX:+UseG1GC', '-XX:MaxGCPauseMillis=50', '-XX:MinHeapFreeRatio=15', '-XX:MaxHeapFreeRatio=35', '-XX:+UseStringDeduplication', '-XX:ActiveProcessorCount=2', "-Dbp.konto=$slot", "-Dfabric.modsFolder=$game\mods" } else { "-Xms1024M", "-Xmx$(Get-Ram)M" }
     $size = if ($slot) { 854, 480 } else { $settings.width, $settings.height }
+    # moda BlackPanther-Serwery: po zalogowaniu wejdź na ten serwer
+    if ($script:join -and -not $slot) { $memory = @($memory) + "-Dbp.serwer=$($script:join.address)" }
     $before = @($memory) + @($info.jvm) + @($info.log | Where-Object { $_ })
     $after = @($info.mainClass) + $gameArgs + @('--width', "$($size[0])", '--height', "$($size[1])")
     $line = (@($before | ForEach-Object { ConvertTo-Argument (& $fill $_) }) + @($settings.jvm | Where-Object { $_ -and -not $slot }) +
@@ -1853,6 +1963,44 @@ function Install-PackFiles($pack, $target) {
         }
     } finally { $zip.Dispose() }
 }
+# Zapisuje profil jako .mrpack: mody z Modrinth jako linki, pozostałe w środku.
+# Bez ustawień gry i folderu config, bo są tam zapisane konta, klucze i komendy gracza.
+function Export-Profile($p, $target) {
+    $info = if (Test-Path -LiteralPath $p.launch) { [IO.File]::ReadAllText($p.launch) | ConvertFrom-Json }
+    $version = if ($p.loaderVersion) { $p.loaderVersion } elseif ($info.minecraft -eq $p.minecraft -and $info.loaderType -eq $p.loader) { $info.loader }
+    if ($p.loader -ne 'vanilla' -and -not $version) { throw 'Najpierw uruchom ten profil przyciskiem Graj.' }
+    $mods = @(if (Test-Path -LiteralPath "$($p.game)\mods") { Get-ChildItem -LiteralPath "$($p.game)\mods" -File | Where-Object { $_.Name -like '*.jar' } })
+    if (-not $mods) { throw 'Ten profil nie ma jeszcze modów. Najpierw uruchom go przyciskiem Graj.' }
+    $sums = @(Get-Hashes $mods)
+    $found = @{}
+    foreach ($part in Get-Chunks @($sums | Where-Object { $_ } | Select-Object -Unique) 200) {
+        foreach ($v in (Invoke-Web "$modrinth/version_files" @{ hashes = $part; algorithm = 'sha1' }).PSObject.Properties) { $found[$v.Name] = $v.Value }
+    }
+    $links = @(); $own = @()
+    for ($i = 0; $i -lt $mods.Count; $i++) {
+        $f = if ($sums[$i] -and $found[$sums[$i]]) { @($found[$sums[$i]].files | Where-Object { $_.hashes.sha1 -eq $sums[$i] -and $_.hashes.sha512 -and $_.url -like 'https://cdn.modrinth.com/*' })[0] }
+        if ($f) { $links += [ordered]@{ path = "mods/$($mods[$i].Name)"; hashes = [ordered]@{ sha1 = $f.hashes.sha1; sha512 = $f.hashes.sha512 }; downloads = [object[]]@([string]$f.url); fileSize = [long]$f.size } }
+        else { $own += $mods[$i] }
+    }
+    $needs = [ordered]@{ minecraft = $p.minecraft }
+    if ($p.loader -ne 'vanilla') { $needs[$(if ($p.loader -in 'fabric', 'quilt') { "$($p.loader)-loader" } else { $p.loader })] = [string]$version }
+    $index = [ordered]@{ formatVersion = 1; game = 'minecraft'; versionId = '1.0.0'; name = $p.name; files = [object[]]$links; dependencies = $needs }
+    # najpierw obok, żeby przerwany zapis nie zostawił zepsutej paczki
+    $draft = "$target.tmp"
+    if (Test-Path -LiteralPath $draft) { Remove-Item -LiteralPath $draft }
+    $zip = [IO.Compression.ZipFile]::Open($draft, 'Create')
+    try {
+        $writer = New-Object IO.StreamWriter $zip.CreateEntry('modrinth.index.json').Open(), $utf8
+        try { $writer.Write((ConvertTo-Json $index -Depth 6)) } finally { $writer.Dispose() }
+        foreach ($f in $own) {
+            Update-Window
+            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $f.FullName, "overrides/mods/$($f.Name)", 'NoCompression')
+        }
+    } finally { $zip.Dispose() }
+    Move-Item -LiteralPath $draft -Destination $target -Force
+    return [pscustomobject]@{ links = $links.Count; own = $own.Count }
+}
+
 # Pobiera plik .mrpack wybranej wersji modpacka
 function Get-PackFile($version) {
     $f = @(@($version.files | Where-Object { $_.primary }) + @($version.files))[0]
@@ -2219,6 +2367,46 @@ $xaml = @'
         <TextBlock x:Name="text" FontSize="14" Foreground="#8C9198" LineHeight="19" TextWrapping="Wrap" Margin="0,2,0,0"/>
       </StackPanel>
     </DataTemplate>
+    <DataTemplate x:Key="ServerRow">
+      <Button Height="42" Cursor="Hand" FocusVisualStyle="{StaticResource Focus}" ToolTipService.InitialShowDelay="400">
+        <Button.Template><ControlTemplate TargetType="Button">
+          <Border x:Name="b" Background="Transparent" BorderBrush="#1FFFFFFF" BorderThickness="0,1,0,0"><ContentPresenter VerticalAlignment="Center"/></Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#D5DAE0"/></Trigger>
+            <MultiTrigger><MultiTrigger.Conditions><Condition Property="IsEnabled" Value="False"/><Condition Property="Tag" Value="{x:Null}"/></MultiTrigger.Conditions><Setter TargetName="b" Property="Opacity" Value="0.4"/></MultiTrigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate></Button.Template>
+        <DockPanel Width="230">
+          <Ellipse x:Name="dot" Width="6" Height="6" Fill="#6B7178" Margin="0,1,10,0" VerticalAlignment="Center"/>
+          <TextBlock x:Name="side" DockPanel.Dock="Right" FontSize="14" Foreground="#B4BAC1" VerticalAlignment="Center" Margin="10,0,0,0"/>
+          <TextBlock x:Name="title" FontSize="16" FontWeight="SemiBold" Foreground="#ECEEF1" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+        </DockPanel>
+      </Button>
+    </DataTemplate>
+    <DataTemplate x:Key="ServerForm">
+      <StackPanel Margin="0,0,12,0">
+        <StackPanel x:Name="saved" Margin="0,0,0,8"/>
+        <Grid>
+          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition Width="1.3*"/></Grid.ColumnDefinitions>
+          <StackPanel><TextBlock Text="Nazwa" FontSize="13" Foreground="#8C9198" Margin="0,0,0,4"/><TextBox x:Name="name" MaxLength="40"/></StackPanel>
+          <StackPanel Grid.Column="2"><TextBlock Text="Adres serwera" FontSize="13" Foreground="#8C9198" Margin="0,0,0,4"/><TextBox x:Name="address" MaxLength="260"/></StackPanel>
+        </Grid>
+        <TextBlock x:Name="error" FontSize="13" Foreground="#F2A65A" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed"/>
+        <StackPanel x:Name="known" Margin="0,14,0,0">
+          <TextBlock Text="Albo wybierz z zapisanych w grze:" FontSize="13" Foreground="#8C9198"/>
+          <WrapPanel x:Name="picks" Margin="0,2,0,0"/>
+        </StackPanel>
+      </StackPanel>
+    </DataTemplate>
+    <DataTemplate x:Key="SavedServer">
+      <DockPanel Margin="0,0,0,8">
+        <Button x:Name="remove" DockPanel.Dock="Right" Padding="12,6" FontSize="13" Content="Usuń" Margin="12,0,0,0"/>
+        <StackPanel VerticalAlignment="Center">
+          <TextBlock x:Name="title" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+          <TextBlock x:Name="text" FontSize="13" Foreground="#8C9198" TextTrimming="CharacterEllipsis"/>
+        </StackPanel>
+      </DockPanel>
+    </DataTemplate>
     <DataTemplate x:Key="ProfileRow">
       <Border x:Name="frame" CornerRadius="5" BorderThickness="1" BorderBrush="#26FFFFFF" Background="#14FFFFFF" Margin="0,0,8,8" Padding="16,13">
         <DockPanel>
@@ -2230,6 +2418,7 @@ $xaml = @'
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
             <Button x:Name="main" Padding="15,8" FontSize="14"/>
             <Button x:Name="folder" Padding="13,8" FontSize="14" Margin="8,0,0,0" Content="Folder"/>
+            <Button x:Name="export" Padding="13,8" FontSize="14" Margin="8,0,0,0" Content="Eksport" ToolTip="Zapisz mody profilu jako .mrpack"/>
             <Button x:Name="remove" Padding="13,8" FontSize="14" Margin="8,0,0,0" Content="Usuń"/>
           </StackPanel>
           <StackPanel VerticalAlignment="Center">
@@ -2316,6 +2505,21 @@ $xaml = @'
         </StackPanel>
         <TextBlock x:Name="News" TextWrapping="Wrap" Margin="0,12,0,0" FontSize="14" Foreground="#C6D478" Visibility="Collapsed"/>
       </StackPanel>
+
+      <!-- serwery nad przyciskiem Graj, bez ramki; cień pod spodem tylko dla czytelności -->
+      <Grid x:Name="Servers" HorizontalAlignment="Right" VerticalAlignment="Bottom" Width="230" Visibility="Collapsed">
+        <Rectangle Margin="-130,-50,-36,-30" IsHitTestVisible="False">
+          <Rectangle.Fill><RadialGradientBrush Center="0.62,0.55" GradientOrigin="0.62,0.55" RadiusX="0.6" RadiusY="0.6"><GradientStop Color="#C0050607" Offset="0"/><GradientStop Color="#80050607" Offset="0.6"/><GradientStop Color="#00050607" Offset="1"/></RadialGradientBrush></Rectangle.Fill>
+        </Rectangle>
+        <StackPanel>
+          <DockPanel Margin="0,0,0,6">
+            <TextBlock DockPanel.Dock="Right" FontSize="13"><Hyperlink x:Name="EditServers" Foreground="#B4BAC1" TextDecorations="{x:Null}"><Run x:Name="EditServersText" Text="Dodaj"/></Hyperlink></TextBlock>
+            <TextBlock Text="Serwery" FontSize="13" Foreground="#A3A9B0"/>
+          </DockPanel>
+          <TextBlock x:Name="ServersEmpty" Text="Dodaj ulubiony serwer, a wejdziesz na niego jednym kliknięciem." FontSize="13" Foreground="#8C9198" TextWrapping="Wrap" LineHeight="18"/>
+          <ScrollViewer MaxHeight="126" VerticalScrollBarVisibility="Hidden" Focusable="False"><StackPanel x:Name="ServerList"/></ScrollViewer>
+        </StackPanel>
+      </Grid>
 
       <Border x:Name="Sheet" HorizontalAlignment="Left" Width="720" Background="#D9060708" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="6" Padding="24,20" Visibility="Collapsed">
         <Grid>
@@ -2649,12 +2853,128 @@ function Update-Film {
     if (-not $script:film) { return }
     if ($win.WindowState -eq 'Minimized' -or $slots.Count -or $null -ne $script:load) { $ui.Film.Pause() } else { $ui.Film.Play() }
 }
+# ---------------------------------------------------------------- serwery na stronie startowej
+$serverRule = '^[A-Za-z0-9._\-]{1,253}(:\d{1,5})?\z'
+$serverInfo = @{}
+$serverCheck = @{ next = [datetime]::MinValue; tasks = @{} }
+$script:join = $null
+function Get-Servers { @($settings.servers | Where-Object { $_ -and $_.address -match $serverRule }) }
+function Test-ServersShown { $current.client -and -not $current.multi -and $ui.PagePlay.Visibility -eq 'Visible' }
+function Update-ServerRow($row) {
+    $server = $row.DataContext
+    $state = $serverInfo[$server.address]
+    $side = $row.FindName('side'); $title = $row.FindName('title')
+    $title.Text = $server.name
+    $title.Foreground = if ($state -and -not $state.on) { '#8C9198' } else { '#ECEEF1' }
+    $row.FindName('dot').Fill = if ($state.on) { '#C6D478' } else { '#6B7178' }
+    $row.Tag = if ($script:join -and $script:join.address -eq $server.address) { 'join' } else { $null }
+    $side.Foreground = if ($row.Tag) { '#C6D478' } elseif ($row.IsMouseOver) { '#FFFFFF' } else { '#B4BAC1' }
+    $side.Text = if ($row.Tag) { 'Łączę...' } elseif ($row.IsMouseOver) { "Dołącz $([char]0x2192)" }
+        elseif (-not $state) { '...' } elseif (-not $state.on) { 'nie działa' } elseif ($state.players -eq 1) { '1 gracz' } else { "$($state.players) graczy" }
+    $row.ToolTip = if ($state.on) { "$($server.address)`nPing $($state.ms) ms, graczy $($state.players) z $($state.max)" } else { $server.address }
+}
+function Update-ServerRows { foreach ($row in $ui.ServerList.Children) { Update-ServerRow $row } }
+function Update-Servers {
+    $ui.Servers.Visibility = if (Test-ServersShown) { 'Visible' } else { 'Collapsed' }
+    $servers = @(Get-Servers)
+    $ui.ServersEmpty.Visibility = if ($servers) { 'Collapsed' } else { 'Visible' }
+    $ui.EditServersText.Text = if ($servers) { 'Edytuj' } else { 'Dodaj' }
+    $ui.ServerList.Children.Clear()
+    foreach ($server in $servers) {
+        $row = New-Row 'ServerRow'
+        $row.DataContext = $server
+        $row.Add_MouseEnter({ param($sender) Update-ServerRow $sender })
+        $row.Add_MouseLeave({ param($sender) Update-ServerRow $sender })
+        $row.Add_Click({ param($sender) Join-Server $sender.DataContext })
+        [void]$ui.ServerList.Children.Add($row)
+        Update-ServerRow $row
+    }
+}
+# Dołącz to zwykłe Graj z zapamiętanym serwerem
+function Join-Server($server) {
+    if ($script:busy) { return }
+    $script:join = $server
+    Update-ServerRows
+    try { $ui.Play.RaiseEvent((New-Object Windows.RoutedEventArgs ([Windows.Controls.Primitives.ButtonBase]::ClickEvent))) } finally {
+        $script:join = $null
+        if (-not $script:closed) { Update-ServerRows }
+    }
+}
+function Update-ServerCheck {
+    foreach ($address in @($serverCheck.tasks.Keys)) {
+        $task = $serverCheck.tasks[$address]
+        if (-not $task.IsCompleted) { continue }
+        $serverCheck.tasks.Remove($address)
+        $state = @{ on = $false; players = 0; max = 0; ms = 0 }
+        try {
+            $ms, $text = $task.Result -split "`n", 2
+            if ($text) {
+                $answer = $text | ConvertFrom-Json
+                $state = @{ on = $true; players = [int]$answer.players.online; max = [int]$answer.players.max; ms = [int]$ms }
+            }
+        } catch { }
+        $serverInfo[$address] = $state
+        Update-ServerRows
+    }
+    if ($serverCheck.tasks.Count -or (Get-Date) -lt $serverCheck.next -or $script:busy -or $win.WindowState -eq 'Minimized' -or -not (Test-ServersShown)) { return }
+    $serverCheck.next = (Get-Date).AddSeconds(30)
+    foreach ($address in Get-Servers | ForEach-Object { $_.address } | Select-Object -Unique) { $serverCheck.tasks[$address] = [BpServers]::Ask($address) }
+}
+function Show-SavedServers {
+    $saved = $script:serverForm.FindName('saved')
+    $saved.Children.Clear()
+    foreach ($server in $script:serverDraft) {
+        $row = New-Row 'SavedServer'
+        $row.FindName('title').Text = $server.name
+        $row.FindName('text').Text = $server.address
+        $remove = $row.FindName('remove')
+        $remove.Tag = $server
+        $remove.Add_Click({ param($sender) $script:serverDraft = @($script:serverDraft | Where-Object { $_ -ne $sender.Tag }); Show-SavedServers })
+        [void]$saved.Children.Add($row)
+    }
+}
+function Edit-Servers {
+    if ($script:busy) { return }
+    $script:serverForm = New-Row 'ServerForm'
+    $script:serverDraft = @(Get-Servers)
+    Show-SavedServers
+    $picks = $script:serverForm.FindName('picks')
+    foreach ($line in [BpServers]::Saved("$game\servers.dat")) {
+        $name, $address = $line -split "`t", 2
+        if ($address -notmatch $serverRule -or $script:serverDraft.address -contains $address -or $picks.Children.Count -ge 8) { continue }
+        $name = ($name -replace "$([char]0xA7).", '').Trim()
+        $pick = New-Object Windows.Controls.Button -Property @{ Content = (New-Object Windows.Controls.TextBlock -Property @{ Text = $name; MaxWidth = 170; TextTrimming = 'CharacterEllipsis' }); Tag = @($name, $address); FontSize = 13; Padding = '11,6'; Margin = '0,6,6,0'; ToolTip = $address }
+        $pick.Add_Click({ param($sender) $script:serverForm.FindName('name').Text = $sender.Tag[0]; $script:serverForm.FindName('address').Text = $sender.Tag[1] })
+        [void]$picks.Children.Add($pick)
+    }
+    if (-not $picks.Children.Count) { $script:serverForm.FindName('known').Visibility = 'Collapsed' }
+    while (Show-Dialog '' 'Serwery' @($script:serverForm) 'Zapisz' 'Anuluj') {
+        $address = $script:serverForm.FindName('address').Text.Trim().ToLowerInvariant()
+        $name = $script:serverForm.FindName('name').Text.Trim()
+        $problem = if ($address -and $address -notmatch $serverRule) { 'To nie jest poprawny adres. Wpisz np. mc.serwer.pl albo mc.serwer.pl:25566.' }
+            elseif ($address -match ':(\d+)\z' -and ([int]$Matches[1] -lt 1 -or [int]$Matches[1] -gt 65535)) { 'Port musi być liczbą od 1 do 65535.' }
+            elseif ($name -and -not $address) { 'Wpisz jeszcze adres serwera.' }
+        if ($problem) {
+            $note = $script:serverForm.FindName('error')
+            $note.Text = $problem; $note.Visibility = 'Visible'
+            continue
+        }
+        if ($address) { $script:serverDraft = @($script:serverDraft | Where-Object { $_.address -ne $address }) + [pscustomobject]@{ name = $(if ($name) { $name } else { $address }); address = $address } }
+        $settings.servers = [object[]]@($script:serverDraft | Select-Object name, address)
+        Write-Settings
+        $serverCheck.next = [datetime]::MinValue
+        Update-Servers
+        break
+    }
+}
+
 function Show-Page($name) {
     $ui.Shade.Visibility = $ui.Sheet.Visibility = if ($name -eq 'Play') { 'Collapsed' } else { 'Visible' }
     foreach ($p in 'Play', 'Profiles', 'New', 'Mods', 'Settings', 'Repair') { $ui["Page$p"].Visibility = if ($p -eq $name) { 'Visible' } else { 'Collapsed' } }
     $nav = if ($name -eq 'New') { 'Profiles' } else { $name }
     $ui["Nav$nav"].IsChecked = $true
     Update-LoginPanel
+    Update-Servers
 }
 
 # Podpowiedź w pustym polu wyszukiwania
@@ -2730,6 +3050,7 @@ function Update-ProfileUi {
     if ($current.multi) { Read-Slots } else { $slots.Clear() }
     Update-LoginPanel
     Update-ModBar
+    Update-Servers
 }
 function Update-RamText { $ui.RamText.Text = "Pamięć RAM $(if ($current.multi) { 'na jedno konto' } else { "dla profilu $($current.name)" }): $([int]$ui.Ram.Value) MB" }
 function Switch-Profile($p) {
@@ -2745,17 +3066,28 @@ function Update-ProfileList {
         $row.FindName('title').Text = $p.name
         $row.FindName('text').Text = "Minecraft $($p.minecraft) $(Get-LoaderText $p)$(if ($p.modpack) { ", modpack $($p.modpack)" } elseif ($p.multi) { ', kilka kont naraz' } elseif ($p.builtIn) { ', radar, HUD i tła' })"
         if ($p.builtIn) { $row.FindName('icon').Source = $ui.Logo.Source } else { Set-RowIcon $row $p.icon $p.name }
-        $main = $row.FindName('main'); $folder = $row.FindName('folder'); $remove = $row.FindName('remove')
-        $main.Tag = $folder.Tag = $remove.Tag = $p
+        $main = $row.FindName('main'); $folder = $row.FindName('folder'); $export = $row.FindName('export'); $remove = $row.FindName('remove')
+        $main.Tag = $folder.Tag = $export.Tag = $remove.Tag = $p
         if ($p.id -eq $current.id) {
             $main.Content = 'Wybrany'; $main.IsEnabled = $false
             $row.BorderBrush = '#D5DAE0'
         } else { $main.Content = 'Wybierz' }
         if ($p.builtIn) { $remove.Visibility = 'Collapsed' }
+        if ($p.multi) { $export.Visibility = 'Collapsed' }
         $main.Add_Click({ param($sender) Invoke-Safe { Switch-Profile $sender.Tag; Update-ProfileList; Start-ModCheck } })
         $folder.Add_Click({ param($sender) Invoke-Safe {
             if (-not (Test-Path -LiteralPath $sender.Tag.game)) { throw 'Najpierw uruchom grę przyciskiem Graj.' }
             Start-Process explorer.exe "`"$($sender.Tag.game)`""
+        } })
+        $export.Add_Click({ param($sender) Invoke-Safe {
+            if ($script:busy) { throw 'Poczekaj, aż launcher skończy.' }
+            $p = $sender.Tag
+            $dialog = New-Object Windows.Forms.SaveFileDialog -Property @{ Title = 'Zapisz modpack'; Filter = 'Modpack (*.mrpack)|*.mrpack'; FileName = "$($p.name -replace '[\\/:*?"<>|]', '_').mrpack" }
+            if ($dialog.ShowDialog() -ne 'OK') { return }
+            Show-Work 'Pakuję profil'
+            try { $done = Export-Profile $p $dialog.FileName } finally { Hide-Work }
+            Set-Status 'Zapisano modpack.'
+            Show-Info "Mody z Modrinth: $($done.links). Dołączone jako pliki: $($done.own).`n`nW paczce nie ma kont, światów ani ustawień. Kumpel wczyta ją w zakładce Profile: Nowy profil, Z pliku .mrpack." 'Modpack gotowy'
         } })
         $remove.Add_Click({ param($sender) Invoke-Safe { Remove-Profile $sender.Tag } })
         [void]$ui.ProfileList.Children.Add($row)
@@ -3234,6 +3566,8 @@ $ui.Explain.Add_Click({ Invoke-Safe {
     Show-Crash $info
 } })
 $ui.PlayTime.Add_Click({ Invoke-Safe { Show-PlayTime } })
+$ui.EditServers.Add_Click({ Invoke-Safe { Edit-Servers } })
+$ui.Play.Add_IsEnabledChanged({ $ui.Servers.IsEnabled = $ui.Play.IsEnabled })
 $ui.ShowNews.Add_Click({ Invoke-Safe {
     $all = @(Get-News)
     if (-not $all) { throw 'Nie ma jeszcze listy zmian.' }
@@ -3266,7 +3600,7 @@ $ui.Play.Add_Click({
             Set-GpuPreference
             Invoke-PreLaunch
             if ($current.multi) { Start-Slot $info; return }
-            Set-Status 'Uruchamiam grę...'
+            Set-Status $(if ($script:join) { "Uruchamiam grę. Zaloguj się w niej, a sama wejdzie na $($script:join.name)." } else { 'Uruchamiam grę...' })
             Set-Eyes 0.95 12
             $since = Get-Date
             $process = Start-Game $info
@@ -3299,6 +3633,9 @@ $slotTimer.Add_Tick({
     if ($script:ready -and -not $script:closed) { Update-Friends }
 })
 $slotTimer.Start()
+$serverTimer = New-Object Windows.Threading.DispatcherTimer -Property @{ Interval = [TimeSpan]::FromMilliseconds(500) }
+$serverTimer.Add_Tick({ if ($script:ready -and -not $script:closed) { Update-ServerCheck } })
+$serverTimer.Start()
 
 $win.Add_Loaded({ try { Start-Intro } catch { Disable-Eyes } })
 $win.Add_ContentRendered({
