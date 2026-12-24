@@ -47,7 +47,7 @@ jobs:
                   print("Nie da się odczytać poprzedniej listy, wysyłam tylko najnowszą wersję.")
 
           # "-#" to mała czcionka na Discordzie
-          download = f"\n\n-# [Tu pobierzesz client](https://github.com/{repo}/archive/refs/heads/main.zip)"
+          download = f"\n\n-# [Tu pobierzesz client](https://github.com/{repo})"
 
           def cut(text, limit):
               return text if len(text) <= limit else text[:limit - 1] + "…"
