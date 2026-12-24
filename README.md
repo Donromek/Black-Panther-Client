@@ -93,3 +93,9 @@ Po aktualizacji launcher raz pokazuje, co się zmieniło. Listę bierze z `zmian
 ## Skąd są tła i czcionka
 
 Pantera i nocne ulice to zdjęcie i filmy z [Pexels](https://www.pexels.com/license/), przerobione na potrzeby launchera. Czcionka to [Chakra Petch](https://fonts.google.com/specimen/Chakra+Petch) na licencji OFL, jej treść leży w folderze `tlo`.
+
+## Licencja
+
+Skrypty launchera (`BlackPanther.ps1`, `awarie.ps1` i `discord.ps1`) są na licencji GNU GPL w wersji 3, jej treść leży w pliku [LICENSE](LICENSE).
+
+Licencja nie obejmuje pozostałych plików, w tym Black Panther Miner (wszelkie prawa zastrzeżone), innych plików `.jar` w folderze `mods`, `Black Panther.exe` oraz teł i czcionki z folderu `tlo`, które mają własne licencje.
