@@ -1,5 +1,12 @@
 [
   {
+    "wersja": "2.21",
+    "data": "2026-12-24",
+    "zmiany": [
+      { "tytul": "Skala GUI co pół", "opis": "Wciśnij prawy Shift, wejdź w Wygląd i wybierz skalę 1, 1.5, 2, 2.5, 3 albo 3.5. To samo ustawisz w opcjach grafiki." }
+    ]
+  },
+  {
     "wersja": "2.20",
     "data": "2026-12-24",
     "zmiany": [
