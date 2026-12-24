@@ -735,6 +735,20 @@ function Initialize-Slot($n) {
         [IO.File]::WriteAllText("$dir\config\dynamic_fps.json", $multiFps, $utf8)
         [IO.File]::WriteAllText("$dir\config\bp-multi.txt", '2', $utf8)
     }
+    # panel kopania nie ma własnego klawisza, a jego start dzieli L z postępami Minecrafta; raz na konto, żeby zmiany gracza zostały
+    if (-not (Test-Path -LiteralPath "$dir\config\bp-klawisze.txt")) {
+        $lines = @([IO.File]::ReadAllLines("$dir\options.txt"))
+        # bez numeru wersji (4671 to Minecraft 1.21.11) gra pominęłaby klawisze
+        if (-not ($lines -match '^version:')) { $lines = @('version:4671') + $lines }
+        $keys = @{}
+        foreach ($line in $lines) { if ($line -match '^key_([^:]+):(.+)$') { $keys[$Matches[1]] = $Matches[2] } }
+        $new = @{}
+        if ($keys['key.kopaczlol.panel'] -in $null, 'key.keyboard.unknown' -and $keys.Values -notcontains 'key.keyboard.k') { $new['key.kopaczlol.panel'] = 'key.keyboard.k' }
+        if ($keys['key.kopaczlol.toggle'] -in $null, 'key.keyboard.l' -and $keys['key.advancements'] -in $null, 'key.keyboard.l') { $new['key.advancements'] = 'key.keyboard.unknown' }
+        $lines = @($lines | Where-Object { $_ -notmatch '^key_([^:]+):' -or -not $new.ContainsKey($Matches[1]) }) + @($new.Keys | ForEach-Object { "key_${_}:$($new[$_])" })
+        [IO.File]::WriteAllLines("$dir\options.txt", [string[]]$lines, $utf8)
+        [IO.File]::WriteAllText("$dir\config\bp-klawisze.txt", '1', $utf8)
+    }
     if (-not (Test-Path -LiteralPath "$dir\config\dynamic_fps.json")) { [IO.File]::WriteAllText("$dir\config\dynamic_fps.json", $multiFps, $utf8) }
     # konta we wspólnym oknie widać cały czas, więc rysują 10 klatek zamiast 3; własne ustawienie gracza zostaje
     $fps = if (Test-GridSlot $n) { 10 } else { 3 }
@@ -2381,8 +2395,8 @@ function Get-ModId($path) {
     return ''
 }
 
-# Multikonta dostają tylko mody zmniejszające zużycie komputera, a mod z numerem konta jest tylko dla nich
-function Get-OwnJars { @(Get-ChildItem -LiteralPath "$root\mods" -Filter *.jar | Where-Object { ($_.Name -like 'BlackPanther-Multi-*') -eq [bool]$current.multi }) }
+# Multikonta dostają mody zmniejszające zużycie komputera, kopanie i mod z numerem konta, który jest tylko dla nich
+function Get-OwnJars { @(Get-ChildItem -LiteralPath "$root\mods" -Filter *.jar | Where-Object { if ($current.multi) { $_.Name -match '^BlackPanther-(Multi|Miner)-' } else { $_.Name -notlike 'BlackPanther-Multi-*' } }) }
 function Get-PackMods($pack) { if ($current.multi) { @($pack.mods | Where-Object { $pack.multi.use -contains $_.id }) + @($pack.multi.mods | Where-Object { $_ }) } else { $pack.mods } }
 
 # Dokłada mody z mods.json (pobierane od ich autorów z Modrinth, w sprawdzonych wersjach).
@@ -3124,11 +3138,13 @@ $xaml = @'
       <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
       <Setter Property="Template"><Setter.Value>
         <ControlTemplate TargetType="Button">
-          <Border x:Name="b" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="4" Padding="{TemplateBinding Padding}">
-            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-          </Border>
+          <Grid x:Name="b">
+            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="4"/>
+            <Border x:Name="hover" Background="#F01E2124" BorderBrush="#D5DAE0" BorderThickness="1" CornerRadius="4" Opacity="0"/>
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
+          </Grid>
           <ControlTemplate.Triggers>
-            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#D5DAE0"/><Setter TargetName="b" Property="Background" Value="#F01E2124"/></Trigger>
+            <Trigger Property="IsMouseOver" Value="True"><Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="hover" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.12"/></Storyboard></BeginStoryboard></Trigger.EnterActions><Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="hover" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.2"/></Storyboard></BeginStoryboard></Trigger.ExitActions></Trigger>
             <Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.7"/></Trigger>
             <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value="0.4"/></Trigger>
           </ControlTemplate.Triggers>
@@ -3148,6 +3164,8 @@ $xaml = @'
         </ControlTemplate>
       </Setter.Value></Setter>
     </Style>
+    <!-- gotowy obraz zamiast rysowania cienia w każdej klatce filmu; ostrość ustawia kod -->
+    <BitmapCache x:Key="Still"/>
     <Style x:Key="Primary" TargetType="Button">
       <Setter Property="Foreground" Value="#08090A"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Padding" Value="20,10"/><Setter Property="FontWeight" Value="SemiBold"/>
       <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
@@ -3219,6 +3237,7 @@ $xaml = @'
             <Rectangle x:Name="lamp" Height="2" VerticalAlignment="Bottom" Margin="16,0" Fill="#C6D478" RenderTransformOrigin="0.5,0.5"><Rectangle.RenderTransform><ScaleTransform ScaleX="0"/></Rectangle.RenderTransform></Rectangle>
           </Grid>
           <ControlTemplate.Triggers>
+            <Trigger Property="Tag" Value="top"><Setter TargetName="lamp" Property="Visibility" Value="Collapsed"/></Trigger>
             <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="#ECEEF1"/></Trigger>
             <Trigger Property="IsChecked" Value="True">
               <Setter Property="Foreground" Value="#FFFFFF"/>
@@ -3432,9 +3451,13 @@ $xaml = @'
     <DataTemplate x:Key="SlotTile">
       <Button Width="116" Height="46" Margin="8,6,0,0" Cursor="Hand" FocusVisualStyle="{StaticResource Focus}">
         <Button.Template><ControlTemplate TargetType="Button">
-          <Border x:Name="b" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="4"><ContentPresenter/></Border>
+          <Grid x:Name="b">
+            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="4"/>
+            <Border x:Name="hover" Background="#F01E2124" BorderBrush="#D5DAE0" BorderThickness="1" CornerRadius="4" Opacity="0"/>
+            <ContentPresenter/>
+          </Grid>
           <ControlTemplate.Triggers>
-            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#D5DAE0"/><Setter TargetName="b" Property="Background" Value="#F01E2124"/></Trigger>
+            <Trigger Property="IsMouseOver" Value="True"><Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="hover" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.12"/></Storyboard></BeginStoryboard></Trigger.EnterActions><Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="hover" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.2"/></Storyboard></BeginStoryboard></Trigger.ExitActions></Trigger>
             <Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.7"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate></Button.Template>
@@ -3549,25 +3572,30 @@ $xaml = @'
           <Button x:Name="Close" Style="{StaticResource Plain}" Content="&#x2715;" ToolTip="Zamknij"/>
         </StackPanel>
         <Image x:Name="Logo" Width="44" Height="44" Margin="0,0,20,0" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
-        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-          <RadioButton x:Name="NavPlay" Style="{StaticResource Nav}" Content="Start" IsChecked="True"/>
-          <RadioButton x:Name="NavProfiles" Style="{StaticResource Nav}" Content="Profile"/>
-          <RadioButton x:Name="NavMods" Style="{StaticResource Nav}" Content="Mody"/>
-          <RadioButton x:Name="NavConsole" Style="{StaticResource Nav}" Content="Konsola"/>
-          <RadioButton x:Name="NavSettings" Style="{StaticResource Nav}" Content="Ustawienia"/>
-          <RadioButton x:Name="NavRepair" Style="{StaticResource Nav}" Content="Naprawa"/>
-        </StackPanel>
+        <Grid VerticalAlignment="Center" HorizontalAlignment="Left">
+          <StackPanel Orientation="Horizontal">
+            <RadioButton x:Name="NavPlay" Style="{StaticResource Nav}" Tag="top" Content="Start" IsChecked="True"/>
+            <RadioButton x:Name="NavProfiles" Style="{StaticResource Nav}" Tag="top" Content="Profile"/>
+            <RadioButton x:Name="NavMods" Style="{StaticResource Nav}" Tag="top" Content="Mody"/>
+            <RadioButton x:Name="NavConsole" Style="{StaticResource Nav}" Tag="top" Content="Konsola"/>
+            <RadioButton x:Name="NavSettings" Style="{StaticResource Nav}" Tag="top" Content="Ustawienia"/>
+            <RadioButton x:Name="NavRepair" Style="{StaticResource Nav}" Tag="top" Content="Naprawa"/>
+          </StackPanel>
+          <Rectangle x:Name="NavLamp" Width="1" Height="2" Fill="#C6D478" HorizontalAlignment="Left" VerticalAlignment="Bottom" IsHitTestVisible="False" Visibility="Hidden"/>
+        </Grid>
       </DockPanel>
     </Border>
 
     <Grid x:Name="Body" Margin="36,88,36,118">
       <StackPanel x:Name="PagePlay" VerticalAlignment="Bottom" HorizontalAlignment="Left" Width="450">
-        <TextBlock Text="Black&#x0a;Panther" FontWeight="SemiBold" FontSize="86" LineHeight="78" LineStackingStrategy="BlockLineHeight" Margin="-4,0,0,0">
-          <TextBlock.Foreground><LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-            <GradientStop Color="#FFFFFF" Offset="0.08"/><GradientStop Color="#9BA1A9" Offset="0.46"/><GradientStop Color="#F1F3F5" Offset="0.56"/><GradientStop Color="#6D737B" Offset="0.98"/>
-          </LinearGradientBrush></TextBlock.Foreground>
-          <TextBlock.Effect><DropShadowEffect Color="#000000" BlurRadius="30" ShadowDepth="4" Direction="270" Opacity="0.95"/></TextBlock.Effect>
-        </TextBlock>
+        <Border CacheMode="{StaticResource Still}">
+          <TextBlock Text="Black&#x0a;Panther" FontWeight="SemiBold" FontSize="86" LineHeight="78" LineStackingStrategy="BlockLineHeight" Margin="-4,0,0,0">
+            <TextBlock.Foreground><LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+              <GradientStop Color="#FFFFFF" Offset="0.08"/><GradientStop Color="#9BA1A9" Offset="0.46"/><GradientStop Color="#F1F3F5" Offset="0.56"/><GradientStop Color="#6D737B" Offset="0.98"/>
+            </LinearGradientBrush></TextBlock.Foreground>
+            <TextBlock.Effect><DropShadowEffect Color="#000000" BlurRadius="30" ShadowDepth="4" Direction="270" Opacity="0.95"/></TextBlock.Effect>
+          </TextBlock>
+        </Border>
         <TextBlock x:Name="Version" Foreground="#B4BAC1" FontSize="17" Margin="0,14,0,0"/>
         <TextBlock x:Name="LoginState" TextWrapping="Wrap" FontSize="14" Margin="0,22,0,0"/>
         <TextBlock x:Name="LoginHelp" TextWrapping="Wrap" Margin="0,4,0,0" FontSize="14" LineHeight="20" Foreground="#8C9198" MaxWidth="400" HorizontalAlignment="Left"/>
@@ -3761,9 +3789,12 @@ $xaml = @'
     </Grid>
 
     <DockPanel x:Name="Bottom" VerticalAlignment="Bottom" Margin="36,0,36,30">
-      <Button x:Name="Play" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Graj" Tag="claws" Width="230" Height="64" FontSize="27">
-        <Button.Effect><DropShadowEffect Color="#C6D478" BlurRadius="38" ShadowDepth="0" Opacity="0.28"/></Button.Effect>
-      </Button>
+      <Grid DockPanel.Dock="Right">
+        <Border CacheMode="{StaticResource Still}" IsHitTestVisible="False"><Border Background="#101214" CornerRadius="4" Margin="1">
+          <Border.Effect><DropShadowEffect Color="#C6D478" BlurRadius="38" ShadowDepth="0" Opacity="0.28"/></Border.Effect>
+        </Border></Border>
+        <Button x:Name="Play" Style="{StaticResource Primary}" Content="Graj" Tag="claws" Width="230" Height="64" FontSize="27"/>
+      </Grid>
       <Button x:Name="PickProfile" DockPanel.Dock="Right" Width="230" Height="64" Margin="0,0,14,0" Padding="16,0" ToolTip="Zmień profil">
         <StackPanel Width="196">
           <TextBlock x:Name="PickName" FontSize="17" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
@@ -3871,13 +3902,46 @@ function Start-Motion($target, $property, [double[]]$steps, [switch]$release) {
     }
     $target.BeginAnimation($property, $motion)
 }
+# Od wartości do wartości: szybki początek, miękki koniec. Po animacji zostaje wartość końcowa.
+function Start-Glide($target, $property, $from, [double]$to, [double]$seconds, [double]$delay = 0) {
+    $motion = New-Object Windows.Media.Animation.DoubleAnimation $to, ([Windows.Duration][TimeSpan]::FromSeconds($seconds))
+    if ($null -ne $from) { $motion.From = $from }
+    $motion.EasingFunction = New-Object Windows.Media.Animation.QuinticEase -Property @{ EasingMode = 'EaseOut' }
+    if ($delay) {
+        $motion.BeginTime = [TimeSpan]::FromSeconds($delay)
+        # przed swoją kolejką element czeka już w pozycji początkowej
+        $target.BeginAnimation($property, $null)
+        $target.SetValue($property, [double]$from)
+    }
+    $target.BeginAnimation($property, $motion)
+}
 # Łagodne wejście: element pojawia się i dojeżdża na miejsce. Bez animacji w Windows pokazuje się od razu.
-function Show-Smooth($target, [double]$shift = 14) {
+function Show-Smooth($target, [double]$shift = 14, [double]$delay = 0) {
     if (-not [Windows.SystemParameters]::ClientAreaAnimation) { return }
     $move = New-Object Windows.Media.TranslateTransform
     $target.RenderTransform = $move
-    Start-Motion $target ([Windows.UIElement]::OpacityProperty) (0, 0, 0.22, 1) -release
-    Start-Motion $move ([Windows.Media.TranslateTransform]::YProperty) (0, $shift, 0.28, 0) -release
+    Start-Glide $target ([Windows.UIElement]::OpacityProperty) 0 1 0.3 $delay
+    Start-Glide $move ([Windows.Media.TranslateTransform]::YProperty) $shift 0 0.45 $delay
+}
+# Pasek pod wybraną zakładką; pierwsze ustawienie bez ruchu
+$script:lamp = $null
+function Move-Lamp($nav) {
+    if (-not $nav.ActualWidth) { return }
+    $x = $nav.TranslatePoint((New-Object Windows.Point 0, 0), $ui.NavLamp.Parent).X + 16
+    $width = $nav.ActualWidth - 32
+    if (-not $script:lamp) {
+        $size = New-Object Windows.Media.ScaleTransform $width, 1
+        $place = New-Object Windows.Media.TranslateTransform $x, 0
+        $group = New-Object Windows.Media.TransformGroup
+        $group.Children.Add($size); $group.Children.Add($place)
+        $ui.NavLamp.RenderTransform = $group
+        $ui.NavLamp.Visibility = 'Visible'
+        $script:lamp = @{ size = $size; place = $place }
+        return
+    }
+    $seconds = if ([Windows.SystemParameters]::ClientAreaAnimation) { 0.35 } else { 0 }
+    Start-Glide $script:lamp.size ([Windows.Media.ScaleTransform]::ScaleXProperty) $null $width $seconds
+    Start-Glide $script:lamp.place ([Windows.Media.TranslateTransform]::XProperty) $null $x $seconds
 }
 $fade = [Windows.UIElement]::OpacityProperty
 $lids = [Windows.Media.ScaleTransform]::ScaleYProperty
@@ -4097,9 +4161,13 @@ function Show-Page($name) {
     foreach ($p in 'Play', 'Profiles', 'New', 'Mods', 'Console', 'Settings', 'Repair') { $ui["Page$p"].Visibility = if ($p -eq $name) { 'Visible' } else { 'Collapsed' } }
     $nav = if ($name -eq 'New') { 'Profiles' } else { $name }
     $ui["Nav$nav"].IsChecked = $true
+    Move-Lamp $ui["Nav$nav"]
     Update-LoginPanel
     Update-Servers
-    if ($new) { Show-Smooth $(if ($opened) { $ui.Sheet } else { $ui["Page$name"] }) }
+    if ($new) {
+        Show-Smooth $(if ($opened) { $ui.Sheet } else { $ui["Page$name"] })
+        if ($name -eq 'Play' -and $current.multi) { foreach ($n in 1..$multiMax) { if ($slotTiles[$n]) { Show-Smooth $slotTiles[$n] 10 (0.02 * $n) } } }
+    }
 }
 
 # Podpowiedź w pustym polu wyszukiwania
@@ -5015,7 +5083,14 @@ $serverTimer = New-Object Windows.Threading.DispatcherTimer -Property @{ Interva
 $serverTimer.Add_Tick({ if ($script:ready -and -not $script:closed) { Update-ServerCheck; Update-Tiles } })
 $serverTimer.Start()
 
-$win.Add_Loaded({ try { Start-Intro } catch { Disable-Eyes } })
+$win.Add_Loaded({
+    $win.FindResource('Still').RenderAtScale = [Windows.PresentationSource]::FromVisual($win).CompositionTarget.TransformToDevice.M11
+    foreach ($p in 'Play', 'Profiles', 'Mods', 'Console', 'Settings', 'Repair') {
+        $ui["Nav$p"].Add_SizeChanged({ foreach ($q in 'Play', 'Profiles', 'Mods', 'Console', 'Settings', 'Repair') { if ($ui["Nav$q"].IsChecked) { Move-Lamp $ui["Nav$q"] } } })
+        if ($ui["Nav$p"].IsChecked) { Move-Lamp $ui["Nav$p"] }
+    }
+    try { Start-Intro } catch { Disable-Eyes }
+})
 $win.Add_ContentRendered({
     Invoke-Update
     if ($script:closed) { return }

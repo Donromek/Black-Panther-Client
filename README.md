@@ -41,9 +41,11 @@ Wbudowany profil **Multikonta** pozwala włączyć tę samą grę kilka razy nar
 3. W każdym oknie wybierz raz inne konto Microsoft. Następnym razem okno z tym samym numerem samo się na nie zaloguje.
 4. Kafelki na stronie **Start** pokazują nick i stan każdego konta. Kliknięcie włącza konto albo pokazuje jego grę.
 
-- Ten profil ma tylko mody zmniejszające zużycie komputera, bez radaru, HUD i animowanych teł.
+- Ten profil ma mody zmniejszające zużycie komputera, kopanie, autosprint i fullbright, bez radaru, HUD i animowanych teł.
 - Okno, w którym grasz, ma do 60 klatek na sekundę, okna w tle 3, a zminimalizowane nie są rysowane. Zasięg widzenia to 2 chunki, więcej ustawisz w opcjach gry.
 - Okno, które jest w tle, po chwili oddaje niepotrzebną pamięć RAM. Zostaje jej wtedy zwykle kilkaset MB na konto. Reszta trafia do pliku wymiany Windows, więc na dużo kont zostaw kilkanaście GB wolnego dysku systemowego. Naraz możesz mieć do 16 kont. Każde konto może użyć do 2 GB pamięci na dane gry, ale zajmuje tyle tylko wtedy, gdy naprawdę potrzebuje. Limit zmienisz w **Ustawieniach**, gdy wybrany jest ten profil.
+- Każde konto ma **autosprint** i **fullbright**, oba od razu włączone. Klawisze do ich przełączania ustawisz w sterowaniu gry.
+- Każde konto ma też **Black Panther Miner**: **K** otwiera panel, a **L** włącza i zatrzymuje kopanie. Kopie również wtedy, gdy okno jest w tle.
 - Obok multikont możesz mieć włączony główny profil. Ma pierwszeństwo do procesora.
 - **Konsola kont** w zakładce **Konsola** i na dole wspólnego okna wysyła ten sam czat, komendę (np. `/warp afk`) albo wejście na serwer na wszystkie włączone konta naraz. Jeśli serwer odrzuci kilka wejść jednocześnie, odrzucone konta spróbują jeszcze raz, co 5 sekund jedno. Konsola pisze, które konta weszły, a które nie i dlaczego. Paczkę zasobów serwera przyjmują same. W zakładce jest też historia wysłanych rzeczy, bez haseł z `/login` i `/register`.
 - Paczka zasobów pobrana z serwera na jednym koncie jest gotowa dla kolejnych, które potem włączysz.

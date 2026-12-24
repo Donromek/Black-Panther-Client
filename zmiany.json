@@ -1,5 +1,14 @@
 [
   {
+    "wersja": "2.18",
+    "data": "2026-12-24",
+    "zmiany": [
+      { "tytul": "Kopanie, autosprint i fullbright w Multikontach", "opis": "Na każdym koncie K otwiera panel kopania, a L je włącza i zatrzymuje. Konto kopie też z oknem w tle. Autosprint i fullbright działają od razu. Zamknij wszystkie konta i włącz je ponownie, żeby zadziałało." },
+      { "tytul": "Nowe logo", "opis": "Pantera pokazuje kły w launcherze, na ikonach i w menu gry." },
+      { "tytul": "Płynniejszy launcher", "opis": "Film w tle ma 60 klatek na sekundę, pasek przesuwa się między zakładkami, kafelki kont wjeżdżają po kolei, a przyciski podświetlają się łagodnie." }
+    ]
+  },
+  {
     "wersja": "2.17",
     "data": "2026-12-24",
     "zmiany": [
