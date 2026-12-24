@@ -48,6 +48,8 @@
   "simple-armor-hud": "Pokazuje założoną zbroję nad paskiem głodu.",
   "language-reload": "Szybsza zmiana języka gry i języki zapasowe.",
   "entityculling": "Nie rysuje mobów i skrzyń schowanych za ścianą. Więcej FPS.",
+  "rrls": "Paczki zasobów wczytują się w tle, a Ty już grasz.",
+  "forgeconfigapiport": "Biblioteka. Potrzebuje jej mod, który wczytuje paczki w tle.",
   "modernfix-mvus": "Szybszy start gry i mniejsze zużycie pamięci.",
   "modernfix": "Szybszy start gry i mniejsze zużycie pamięci.",
   "commandkeys": "Przypisujesz komendy i teksty do klawiszy.",
