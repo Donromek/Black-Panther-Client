@@ -1,5 +1,12 @@
 [
   {
+    "wersja": "2.14.2",
+    "data": "2026-12-24",
+    "zmiany": [
+      { "tytul": "Trzy mody mniej", "opis": "Perspektive, Simple Armor Hud i Heartistica nie pobierają się już same i znikną z gry. Kto je lubi, doda je w zakładce Dodaj z Modrinth." }
+    ]
+  },
+  {
     "wersja": "2.14.1",
     "data": "2026-12-24",
     "zmiany": [
