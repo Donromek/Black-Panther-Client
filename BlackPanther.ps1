@@ -2368,7 +2368,7 @@ $xaml = @'
       </StackPanel>
     </DataTemplate>
     <DataTemplate x:Key="ServerRow">
-      <Button Height="42" Cursor="Hand" FocusVisualStyle="{StaticResource Focus}" ToolTipService.InitialShowDelay="400">
+      <Button Height="42" Cursor="Hand" FocusVisualStyle="{StaticResource Focus}">
         <Button.Template><ControlTemplate TargetType="Button">
           <Border x:Name="b" Background="Transparent" BorderBrush="#1FFFFFFF" BorderThickness="0,1,0,0"><ContentPresenter VerticalAlignment="Center"/></Border>
           <ControlTemplate.Triggers>
@@ -2869,9 +2869,8 @@ function Update-ServerRow($row) {
     $row.FindName('dot').Fill = if ($state.on) { '#C6D478' } else { '#6B7178' }
     $row.Tag = if ($script:join -and $script:join.address -eq $server.address) { 'join' } else { $null }
     $side.Foreground = if ($row.Tag) { '#C6D478' } elseif ($row.IsMouseOver) { '#FFFFFF' } else { '#B4BAC1' }
-    $side.Text = if ($row.Tag) { 'Łączę...' } elseif ($row.IsMouseOver) { "Dołącz $([char]0x2192)" }
+    $side.Text = if ($row.Tag) { 'Łączę...' } elseif ($row.IsMouseOver) { "$(if ($state.on) { "$($state.ms) ms   " })Dołącz $([char]0x2192)" }
         elseif (-not $state) { '...' } elseif (-not $state.on) { 'nie działa' } elseif ($state.players -eq 1) { '1 gracz' } else { "$($state.players) graczy" }
-    $row.ToolTip = if ($state.on) { "$($server.address)`nPing $($state.ms) ms, graczy $($state.players) z $($state.max)" } else { $server.address }
 }
 function Update-ServerRows { foreach ($row in $ui.ServerList.Children) { Update-ServerRow $row } }
 function Update-Servers {
