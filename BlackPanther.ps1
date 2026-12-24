@@ -559,6 +559,50 @@ public static class BpMulti {
         try { using (var s = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) using (var r = new StreamReader(s, Encoding.UTF8)) return r.ReadToEnd().Trim(); }
         catch (IOException) { return ""; } catch (UnauthorizedAccessException) { return ""; }
     }
+    // Farmienie: rośliny, które umie mod, i inne spotykane nazwy
+    static readonly string[] plants = { "nether_wart", "wheat", "carrots", "potatoes", "beetroots", "sweet_berries", "sugar_cane", "cactus", "bamboo", "melon", "pumpkin" };
+    static readonly Dictionary<string, string> names = new Dictionary<string, string> {
+        { "nether_warts", "nether_wart" }, { "netherwart", "nether_wart" }, { "wart", "nether_wart" }, { "warts", "nether_wart" }, { "wheats", "wheat" }, { "carrot", "carrots" }, { "potato", "potatoes" }, { "potatos", "potatoes" },
+        { "beetroot", "beetroots" }, { "beet", "beetroots" }, { "beets", "beetroots" }, { "sweet_berry", "sweet_berries" }, { "sweet_berry_bush", "sweet_berries" }, { "berries", "sweet_berries" }, { "sugarcane", "sugar_cane" }, { "sugar_canes", "sugar_cane" },
+        { "cane", "sugar_cane" }, { "cacti", "cactus" }, { "cactuses", "cactus" }, { "melons", "melon" }, { "watermelon", "melon" }, { "watermelons", "melon" }, { "pumpkins", "pumpkin" } };
+    public static string Plant(string text) {
+        string name = Regex.Replace((text ?? "").Trim().ToLowerInvariant(), "^minecraft:", ""); name = Regex.Replace(name, @"[\s\-_]+", "_");
+        if (name == "") throw new ArgumentException("Wpisz nazwę rośliny po angielsku, na przykład wheat.");
+        string known; if (names.TryGetValue(name, out known)) name = known;
+        if (!plants.Contains(name)) throw new ArgumentException("Konta nie umieją tego zbierać. Wpisz jedną z tych nazw: " + string.Join(", ", plants) + ".");
+        return name;
+    }
+    // Włączone konta z modem do farmienia. Plik mógł zostać z poprzedniego włączenia gry, więc numer procesu musi się zgadzać.
+    static Dictionary<int, string[]> Farmers(string multi) {
+        var found = new Dictionary<int, string[]>();
+        foreach (int n in Listening(multi)) {
+            string dir = Path.Combine(multi, "konto-" + n, "bp-konsola"); var parts = Peek(Path.Combine(dir, "farma")).Split('\n');
+            if (parts.Length > 1 && parts[0] == Peek(Path.Combine(dir, "pid"))) found[n] = parts;
+        }
+        return found;
+    }
+    // Rozkaz dla wszystkich kont: nazwa rośliny albo "stop"
+    public static string Farm(string multi, string plant) {
+        var slots = Farmers(multi).Keys.OrderBy(n => n).ToArray();
+        if (slots.Length == 0) throw new ArgumentException("Żadne włączone konto nie ma moda Black Panther Farmienie. Włącz go w zakładce Mody i uruchom konta ponownie.");
+        foreach (int n in slots) {
+            string file = Path.Combine(multi, "konto-" + n, "bp-konsola", "farma.rozkaz");
+            File.WriteAllText(file + ".tmp", plant, new UTF8Encoding(false));
+            File.Delete(file); File.Move(file + ".tmp", file);
+        }
+        return (plant == "stop" ? "Zatrzymano konta: " : "Zbierają " + plant + ", konta: ") + string.Join(", ", slots);
+    }
+    // Co robią konta; pusty napis, gdy żadne nie farmi
+    public static string FarmReport(string multi) {
+        var words = new[] { "zbiera", "Zbierają", "szuka", "Szukają", "czeka", "Czekają, aż urośnie", "brak", "Nie widzą tej rośliny", "droga", "Nie mogą dojść", "pelny", "Mają pełny plecak", "poza", "Nie są w świecie", "blad", "Farmienie się zepsuło" };
+        var all = Farmers(multi); var lines = new List<string>(); int sum = 0;
+        for (int i = 0; i < words.Length; i += 2) {
+            var group = all.Where(p => p.Value[1] == words[i]).OrderBy(p => p.Key).ToList();
+            if (group.Count > 0) lines.Add(words[i + 1] + ": " + string.Join(", ", group.Select(p => p.Key)));
+            foreach (var p in group) { int n; if (p.Value.Length > 2 && int.TryParse(p.Value[2], out n)) sum += n; }
+        }
+        return lines.Count == 0 ? "" : string.Join(". ", lines) + ". Zebrano razem: " + sum;
+    }
     public static Func<string> Reporter(string multi) { return () => Report(multi); }
     // Dla wspólnego okna, które działa także po zamknięciu launchera
     public static Func<bool, string, string> Sender(string multi) { return (server, text) => Send(multi, server, text); }
@@ -1224,6 +1268,19 @@ function Show-History {
         $row.Add_Click({ param($sender) $ui.ConsoleText.Text = $sender.Tag -replace '\*\*\*$', ''; [void]$ui.ConsoleText.Focus(); $ui.ConsoleText.CaretIndex = $ui.ConsoleText.Text.Length })
         [void]$ui.ConsoleHistory.Children.Add($row)
     }
+}
+# Farmienie: ta sama roślina dla wszystkich włączonych kont. Pole jest dopiero, gdy mod jest włączony.
+function Show-Farm {
+    $on = [bool](Get-ChildItem -Path "$multiDir\game\mods" -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'BlackPanther-Farmienie-*.jar' })
+    $ui.FarmBox.Visibility = $ui.FarmNote.Visibility = if ($on) { 'Visible' } else { 'Collapsed' }
+    $ui.FarmHint.Text = if ($on) { 'Wpisz roślinę po angielsku, np. wheat albo sugar_cane. Konta ją zbiorą i posadzą nową.' } else { 'Wybierz profil Multikonta i włącz mod Black Panther Farmienie w zakładce Mody.' }
+    $note = [BpMulti]::FarmReport($multiDir)
+    if ($note) { $ui.FarmNote.Text = $note }
+}
+function Send-Farm([bool]$stop) {
+    $ui.FarmNote.Text = ''
+    $plant = if ($stop) { 'stop' } else { [BpMulti]::Plant($ui.FarmPlant.Text) }
+    $ui.FarmNote.Text = [BpMulti]::Farm($multiDir, $plant)
 }
 function Set-GridNote($text) { if ($script:grid) { [BpGrid]::Say($text) } }
 
@@ -2395,8 +2452,8 @@ function Get-ModId($path) {
     return ''
 }
 
-# Multikonta dostają mody zmniejszające zużycie komputera, kopanie i mod z numerem konta, który jest tylko dla nich
-function Get-OwnJars { @(Get-ChildItem -LiteralPath "$root\mods" -Filter *.jar | Where-Object { if ($current.multi) { $_.Name -match '^BlackPanther-(Multi|Miner)-' } else { $_.Name -notlike 'BlackPanther-Multi-*' } }) }
+# Multikonta dostają mody zmniejszające zużycie komputera, kopanie oraz konsolę i farmienie, które są tylko dla nich
+function Get-OwnJars { @(Get-ChildItem -LiteralPath "$root\mods" -Filter *.jar | Where-Object { if ($current.multi) { $_.Name -match '^BlackPanther-(Multi|Miner|Farmienie)-' } else { $_.Name -notmatch '^BlackPanther-(Multi|Farmienie)-' } }) }
 function Get-PackMods($pack) { if ($current.multi) { @($pack.mods | Where-Object { $pack.multi.use -contains $_.id }) + @($pack.multi.mods | Where-Object { $_ }) } else { $pack.mods } }
 
 # Dokłada mody z mods.json (pobierane od ich autorów z Modrinth, w sprawdzonych wersjach).
@@ -2439,6 +2496,16 @@ function Install-Pack($old) {
     }
     return $names
 }
+function Test-FarmMod { [bool](Get-ModFiles | Where-Object { $_.Name -like 'BlackPanther-Farmienie-*.jar' }) }
+# Farmienie widać w zakładce Mody od razu po aktualizacji, a nie dopiero po kolejnym uruchomieniu gry
+function Add-FarmMod {
+    $list = "$game\blackpanther-mods.txt"
+    if (-not $current.multi -or -not (Test-Path -LiteralPath $list) -or (Get-ModFiles | Where-Object { $_.Name -like 'BlackPanther-Farmienie-*' })) { return }
+    $jar = Get-OwnJars | Where-Object { $_.Name -like 'BlackPanther-Farmienie-*' } | Select-Object -First 1
+    if (-not $jar) { return }
+    Copy-Item -LiteralPath $jar.FullName -Destination "$game\mods\$($jar.Name).disabled"
+    [IO.File]::WriteAllLines($list, [string[]]@(@(Get-ClientMods) + $jar.Name | Select-Object -Unique), $utf8)
+}
 # Instaluje mody z manifestu (URL) albo z folderu "mods" obok launchera i z mods.json.
 # Usuwa tylko te pliki, które sam wcześniej zainstalował.
 function Update-Mods {
@@ -2473,6 +2540,8 @@ function Update-Mods {
         $new = @($new | Where-Object { $_ -and ($jars.Name -contains $_ -or -not (Test-Path -LiteralPath "$modsDir\$_") -or $ids -notcontains (Get-ModId "$modsDir\$_")) })
         foreach ($jar in $jars) {
             $new += $jar.Name
+            # farmienie jest wyłączone, dopóki gracz go sam nie włączy
+            if ($jar.Name -like 'BlackPanther-Farmienie-*' -and -not (Test-FarmMod)) { Copy-Item -LiteralPath $jar.FullName -Destination "$modsDir\$($jar.Name).disabled" -Force; continue }
             # mod wyłączony przez gracza zostaje wyłączony
             if (-not (Test-Path -LiteralPath "$modsDir\$($jar.Name).disabled")) { Copy-Item -LiteralPath $jar.FullName -Destination $modsDir -Force }
         }
@@ -3760,7 +3829,15 @@ $xaml = @'
                 <Button x:Name="ConsoleSend" Style="{StaticResource Primary}" Content="Wyślij"/>
                 <Button x:Name="ConsoleJoin" Content="Wejdź na serwer" Margin="10,0,0,0"/>
               </StackPanel>
-              <TextBlock x:Name="ConsoleNote" FontSize="14" Foreground="#C6D478" TextWrapping="Wrap" Margin="0,12,0,0" MinHeight="20"/>
+              <TextBlock x:Name="ConsoleNote" FontSize="14" Foreground="#C6D478" TextWrapping="Wrap" Margin="0,6,0,0"/>
+              <TextBlock Text="Farmienie" FontSize="17" FontWeight="SemiBold" Margin="0,8,0,0"/>
+              <TextBlock x:Name="FarmHint" FontSize="14" Foreground="#8C9198" TextWrapping="Wrap" Margin="0,0,0,8"/>
+              <StackPanel x:Name="FarmBox" Orientation="Horizontal">
+                <TextBox x:Name="FarmPlant" Text="nether_wart" Width="220" MaxLength="40" VerticalAlignment="Center"/>
+                <Button x:Name="FarmStart" Content="Zbieraj i sadź" Margin="10,0,0,0"/>
+                <Button x:Name="FarmStop" Content="Zatrzymaj" Margin="10,0,0,0"/>
+              </StackPanel>
+              <TextBlock x:Name="FarmNote" FontSize="14" Foreground="#C6D478" TextWrapping="Wrap" Margin="0,8,0,0"/>
               <DockPanel Margin="0,14,0,8">
                 <TextBlock DockPanel.Dock="Right" FontSize="13" VerticalAlignment="Bottom"><Hyperlink x:Name="ConsoleClear" Foreground="#B4BAC1" TextDecorations="{x:Null}">Wyczyść</Hyperlink></TextBlock>
                 <TextBlock Text="Historia" FontSize="17" FontWeight="SemiBold"/>
@@ -4591,6 +4668,7 @@ function Show-ModList {
     $script:modRun = $script:modRun + 1
     $run = $script:modRun
     $builtIn = [bool]$ui.TabBuiltIn.IsChecked
+    if ($builtIn) { Add-FarmMod }
     $files = Get-TabMods
     $sums = @(Get-Hashes $files)
     if ($run -ne $script:modRun) { return }
@@ -4883,7 +4961,7 @@ $ui.Toast.Add_MouseLeftButtonDown({ $toastTimer.Stop(); $ui.Toast.Visibility = '
 $ui.NavPlay.Add_Click({ Show-Page 'Play' })
 $ui.NavSettings.Add_Click({ Show-Page 'Settings' })
 $ui.NavRepair.Add_Click({ Show-Page 'Repair' })
-$ui.NavConsole.Add_Click({ Show-Page 'Console'; Invoke-Safe { Show-History }; [void]$ui.ConsoleText.Focus() })
+$ui.NavConsole.Add_Click({ Show-Page 'Console'; Invoke-Safe { Show-History; Show-Farm }; [void]$ui.ConsoleText.Focus() })
 $ui.NavProfiles.Add_Click({ Show-Page 'Profiles'; Invoke-Safe { Update-ProfileList } })
 $ui.PickProfile.Add_Click({ Show-Page 'Profiles'; Invoke-Safe { Update-ProfileList } })
 $ui.NavMods.Add_Click({ Show-Page 'Mods'; Invoke-Safe { Show-ModsTab } })
@@ -5005,6 +5083,9 @@ $ui.QueueStop.Add_Click({ $script:queueOn = $false; $ui.QueueText.Text = 'Kończ
 $ui.ConsoleClear.Add_Click({ Invoke-Safe { [BpMulti]::Forget($multiDir); Show-History } })
 $ui.ConsoleSend.Add_Click({ Invoke-Safe { Send-Console $false } })
 $ui.ConsoleJoin.Add_Click({ Invoke-Safe { Send-Console $true } })
+$ui.FarmStart.Add_Click({ Invoke-Safe { Send-Farm $false } })
+$ui.FarmStop.Add_Click({ Invoke-Safe { Send-Farm $true } })
+$ui.FarmPlant.Add_KeyDown({ param($sender, $e) if ($e.Key -eq 'Return') { $e.Handled = $true; Invoke-Safe { Send-Farm $false } } })
 $ui.ConsoleText.Add_KeyDown({ param($sender, $e) if ($e.Key -eq 'Return') { $e.Handled = $true; Invoke-Safe { Send-Console $false } } })
 $ui.EditServers.Add_Click({ Invoke-Safe { Edit-Servers } })
 $ui.Play.Add_IsEnabledChanged({ $ui.Servers.IsEnabled = $ui.Play.IsEnabled })
@@ -5069,6 +5150,7 @@ $slotTimer = New-Object Windows.Threading.DispatcherTimer -Property @{ Interval 
 $slotTimer.Add_Tick({
     if ($slots.Count -and -not $script:busy) { Update-Slots }
     if ($ui.PageConsole.Visibility -eq 'Visible' -and $script:historyAt -ne [BpMulti]::HistoryTime($multiDir)) { Show-History }
+    if ($ui.PageConsole.Visibility -eq 'Visible') { Show-Farm }
     if ($script:consoleWatch) {
         $note = [BpMulti]::Report($multiDir)
         if ($note) { $ui.ConsoleNote.Text = $note }

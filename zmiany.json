@@ -1,5 +1,12 @@
 [
   {
+    "wersja": "2.19",
+    "data": "2026-12-24",
+    "zmiany": [
+      { "tytul": "Farmienie w Multikontach", "opis": "Zamknij konta i włącz w zakładce Mody mod Black Panther Farmienie. Potem w zakładce Konsola wpisz roślinę po angielsku, np. nether_wart albo wheat, a wszystkie konta będą szukać dojrzałych, zbierać je i sadzić nowe. Launcher pokazuje, co robi każde konto." }
+    ]
+  },
+  {
     "wersja": "2.18",
     "data": "2026-12-24",
     "zmiany": [
