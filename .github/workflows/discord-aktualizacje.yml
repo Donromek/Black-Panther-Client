@@ -74,7 +74,7 @@ jobs:
                   head += f" · {day} {months[month - 1]} {year}"
               # najnowsza wersja na górze
               changes = "\n".join("\n".join([f"### {e['wersja']}"] + [f"- {z['tytul']}" for z in e["zmiany"]]) for e in reversed(group))
-              link = f"-# [Tu pobierzesz client](https://github.com/{repo})"
+              link = "-# [Tu pobierzesz client](https://donromek.github.io/Black-Panther-Client/)"
               line = {"type": 14, "spacing": 2}
               body = json.dumps({
                   "username": "Black Panther Client",
