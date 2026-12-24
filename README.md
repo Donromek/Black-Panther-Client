@@ -6,7 +6,7 @@ Launcher Minecrafta. Główny profil to Minecraft 1.21.11 z Fabric i naszymi mod
 
 1. Kliknij **Code**, potem **Download ZIP** i rozpakuj cały folder w miejscu, w którym możesz zapisywać pliki (np. Dokumenty).
 2. Uruchom `Black Panther.exe` i kliknij **Graj**.
-3. W menu Minecrafta zaloguj się kontem Microsoft przez In-Game Account Switcher.
+3. W menu Minecrafta zaloguj się kontem Microsoft przez In-Game Account Switcher. Następnym razem gra sama zaloguje się na ostatnio używane konto.
 
 W zakładce **Ustawienia** przycisk **Skrót na pulpicie i w menu Start** pozwala włączać launcher bez otwierania folderu. Do paska zadań przypniesz go tak: kliknij jego ikonę na pasku prawym przyciskiem i wybierz **Przypnij do paska zadań**. Folder z launcherem musi zostać na dysku, bo tam jest gra.
 
@@ -38,7 +38,8 @@ Wbudowany profil **Multikonta** pozwala włączyć tę samą grę kilka razy nar
 
 1. W zakładce **Profile** wybierz **Multikonta**.
 2. Kliknij **Włącz konto 1**, a potem kolejne numery. Plusem nad przyciskiem wybierzesz, ile kont ma się włączyć po kolei. Następne rusza dopiero, gdy poprzednie się wczyta. Launcher zostaje otwarty, a pierwsze cztery okna ustawia w rogach ekranu.
-3. W każdym oknie podłącz raz inne konto Microsoft. Okno z tym samym numerem będzie je pamiętać następnym razem.
+3. W każdym oknie wybierz raz inne konto Microsoft. Następnym razem okno z tym samym numerem samo się na nie zaloguje.
+4. Kafelki na stronie **Start** pokazują nick i stan każdego konta. Kliknięcie włącza konto albo pokazuje jego grę.
 
 - Ten profil ma tylko mody zmniejszające zużycie komputera, bez radaru, HUD i animowanych teł.
 - Okno, w którym grasz, ma do 60 klatek na sekundę, okna w tle 3, a zminimalizowane nie są rysowane. Zasięg widzenia to 2 chunki, więcej ustawisz w opcjach gry.

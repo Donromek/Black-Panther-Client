@@ -1,5 +1,14 @@
 [
   {
+    "wersja": "2.17",
+    "data": "2026-12-24",
+    "zmiany": [
+      { "tytul": "Logowanie na ostatnie konto", "opis": "Gra sama loguje się na konto, którego ostatnio używasz. Nie musisz już wybierać go w Account Switcherze po każdym włączeniu. Działa też w Multikontach, w każdym koncie osobno." },
+      { "tytul": "Kafelki kont", "opis": "Na stronie Start w Multikontach widać wszystkie 16 kont z nickiem i stanem: w menu, na serwerze albo odrzucone. Kliknięcie włącza konto albo pokazuje jego grę." },
+      { "tytul": "Kolor oczu pantery", "opis": "Wszystko, co jest włączone albo wybrane, ma teraz ten sam limonkowy kolor." }
+    ]
+  },
+  {
     "wersja": "2.16",
     "data": "2026-12-24",
     "zmiany": [

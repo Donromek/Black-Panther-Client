@@ -548,6 +548,17 @@ public static class BpMulti {
         } catch (IOException) { }
         return string.Join(". ", groups.Select(g => g.Key + ": " + string.Join(", ", g.Value)));
     }
+    // Kafelek konta: stan z moda, szczegóły (adres albo powód) i nick, który zostaje także po zamknięciu gry
+    public static string[] Card(string multi, int slot) {
+        string dir = Path.Combine(multi, "konto-" + slot, "bp-konsola");
+        var parts = Peek(Path.Combine(dir, "karta")).Split(new[] { '\n' }, 2);
+        return new[] { parts[0], parts.Length > 1 ? parts[1] : "", Peek(Path.Combine(dir, "nick")) };
+    }
+    static string Peek(string file) {
+        if (!File.Exists(file)) return "";
+        try { using (var s = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) using (var r = new StreamReader(s, Encoding.UTF8)) return r.ReadToEnd().Trim(); }
+        catch (IOException) { return ""; } catch (UnauthorizedAccessException) { return ""; }
+    }
     public static Func<string> Reporter(string multi) { return () => Report(multi); }
     // Dla wspólnego okna, które działa także po zamknięciu launchera
     public static Func<bool, string, string> Sender(string multi) { return (server, text) => Send(multi, server, text); }
@@ -741,6 +752,9 @@ $place = Add-Type -Name Place -Namespace BlackPanther -PassThru -MemberDefinitio
 public struct Rect { public int Left, Top, Right, Bottom; }
 [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);
 [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int w, int h, uint flags);
+[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
+[DllImport("user32.dll")] public static extern bool IsIconic(IntPtr window);
+[DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr window, int how);
 "@ | Where-Object { $_.Name -eq 'Place' }
 # Cztery pierwsze okna w rogach ekranu, następne z lekkim przesunięciem
 function Move-Slot($process, $n) {
@@ -794,6 +808,8 @@ public static class BpGrid {
     public static void Console(Func<bool, string, string> send, Func<string> report) { Report = report; Send = send; }
     public static void Say(string text) { Note = text; }
     public static void Allow(bool add) { CanAdd = add; }
+    // Kliknięty kafelek w launcherze: wspólne okno na wierzch, z tym kontem jako aktywnym
+    public static void Open(int number) { var f = form; if (f != null && f.Shown2) f.BeginInvoke(new Action(() => f.Open(number))); }
     // Launcher się zamyka: okno zostaje, dopóki działa choć jedno konto
     public static void Leave() {
         CanAdd = false; Play = null; Note = ""; Leaving = true;
@@ -1071,6 +1087,12 @@ class GridForm : Form {
         if (n > 0) active = n;
         Arrange();
     }
+    public void Open(int n) {
+        active = n;
+        if (big != 0) big = n;
+        if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+        Arrange(); SetForegroundWindow(Handle); PassFocus();
+    }
     void PassFocus() {
         var t = tiles.FirstOrDefault(x => x.N == active) ?? tiles.FirstOrDefault();
         if (t != null && t.Docked && GetForegroundWindow() == Handle) SetForegroundWindow(t.H);
@@ -1201,7 +1223,7 @@ function Set-Queue([int]$size) {
     Update-Slots
 }
 function Start-Queue($info) {
-    $size = Get-QueueSize
+    $size = if ($script:pick) { 1 } else { Get-QueueSize }
     $script:queueOn = $true
     $ui.QueuePick.Visibility = 'Collapsed'
     $ui.QueueStop.Visibility = if ($size -gt 1) { 'Visible' } else { 'Collapsed' }
@@ -1230,24 +1252,78 @@ function Start-Queue($info) {
     }
 }
 
+# Kafelki kont: numer, nick i stan. Kliknięcie włącza konto albo pokazuje jego grę.
+$script:pick = 0
+$slotTiles = @{}
+$tileStates = @{
+    'loguje' = 'loguje się', '#F2A65A', 'Loguje się na ostatnie konto.'; 'menu' = 'w menu', '#D5DAE0', 'Jest w menu gry.'; 'laczy' = 'łączy się', '#F2A65A', 'Łączy się z serwerem.'
+    'serwer' = 'na serwerze', '#C6D478', 'Jest na serwerze'; 'swiat' = 'w świecie', '#C6D478', 'Jest w świecie.'; 'odrzucone' = 'odrzucone', '#E5736B', 'Nie weszło na serwer'
+    'niezalogowane' = 'bez konta', '#F2A65A', 'Wybierz konto ikoną kont w menu gry.'
+}
+function Update-Tiles {
+    if (-not $current.multi -or $ui.PagePlay.Visibility -ne 'Visible') { return }
+    foreach ($n in 1..$multiMax) {
+        $tile = $slotTiles[$n]
+        if (-not $tile) {
+            $tile = New-Row 'SlotTile'
+            $tile.FindName('number').Text = "$n"
+            $tile.DataContext = $n
+            $tile.Add_Click({ param($sender) $slot = $sender.DataContext; Invoke-Safe { Open-Slot $slot } })
+            [void]$ui.SlotTiles.Children.Add($tile)
+            $slotTiles[$n] = $tile
+        }
+        $on = $slots[$n] -and -not $slots[$n].HasExited
+        $state, $detail, $nick = [BpMulti]::Card($multiDir, $n)
+        $key = "$([bool]$on)|$state|$detail|$nick"
+        if ($tile.Tag -eq $key) { continue }
+        $tile.Tag = $key
+        $word, $color, $tip = if (-not $on) { '', '#33FFFFFF', 'Kliknij, żeby włączyć to konto.' } elseif ($tileStates[$state]) { $tileStates[$state] } else { 'wczytuje się', '#F2A65A', 'Gra się wczytuje.' }
+        $tile.FindName('state').Text = $word
+        $tile.FindName('state').Foreground = $color
+        $tile.FindName('dot').Fill = $color
+        $tile.FindName('dot').Visibility = if ($on) { 'Visible' } else { 'Collapsed' }
+        $tile.FindName('number').Foreground = if ($on) { '#ECEEF1' } else { '#8C9198' }
+        $tile.FindName('nick').Text = if ($nick) { $nick } elseif ($on) { "Konto $n" } else { 'Wolne' }
+        $tile.FindName('nick').Foreground = if ($on) { '#ECEEF1' } else { '#8C9198' }
+        $tile.BorderBrush = if (-not $on) { '#26FFFFFF' } elseif ($state -in 'serwer', 'swiat') { '#80C6D478' } elseif ($state -eq 'odrzucone') { '#80E5736B' } else { '#4DFFFFFF' }
+        $tile.Background = if ($on) { '#D9101214' } else { '#59101214' }
+        $tile.ToolTip = if ($on -and $detail) { "${tip}: $detail" } else { $tip }
+    }
+}
+function Open-Slot($n) {
+    if ($slots[$n] -and -not $slots[$n].HasExited) {
+        if ($script:grid -and (Test-GridSlot $n)) { [BpGrid]::Open($n); return }
+        $slots[$n].Refresh()
+        $window = $slots[$n].MainWindowHandle
+        if ($window -eq 0) { return }
+        if ($place::IsIconic($window)) { [void]$place::ShowWindowAsync($window, 9) }
+        [void]$place::SetForegroundWindow($window)
+        return
+    }
+    if ($script:busy) { Set-GridNote 'Poczekaj, aż włączy się poprzednie konto.'; $ui.QueueText.Text = 'Poczekaj, inne konto się włącza'; return }
+    $script:pick = $n
+    try { $ui.Play.RaiseEvent((New-Object Windows.RoutedEventArgs ([Windows.Controls.Primitives.ButtonBase]::ClickEvent))) } finally { $script:pick = 0 }
+}
+
 # Przycisk pokazuje, które konto włączy; film w tle stoi, gdy działają konta
 function Update-Slots {
     foreach ($n in @($slots.Keys)) { if ($slots[$n].HasExited) { $slots.Remove($n) } }
     $free = Get-FreeSlot
     $ui.Play.Content = if (-not $current.multi) { 'Graj' } elseif (-not $free) { 'Włączone' } elseif ((Get-QueueSize) -gt 1) { "Włącz $(Get-QueueSize) $(if ((Get-QueueSize) -lt 5) { 'konta' } else { 'kont' })" } else { "Włącz konto $free" }
     $ui.QueueCount.Text = "$(Get-QueueSize)"
+    Update-Tiles
     # numer konta potrzebuje miejsca, które zajmują pazury
     $ui.Play.Tag = if ($current.multi) { $null } else { 'claws' }
     if ($current.multi) {
         $ui.LoginState.Text = if ($slots.Count) { "Włączone konta: $(($slots.Keys | Sort-Object) -join ', ')" } else { 'Żadne konto nie jest włączone.' }
-        $ui.LoginState.Foreground = if ($slots.Count) { '#A9CDB0' } else { '#8C9198' }
+        $ui.LoginState.Foreground = if ($slots.Count) { '#C6D478' } else { '#8C9198' }
     }
     Update-Film
     Update-Grid
 }
 function Start-Slot($info) {
     Read-Slots
-    $n = Get-FreeSlot
+    $n = if ($script:pick -and -not $slots.ContainsKey($script:pick)) { $script:pick } else { Get-FreeSlot }
     if (-not $n) { throw "Działa już $multiMax kont. Zamknij któreś, żeby włączyć następne." }
     # w tle okno zajmuje mało RAM, ale przy starcie potrzebuje więcej; liczy się też miejsce razem z plikiem wymiany
     $os = Get-CimInstance Win32_OperatingSystem
@@ -1257,12 +1333,13 @@ function Start-Slot($info) {
     # to tylko przyspiesza start: bez tych plików gra zrobi albo pobierze je sama
     try { [void][BpMulti]::Repair($dir); [BpMulti]::Share($multiDir, $n, "$root\game", "minecraft-$($info.minecraft)-$($info.loader)") } catch { }
     Set-Status "Włączam konto $n..."
-    if (Test-Path -LiteralPath "$dir\bp-konsola\gotowe") { Remove-Item -LiteralPath "$dir\bp-konsola\gotowe" }
+    foreach ($old in 'gotowe', 'karta') { if (Test-Path -LiteralPath "$dir\bp-konsola\$old") { Remove-Item -LiteralPath "$dir\bp-konsola\$old" } }
     $since = Get-Date
     $process = Start-Game $info $dir $n
     # gra, w którą grasz na głównym profilu, ma pierwszeństwo do procesora
     try { $process.PriorityClass = 'BelowNormal' } catch { }
     $slots[$n] = $process
+    Update-Tiles
     Update-Grid
     Set-GridNote "Włączam konto $n..."
     $limit = (Get-Date).AddMinutes(5)
@@ -2960,16 +3037,16 @@ function Install-Switcher {
 
 function Update-LoginPanel {
     $text, $color = switch (Get-SwitcherState) {
-        'on'      { 'Mod do logowania jest gotowy.', '#A9CDB0' }
+        'on'      { 'Mod do logowania jest gotowy.', '#C6D478' }
         'off'     { 'Mod do logowania jest wyłączony. Włączysz go w zakładce Mody.', '#F2A65A' }
         'missing' { 'Mod do logowania zainstaluje się po kliknięciu Graj.', '#8C9198' }
         'none'    { 'Ten profil działa bez konta.', '#F2A65A' }
     }
     $ui.LoginState.Text = $text
     $ui.LoginState.Foreground = $color
-    $ui.LoginHelp.Text = if ($current.multi) { 'Każde kliknięcie włącza kolejną grę. W każdej podłącz raz inne konto Microsoft, a zostanie w nim zapisane.' }
+    $ui.LoginHelp.Text = if ($current.multi) { 'W każdym koncie wybierz raz inne konto Microsoft. Potem gra sama się na nie zaloguje.' }
         elseif ($current.loader -eq 'vanilla') { 'Czysty Minecraft nie obsługuje moda do logowania, więc zagrasz tylko w trybie jednoosobowym. Do serwerów online wybierz profil z Fabric.' }
-        elseif ($current.client) { 'Konto Microsoft podłączysz w menu gry, ikoną kont pod przyciskami. Bez niego nie wejdziesz na serwery online.' }
+        elseif ($current.client) { 'Konto Microsoft wybierzesz w menu gry, ikoną kont pod przyciskami. Następnym razem gra zaloguje się na nie sama.' }
         else { 'Konto Microsoft podłączysz w menu gry przez In-Game Account Switcher. Każdy profil ma osobne logowanie.' }
     Update-Slots
 }
@@ -3066,7 +3143,7 @@ $xaml = @'
           <Border x:Name="b" Background="#CC141618" BorderBrush="#30FFFFFF" BorderThickness="1" CornerRadius="4"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#D5DAE0"/></Trigger>
-            <Trigger Property="IsChecked" Value="True"><Setter TargetName="b" Property="Background" Value="#D5DAE0"/><Setter Property="Foreground" Value="#060708"/></Trigger>
+            <Trigger Property="IsChecked" Value="True"><Setter TargetName="b" Property="Background" Value="#C6D478"/><Setter TargetName="b" Property="BorderBrush" Value="#C6D478"/><Setter Property="Foreground" Value="#060708"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value></Setter>
@@ -3078,6 +3155,7 @@ $xaml = @'
         <ControlTemplate TargetType="Button">
           <Grid x:Name="g" ClipToBounds="True">
             <Border CornerRadius="4"><Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#F4F6F8" Offset="0"/><GradientStop Color="#C3C9D0" Offset="1"/></LinearGradientBrush></Border.Background></Border>
+            <Border x:Name="lime" CornerRadius="4" Opacity="0"><Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#E2EBA6" Offset="0"/><GradientStop Color="#B9C862" Offset="1"/></LinearGradientBrush></Border.Background></Border>
             <Rectangle x:Name="shine" Width="90" HorizontalAlignment="Left" IsHitTestVisible="False" Opacity="0.9">
               <Rectangle.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="1,0.15"><GradientStop Color="#00FFFFFF" Offset="0"/><GradientStop Color="#FFFFFFFF" Offset="0.5"/><GradientStop Color="#00FFFFFF" Offset="1"/></LinearGradientBrush></Rectangle.Fill>
               <Rectangle.RenderTransform><TranslateTransform X="-100"/></Rectangle.RenderTransform>
@@ -3092,11 +3170,13 @@ $xaml = @'
           </Grid>
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True"><Trigger.EnterActions><BeginStoryboard><Storyboard>
+              <DoubleAnimation Storyboard.TargetName="lime" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.16"/>
               <DoubleAnimation Storyboard.TargetName="shine" Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)" From="-100" To="320" Duration="0:0:0.65"/>
               <DoubleAnimation Storyboard.TargetName="claw1" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="1" BeginTime="0:0:0.0" Duration="0:0:0.22"/>
               <DoubleAnimation Storyboard.TargetName="claw2" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="1" BeginTime="0:0:0.07" Duration="0:0:0.22"/>
               <DoubleAnimation Storyboard.TargetName="claw3" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="1" BeginTime="0:0:0.14" Duration="0:0:0.22"/>
             </Storyboard></BeginStoryboard></Trigger.EnterActions><Trigger.ExitActions><BeginStoryboard><Storyboard>
+              <DoubleAnimation Storyboard.TargetName="lime" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.16"/>
               <DoubleAnimation Storyboard.TargetName="claw1" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="0" BeginTime="0:0:0" Duration="0:0:0.15"/>
               <DoubleAnimation Storyboard.TargetName="claw2" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="0" BeginTime="0:0:0" Duration="0:0:0.15"/>
               <DoubleAnimation Storyboard.TargetName="claw3" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="0" BeginTime="0:0:0" Duration="0:0:0.15"/>
@@ -3124,7 +3204,7 @@ $xaml = @'
           <Border x:Name="b" Background="#14FFFFFF" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="4" Padding="14,6"><ContentPresenter/></Border>
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="#ECEEF1"/></Trigger>
-            <Trigger Property="IsChecked" Value="True"><Setter Property="Foreground" Value="#FFFFFF"/><Setter TargetName="b" Property="BorderBrush" Value="#D5DAE0"/><Setter TargetName="b" Property="Background" Value="#2EFFFFFF"/></Trigger>
+            <Trigger Property="IsChecked" Value="True"><Setter Property="Foreground" Value="#FFFFFF"/><Setter TargetName="b" Property="BorderBrush" Value="#C6D478"/><Setter TargetName="b" Property="Background" Value="#24C6D478"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value></Setter>
@@ -3136,7 +3216,7 @@ $xaml = @'
         <ControlTemplate TargetType="RadioButton">
           <Grid Background="Transparent">
             <ContentPresenter Margin="16,9"/>
-            <Rectangle x:Name="lamp" Height="2" VerticalAlignment="Bottom" Margin="16,0" Fill="#D5DAE0" RenderTransformOrigin="0.5,0.5"><Rectangle.RenderTransform><ScaleTransform ScaleX="0"/></Rectangle.RenderTransform></Rectangle>
+            <Rectangle x:Name="lamp" Height="2" VerticalAlignment="Bottom" Margin="16,0" Fill="#C6D478" RenderTransformOrigin="0.5,0.5"><Rectangle.RenderTransform><ScaleTransform ScaleX="0"/></Rectangle.RenderTransform></Rectangle>
           </Grid>
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="#ECEEF1"/></Trigger>
@@ -3161,7 +3241,7 @@ $xaml = @'
           </StackPanel>
           <ControlTemplate.Triggers>
             <Trigger Property="IsChecked" Value="True">
-              <Setter TargetName="track" Property="Background" Value="#D5DAE0"/>
+              <Setter TargetName="track" Property="Background" Value="#C6D478"/>
               <Setter TargetName="dot" Property="Fill" Value="#08090A"/>
               <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="dot" Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)" To="16" Duration="0:0:0.14"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
               <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="dot" Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)" To="0" Duration="0:0:0.14"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
@@ -3171,14 +3251,14 @@ $xaml = @'
       </Setter.Value></Setter>
     </Style>
     <Style TargetType="TextBox">
-      <Setter Property="Foreground" Value="#ECEEF1"/><Setter Property="CaretBrush" Value="#D5DAE0"/><Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Foreground" Value="#ECEEF1"/><Setter Property="CaretBrush" Value="#C6D478"/><Setter Property="Background" Value="Transparent"/>
       <Setter Property="Template"><Setter.Value>
         <ControlTemplate TargetType="TextBox">
           <Border x:Name="b" Background="#99000000" BorderBrush="#30FFFFFF" BorderThickness="1" CornerRadius="4" Padding="9,7">
             <Border Background="{TemplateBinding Background}"><ScrollViewer x:Name="PART_ContentHost"/></Border>
           </Border>
           <ControlTemplate.Triggers>
-            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#D5DAE0"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#C6D478"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value></Setter>
@@ -3231,7 +3311,7 @@ $xaml = @'
         <Border x:Name="b" Background="Transparent" CornerRadius="3" Padding="10,7" Margin="4,1"><ContentPresenter/></Border>
         <ControlTemplate.Triggers>
           <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="b" Property="Background" Value="#26FFFFFF"/></Trigger>
-          <Trigger Property="IsSelected" Value="True"><Setter TargetName="b" Property="Background" Value="#D5DAE0"/><Setter Property="Foreground" Value="#08090A"/></Trigger>
+          <Trigger Property="IsSelected" Value="True"><Setter TargetName="b" Property="Background" Value="#C6D478"/><Setter Property="Foreground" Value="#08090A"/></Trigger>
         </ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
     </Style>
@@ -3247,7 +3327,7 @@ $xaml = @'
               </Border>
               <ControlTemplate.Triggers>
                 <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#D5DAE0"/></Trigger>
-                <Trigger Property="IsChecked" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#D5DAE0"/></Trigger>
+                <Trigger Property="IsChecked" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#C6D478"/></Trigger>
               </ControlTemplate.Triggers>
             </ControlTemplate></ToggleButton.Template>
           </ToggleButton>
@@ -3348,6 +3428,25 @@ $xaml = @'
           <TextBlock x:Name="text" FontSize="13" Foreground="#8C9198" TextTrimming="CharacterEllipsis"/>
         </StackPanel>
       </DockPanel>
+    </DataTemplate>
+    <DataTemplate x:Key="SlotTile">
+      <Button Width="116" Height="46" Margin="8,6,0,0" Cursor="Hand" FocusVisualStyle="{StaticResource Focus}">
+        <Button.Template><ControlTemplate TargetType="Button">
+          <Border x:Name="b" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="4"><ContentPresenter/></Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#D5DAE0"/><Setter TargetName="b" Property="Background" Value="#F01E2124"/></Trigger>
+            <Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.7"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate></Button.Template>
+        <Grid Width="114" Height="44">
+          <TextBlock x:Name="number" FontSize="13" Foreground="#8C9198" Margin="10,4,0,0"/>
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,5,9,0">
+            <Ellipse x:Name="dot" Width="6" Height="6" VerticalAlignment="Center" Margin="0,1,5,0"/>
+            <TextBlock x:Name="state" FontSize="12"/>
+          </StackPanel>
+          <TextBlock x:Name="nick" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Bottom" Margin="10,0,9,4"/>
+        </Grid>
+      </Button>
     </DataTemplate>
     <DataTemplate x:Key="ConsoleRow">
       <Button Margin="0,0,8,6" Padding="0" HorizontalContentAlignment="Stretch" ToolTip="Wpisz ponownie">
@@ -3495,15 +3594,20 @@ $xaml = @'
         </StackPanel>
       </Grid>
 
-      <!-- kolejka multikont nad przyciskiem, w miejscu serwerów -->
-      <StackPanel x:Name="QueueBox" HorizontalAlignment="Right" VerticalAlignment="Bottom" Width="230" Visibility="Collapsed">
-        <TextBlock x:Name="QueueText" Text="Ile kont włączyć?" FontSize="14" Foreground="#B4BAC1" Margin="0,0,0,8" TextAlignment="Center"/>
-        <Grid x:Name="QueuePick">
-          <Button x:Name="QueueLess" Content="&#x2212;" Width="52" HorizontalAlignment="Left" ToolTip="Mniej"/>
-          <TextBlock x:Name="QueueCount" Text="1" FontSize="24" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-          <Button x:Name="QueueMore" Content="+" Width="52" HorizontalAlignment="Right" ToolTip="Więcej"/>
-        </Grid>
-        <Button x:Name="QueueStop" Content="Zatrzymaj kolejkę" Visibility="Collapsed"/>
+      <!-- kafelki i kolejka multikont nad przyciskiem, w miejscu serwerów -->
+      <StackPanel x:Name="QueueBox" HorizontalAlignment="Right" VerticalAlignment="Bottom" Width="496" Visibility="Collapsed">
+        <UniformGrid x:Name="SlotTiles" Columns="4"/>
+        <DockPanel Margin="0,14,0,0">
+          <Grid DockPanel.Dock="Right" Width="230">
+            <Grid x:Name="QueuePick">
+              <Button x:Name="QueueLess" Content="&#x2212;" Width="52" HorizontalAlignment="Left" ToolTip="Mniej"/>
+              <TextBlock x:Name="QueueCount" Text="1" FontSize="24" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              <Button x:Name="QueueMore" Content="+" Width="52" HorizontalAlignment="Right" ToolTip="Więcej"/>
+            </Grid>
+            <Button x:Name="QueueStop" Content="Zatrzymaj kolejkę" Visibility="Collapsed"/>
+          </Grid>
+          <TextBlock x:Name="QueueText" Text="Ile kont włączyć?" FontSize="14" Foreground="#B4BAC1" TextAlignment="Right" VerticalAlignment="Center" Margin="0,0,16,0"/>
+        </DockPanel>
       </StackPanel>
 
       <Border x:Name="Sheet" HorizontalAlignment="Left" Width="720" Background="#D9060708" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="6" Padding="24,20" Visibility="Collapsed">
@@ -3658,7 +3762,7 @@ $xaml = @'
 
     <DockPanel x:Name="Bottom" VerticalAlignment="Bottom" Margin="36,0,36,30">
       <Button x:Name="Play" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Graj" Tag="claws" Width="230" Height="64" FontSize="27">
-        <Button.Effect><DropShadowEffect Color="#D5DAE0" BlurRadius="38" ShadowDepth="0" Opacity="0.28"/></Button.Effect>
+        <Button.Effect><DropShadowEffect Color="#C6D478" BlurRadius="38" ShadowDepth="0" Opacity="0.28"/></Button.Effect>
       </Button>
       <Button x:Name="PickProfile" DockPanel.Dock="Right" Width="230" Height="64" Margin="0,0,14,0" Padding="16,0" ToolTip="Zmień profil">
         <StackPanel Width="196">
@@ -4094,7 +4198,7 @@ function Update-ProfileList {
         $main.Tag = $folder.Tag = $export.Tag = $remove.Tag = $p
         if ($p.id -eq $current.id) {
             $main.Content = 'Wybrany'; $main.IsEnabled = $false
-            $row.BorderBrush = '#D5DAE0'
+            $row.BorderBrush = '#C6D478'
         } else { $main.Content = 'Wybierz' }
         if ($p.builtIn) { $remove.Visibility = 'Collapsed' }
         if ($p.multi) { $export.Visibility = 'Collapsed' }
@@ -4908,7 +5012,7 @@ $slotTimer.Add_Tick({
 })
 $slotTimer.Start()
 $serverTimer = New-Object Windows.Threading.DispatcherTimer -Property @{ Interval = [TimeSpan]::FromMilliseconds(500) }
-$serverTimer.Add_Tick({ if ($script:ready -and -not $script:closed) { Update-ServerCheck } })
+$serverTimer.Add_Tick({ if ($script:ready -and -not $script:closed) { Update-ServerCheck; Update-Tiles } })
 $serverTimer.Start()
 
 $win.Add_Loaded({ try { Start-Intro } catch { Disable-Eyes } })
