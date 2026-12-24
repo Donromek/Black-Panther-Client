@@ -1,6 +1,6 @@
 [
   {
-    "wersja": "2.12",
+    "wersja": "2.15",
     "data": "2026-12-24",
     "zmiany": [
       { "tytul": "Konsola kont", "opis": "W profilu Multikonta wpisz raz czat, komendę albo adres serwera, a trafi na wszystkie włączone konta naraz. Pole jest na stronie startowej i na dole wspólnego okna. Zamknij wszystkie konta i włącz je ponownie, żeby zadziałało." },
@@ -8,6 +8,43 @@
       { "tytul": "Paczki wczytują się w tle", "opis": "Na głównym profilu grasz od razu, a paczka zasobów z serwera dochodzi w trakcie gry." },
       { "tytul": "Szybsze kolejne konta", "opis": "Nowe konto bierze gotowe pliki gry i paczki zasobów z serwerów od pozostałych, zamiast robić i pobierać je od nowa." },
       { "tytul": "Płynniejszy launcher", "opis": "Zakładki, okienka i przełączniki poruszają się łagodnie." }
+    ]
+  },
+  {
+    "wersja": "2.14.2",
+    "data": "2026-12-24",
+    "zmiany": [
+      { "tytul": "Trzy mody mniej", "opis": "Perspektive, Simple Armor Hud i Heartistica nie pobierają się już same i znikną z gry. Kto je lubi, doda je w zakładce Dodaj z Modrinth." }
+    ]
+  },
+  {
+    "wersja": "2.14.1",
+    "data": "2026-12-24",
+    "zmiany": [
+      { "tytul": "Bez waypointa po śmierci", "opis": "Gra nie zaznacza już miejsca, w którym zginiesz, a zapisane wcześniej punkty śmierci znikną same." }
+    ]
+  },
+  {
+    "wersja": "2.14",
+    "data": "2026-12-24",
+    "zmiany": [
+      { "tytul": "Waypointy po Twojemu", "opis": "Kliknij Opcje w zakładce Waypointy i ustaw rozmiar pinezki i napisów, przezroczystość oraz to, z jak daleka je widać. Każdy waypoint może mieć swój kolor i słup światła." },
+      { "tytul": "Szybki waypoint", "opis": "Wciśnij U, żeby dodać waypoint tam, gdzie stoisz." }
+    ]
+  },
+  {
+    "wersja": "2.13",
+    "data": "2026-12-24",
+    "zmiany": [
+      { "tytul": "Waypointy w grze", "opis": "Wciśnij prawy Shift i wybierz Waypointy. Nazwij miejsce, wpisz koordynaty albo kliknij Tu stoję, a w świecie zobaczysz znacznik z nazwą i odległością. Każdy świat i serwer ma osobną listę." }
+    ]
+  },
+  {
+    "wersja": "2.12",
+    "data": "2026-12-24",
+    "zmiany": [
+      { "tytul": "Paczki zasobów i shadery", "opis": "W zakładce Mody znajdziesz je na Modrinth, dodasz, włączysz, zaktualizujesz i usuniesz. Do shaderów launcher proponuje mod Iris." },
+      { "tytul": "Mody z innego launchera", "opis": "Przenieś z innego launchera kopiuje teraz także mody. Mody w innej wersji gry launcher zamienia na pasujące i pisze, które zostały." }
     ]
   },
   {
