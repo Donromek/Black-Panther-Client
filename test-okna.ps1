@@ -5,7 +5,7 @@ function Log($t) { "$(Get-Date -Format 'HH:mm:ss.fff') $t" | Out-File "$out\log.
 $errs = $null
 [void][Management.Automation.Language.Parser]::ParseFile("$PSScriptRoot\BlackPanther.ps1", [ref]$null, [ref]$errs)
 Log "Skladnia: bledow $($errs.Count)"; foreach ($e in $errs) { Log $e.ToString() }
-Add-Type -OutputAssembly "$env:TEMP\t-$PID.dll" -TypeDefinition @"
+Add-Type -TypeDefinition @"
 using System; using System.Collections.Generic; using System.Diagnostics; using System.IO; using System.Net; using System.Net.Sockets; using System.Runtime.InteropServices; using System.Text; using System.Threading;
 public static class T {
     [DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint a, uint b, IntPtr c, uint d);
@@ -16,10 +16,10 @@ public static class T {
     public static void Watch(Thread main, string file, int quiet) {
         Beat = DateTime.UtcNow.Ticks;
         var t = new Thread(() => { int dumps = 0; while (true) { Thread.Sleep(1000);
-            if (new TimeSpan(DateTime.UtcNow.Ticks - Interlocked.Read(ref Beat)).TotalSeconds < quiet + dumps) continue;
+            if (new TimeSpan(DateTime.UtcNow.Ticks - Interlocked.Read(ref Beat)).TotalSeconds < quiet + dumps * 3) continue;
             string text; try { main.Suspend(); try { text = new StackTrace(main, false).ToString(); } finally { main.Resume(); } } catch (Exception e) { text = e.ToString(); }
-            File.AppendAllText(file, "=== proba " + Say + " " + DateTime.Now.ToString("HH:mm:ss") + "\r\n" + text + "\r\n");
-            if (++dumps == 6) Process.GetCurrentProcess().Kill();
+            File.AppendAllText(file, "=== " + DateTime.Now.ToString("HH:mm:ss") + "\r\n" + text + "\r\n");
+            if (++dumps == 4) Process.GetCurrentProcess().Kill();
         } }); t.IsBackground = true; t.Start();
     }
     #pragma warning restore 618
@@ -40,9 +40,13 @@ public static class T {
     }
 }
 "@
-Add-Type -Path "$env:TEMP\t-$PID.dll"
 [void][T]::SystemParametersInfo(0x1043, 0, [IntPtr]1, 0)
 [T]::Serve(25599, 4, 20); [T]::Serve(25598, 212, 500)
+# launcher bez żadnych zmian: czy się włącza
+$p = Start-Process powershell.exe -PassThru -ArgumentList '-NoProfile -STA -ExecutionPolicy Bypass -File BlackPanther.ps1' -WorkingDirectory $PSScriptRoot -RedirectStandardError "$out\czysty-bledy.txt"
+Start-Sleep 15; $p.Refresh()
+Log "Launcher bez zmian: dziala=$(-not $p.HasExited) okno='$($p.MainWindowTitle)'"
+if (-not $p.HasExited) { [void]$p.CloseMainWindow(); if (-not $p.WaitForExit(8000)) { $p.Kill() } }
 # servers.dat z dwoma serwerami
 New-Item -ItemType Directory -Force "$PSScriptRoot\game" | Out-Null
 $m = New-Object IO.MemoryStream
@@ -70,19 +74,53 @@ $run = New-Object Windows.Threading.DispatcherTimer; $run.Interval = [TimeSpan]:
 $run.Add_Tick({ $run.Stop(); try {
     if ($script:asking) { Close-Dialog $false; [BpIcons]::Pause(300) }
     $win.Topmost = $true; [void]$win.Activate(); [void][T]::SetCursorPos(5, 5); [BpIcons]::Pause(300)
-    $settings.servers = [object[]]@([pscustomobject]@{ name = 'Nasz SMP'; address = '127.0.0.1:25599' }, [pscustomobject]@{ name = 'Survival PL'; address = '127.0.0.1:25598' }); Update-Servers; $serverCheck.next = [datetime]::MinValue
-    [BpIcons]::Pause(2500); Log 'Lista jest'
-    $w = $env:WARIANT; $row = if ($w -like 'serwer*') { $ui.ServerList.Children[0] } else { $ui.PickProfile }
-    $c = $row.PointToScreen((New-Object Windows.Point 150, 20))
-    foreach ($n in 1..12) {
-        [void][T]::SetCursorPos(5, 5); [BpIcons]::Pause(300)
-        if ($w -like '*bezfilmu') { $ui.Film.Pause() }
-        [void][T]::SetCursorPos($c.X, $c.Y); [BpIcons]::Pause(1200); [T]::Say = "$n"; [T]::Beat = [DateTime]::UtcNow.Ticks
-    }
-    $shown = ''; $stop = $ui.Film.Position.TotalSeconds; [BpIcons]::Pause(400); $held = $ui.Film.Position.TotalSeconds - $stop
-    if ($n -eq 12) { Screen "dymek-$w" }
-    [void][T]::SetCursorPos(5, 5); [BpIcons]::Pause(1000); $p1 = $ui.Film.Position.TotalSeconds; [BpIcons]::Pause(1000); $p2 = $ui.Film.Position.TotalSeconds
-    Log ("[$w] 12 razy OK; dymek widoczny=$shown, film w tym czasie +{0:N2} s, po zniknieciu dymka: film +{1:N2} s na sekunde" -f $held, ($p2 - $p1))
+    Snap '01-pusta-lista'
+    Later 700 { Snap '02-okienko'; $script:serverForm.FindName('name').Text = 'Nasz SMP'; $script:serverForm.FindName('address').Text = 'zly adres!'; Close-Dialog $true
+        Later 700 { Log "Zly adres: '$($script:serverForm.FindName('error').Text)'"; Snap '03-zly-adres'; $script:serverForm.FindName('address').Text = '127.0.0.1:25599'; Close-Dialog $true } }
+    Edit-Servers
+    Later 500 { $script:serverForm.FindName('name').Text = 'Survival PL'; $script:serverForm.FindName('address').Text = '127.0.0.1:25598'; Close-Dialog $true }
+    Edit-Servers
+    Later 500 { Press $script:serverForm.FindName('picks').Children[0]; [BpIcons]::Pause(100); Snap '04-wybrany-z-gry'; Close-Dialog $true }
+    Edit-Servers
+    Log "Zapisane: $(([IO.File]::ReadAllText($settingsFile) | ConvertFrom-Json).servers | ForEach-Object { "$($_.name)=$($_.address)" })"
+    [BpIcons]::Pause(6500)
+    foreach ($s in Get-Servers) { $i = $serverInfo[$s.address]; Log "$($s.name): on=$($i.on) gracze=$($i.players)/$($i.max) ping=$($i.ms)" }
+    Snap '05-lista'
+    Over $ui.ServerList.Children[0] 150 20; Log "Kursor na serwerze: $($ui.ServerList.Children[0].IsMouseOver)"; Snap '06-dolacz'
+    [void][T]::SetCursorPos(5, 5)
+    Later 500 { Snap '07-edycja'; Press $script:serverForm.FindName('saved').Children[2].FindName('remove'); Log "Po usunieciu w okienku: $($script:serverDraft.Count)"; Close-Dialog $false }
+    Edit-Servers; Log "Anuluj zostawia: $(@(Get-Servers).Count)"
+    Show-Page 'Profiles'; Update-ProfileList; [BpIcons]::Pause(300); Snap '08-profile'
+    Log "Lista na innych stronach: $($ui.Servers.Visibility)"
+    # przygotowanie gry tak jak po Graj
+    Show-Page 'Play'; Initialize-GameDir; $info = Get-LaunchInfo; Log 'Gra pobrana'; Update-Mods; Log 'Mody Black Panther sa'; try { Install-Switcher; Log 'Mod do logowania jest' } catch { Log "Mod do logowania: $($_.Exception.Message)" }
+    Log "Mod serwerow w grze: $(Test-Path "$game\mods\BlackPanther-Serwery-1.0.0.jar")"
+    # eksport i ponowne wczytanie
+    New-Item -ItemType Directory -Force "$game\config" | Out-Null; 'nie do paczki' | Out-File "$game\config\konto.json"
+    $done = Export-Profile $current "$runtime\test.mrpack"; Log "Eksport: linki=$($done.links) pliki=$($done.own) rozmiar=$([int]((Get-Item "$runtime\test.mrpack").Length / 1KB)) KB"
+    $zip = [IO.Compression.ZipFile]::OpenRead("$runtime\test.mrpack"); Log "W paczce: $(($zip.Entries | ForEach-Object { $_.FullName }) -join ', ')"; $zip.Dispose()
+    $pack = Read-Pack "$runtime\test.mrpack"; Log "Wczytana: $($pack.name) / $($pack.minecraft) / $($pack.loader) $($pack.loaderVersion) / plikow $($pack.files.Count)"
+    New-Item -ItemType Directory -Force "$runtime\import" | Out-Null; Install-PackFiles $pack "$runtime\import"
+    $a = @(Get-ChildItem "$game\mods" -Filter *.jar | ForEach-Object Name | Sort-Object); $b = @(Get-ChildItem "$runtime\import\mods" -Filter *.jar | ForEach-Object Name | Sort-Object)
+    Log "Po imporcie te same mody: $(($a -join '|') -eq ($b -join '|')) ($($a.Count) i $($b.Count))"
+    # gra bez logowania: ma czekac i nie wchodzic na serwer
+    $mesa = "$env:RUNNER_TEMP\mesa\x64"; if (Test-Path $mesa) { Copy-Item "$mesa\*.dll" (Split-Path $java) -Force; Log 'Programowe OpenGL dodane' }
+    "onboardAccessibility:false`nskipMultiplayerWarning:true`nlang:pl_pl`nrenderDistance:2" | Out-File "$game\options.txt" -Encoding ascii
+    $script:join = @(Get-Servers)[0]
+    $g = Start-Game $info; $script:join = $null; $limit = (Get-Date).AddSeconds(200)
+    Wait-Until { $g.Refresh(); $g.HasExited -or (Get-Date) -gt $limit -or $g.MainWindowHandle -ne 0 }
+    Log "Okno gry: '$($g.MainWindowTitle)' zamknieta=$($g.HasExited)"; $win.Topmost = $false; $win.WindowState = 'Minimized'; $n = 0
+    $limit = (Get-Date).AddSeconds(100); while ((Get-Date) -lt $limit -and -not $g.HasExited) { [BpIcons]::Pause(4000); $n++; Screen ('gra-bez-konta-{0:00}' -f $n) }
+    Log "Bez logowania wejsc na serwer: $(@([T]::Seen -match 'WEJSCIE').Count)"
+    if (-not $g.HasExited) { $g.Kill(); $g.WaitForExit() }
+    Copy-Item "$game\logs\latest.log" "$out\gra-1.log" -ErrorAction SilentlyContinue
+    # prawdziwe klikniecie serwera; zmyslony dlugi klucz udaje zalogowane konto na tej maszynie
+    $win.WindowState = 'Normal'; $env:BP_KEY = 'x' * 200
+    Later 2500 { Snap '09-laczenie' }
+    Later 9000 { Snap '10-laczenie' }
+    Log 'Klikam serwer'
+    Press $ui.ServerList.Children[0]
+    Log "Launcher zamkniety po starcie gry: $($script:closed), status: $($ui.Status.Text)"
   } catch { Log "BLAD: $($_.Exception.Message) @ $($_.InvocationInfo.PositionMessage)" } finally { if (-not $script:closed) { $win.Close() } } }); $run.Start()
 
 '@
@@ -92,28 +130,12 @@ if (-not $code.Contains($mark) -or -not $code.Contains($key)) { Log 'Brak miejsc
 $code = $code.Replace($mark, $probe + $mark).Replace($key, 'auth_access_token = $(if ($env:BP_KEY) { $env:BP_KEY } else { "0" })')
 [IO.File]::WriteAllText("$PSScriptRoot\BlackPanther-test.ps1", $code, (New-Object Text.UTF8Encoding $true))
 $Error.Clear()
-if ($env:WARIANT -like 'stare*') { $f = "$PSScriptRoot\BlackPanther-test.ps1"; $old = [IO.File]::ReadAllText($f).Replace('DispatcherTimer(DispatcherPriority.Normal)', 'DispatcherTimer(DispatcherPriority.Background)'); [IO.File]::WriteAllText($f, $old, (New-Object Text.UTF8Encoding $true)) }
-Add-Type -AssemblyName PresentationFramework, WindowsBase
-Add-Type -ReferencedAssemblies WindowsBase, ([T].Assembly.Location) -TypeDefinition @"
-using System; using System.IO; using System.Threading; using System.Windows.Threading;
-public static class D {
-    // gdy test stanie: które priorytety kolejki jeszcze działają i czy pomaga ruch myszki
-    public static void Watch(Dispatcher d, string file, string name) {
-        T.Beat = DateTime.UtcNow.Ticks;
-        var t = new Thread(() => { while (true) { Thread.Sleep(500);
-            long was = Interlocked.Read(ref T.Beat); if (new TimeSpan(DateTime.UtcNow.Ticks - was).TotalSeconds < 14) continue;
-            string s = "[" + name + "] stoi po probie " + T.Say + ": ";
-            foreach (var p in new[] { DispatcherPriority.Send, DispatcherPriority.Normal, DispatcherPriority.Render, DispatcherPriority.Input, DispatcherPriority.Background }) {
-                var o = d.BeginInvoke(p, new Action(() => { })); s += p + "=" + (o.Wait(TimeSpan.FromSeconds(1.5)) == DispatcherOperationStatus.Completed ? "tak " : "NIE ");
-            }
-            T.SetCursorPos(5, 5); Thread.Sleep(4000);
-            s += "| po zjechaniu myszka rusza=" + (Interlocked.Read(ref T.Beat) != was);
-            File.AppendAllText(file, s + "\r\n");
-            if (Interlocked.Read(ref T.Beat) == was) System.Diagnostics.Process.GetCurrentProcess().Kill();
-        } }); t.IsBackground = true; t.Start();
-    }
-}
-"@
-[D]::Watch([Windows.Threading.Dispatcher]::CurrentDispatcher, "$out\kolejka.txt", $env:WARIANT)
+[T]::Watch([Threading.Thread]::CurrentThread, "$out\stos.txt", 330)
 try { . "$PSScriptRoot\BlackPanther-test.ps1" } catch { Log "WYJATEK: $($_.Exception.Message) @ $($_.InvocationInfo.PositionMessage)" }
 Log "Bledy PowerShella: $($Error.Count)"; foreach ($e in $Error | Select-Object -First 15) { Log " - $($e.Exception.Message) @ $($e.InvocationInfo.ScriptLineNumber): $("$($e.InvocationInfo.Line)".Trim())" }
+$limit = (Get-Date).AddSeconds(150); while ((Get-Date) -lt $limit -and -not ([T]::Seen -match 'WEJSCIE')) { Start-Sleep 2 }
+Start-Sleep 2; Screen 'gra-wejscie'
+Log "Po zalogowaniu wejsc na serwer: $(@([T]::Seen -match 'WEJSCIE').Count)"
+[T]::Seen | Select-Object -Last 12 | ForEach-Object { Log "  $_" }
+Copy-Item "$PSScriptRoot\game\logs\latest.log" "$out\gra-2.log" -ErrorAction SilentlyContinue
+Get-Process javaw -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$PSScriptRoot\*" } | Stop-Process -Force
