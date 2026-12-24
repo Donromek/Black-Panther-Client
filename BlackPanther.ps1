@@ -351,7 +351,7 @@ public static class BpServers {
         return all.ToArray();
     }
     public class World { public string Name, Path, Version; public long Size; }
-    public class Folder { public string Path; public World[] Worlds; public string[] Packs; public long PackSize; public int Servers; public bool Options; public DateTime Used; }
+    public class Folder { public string Path; public World[] Worlds; public string[] Packs; public long PackSize; public int Servers, Mods; public long ModSize; public bool Options; public DateTime Used; }
     // Co da się przenieść z podanych folderów gry. Foldery, w których nic nie ma, pomija.
     public static Task<Folder[]> Look(string[] paths) {
         return Task.Factory.StartNew(() => {
@@ -375,8 +375,12 @@ public static class BpServers {
         }
         try { foreach (var e in Entries(File.ReadAllBytes(path + "\\servers.dat"), out x, out y)) if (e.Key != "") f.Servers++; } catch (Exception) { f.Servers = 0; }
         if (f.Options) { var changed = File.GetLastWriteTime(path + "\\options.txt"); if (changed > f.Used) f.Used = changed; }
+        if (Directory.Exists(path + "\\mods")) foreach (var mod in new DirectoryInfo(path + "\\mods").GetFiles()) {
+            if (!mod.Name.EndsWith(".jar", StringComparison.OrdinalIgnoreCase) && !mod.Name.EndsWith(".jar.disabled", StringComparison.OrdinalIgnoreCase)) continue;
+            f.Mods++; f.ModSize += mod.Length; if (mod.LastWriteTime > f.Used && !f.Options) f.Used = mod.LastWriteTime;
+        }
         f.Worlds = worlds.ToArray(); f.Packs = packs.ToArray();
-        return worlds.Count + packs.Count + f.Servers > 0 || f.Options ? f : null;
+        return worlds.Count + packs.Count + f.Servers + f.Mods > 0 || f.Options ? f : null;
     }
     static long Weigh(string dir) {
         long sum = 0;
@@ -1720,8 +1724,8 @@ function Initialize-GameDir {
 }
 
 # ---------------------------------------------------------------- przenosiny z innych launcherów
-# Kopiujemy tylko światy, paczki, ustawienia gry i listę serwerów. Reszta zostaje, bo obok leżą zapisane konta.
-function Test-GameFolder($path) { foreach ($n in 'saves', 'resourcepacks', 'options.txt', 'servers.dat') { if (Test-Path -LiteralPath "$path\$n") { return $true } }; return $false }
+# Kopiujemy tylko światy, mody, paczki, ustawienia gry i listę serwerów. Reszta (także config) zostaje, bo leżą tam zapisane konta.
+function Test-GameFolder($path) { foreach ($n in 'saves', 'mods', 'resourcepacks', 'options.txt', 'servers.dat') { if (Test-Path -LiteralPath "$path\$n") { return $true } }; return $false }
 # Folder gry w podanym miejscu: ono samo albo podfolder, w którym trzymają go Prism, MultiMC i GDLauncher
 function Get-InnerGame($path) {
     foreach ($p in "$path\.minecraft", "$path\minecraft", "$path\instance", "$path\game", $path) { if (Test-GameFolder $p) { return $p } }
@@ -1798,21 +1802,162 @@ function Copy-Folder($from, $to, $files) {
     try { Wait-Until { $p.HasExited } } catch { if (-not $p.HasExited) { $p.Kill(); $p.WaitForExit() }; throw }
     if ($p.ExitCode -ge 8) { throw "Nie udało się skopiować: $(Split-Path -Leaf $from) (kod $($p.ExitCode)). Nic nie zostało zmienione." }
 }
-# $want: worlds, packs, options, servers. Wszystko powstaje obok, w folderze tymczasowym, a do profilu trafia dopiero gotowe.
+# Warunek wersji gry z fabric.mod.json, np. ">=1.21.9 <1.22" albo "1.21.x". $null, gdy nie da się go odczytać.
+function Test-GameRange($rule) {
+    if ($current.minecraft -notmatch '^\d+(\.\d+)+$') { return $null }
+    $full = { param($v) $n = @($v.Split('.') | ForEach-Object { [int]$_ }) + 0, 0, 0; [version]"$($n[0]).$($n[1]).$($n[2])" }
+    $mc = & $full $current.minecraft
+    $unknown = $false
+    foreach ($option in @($rule)) {
+        $ok = $true
+        foreach ($part in ([string]$option).Trim() -split '\s+') {
+            if ($part -notmatch '^(>=|<=|>|<|=|~|\^)?(\d{1,6}(?:\.\d{1,6}){0,2})(\.[xX*])?(-[\w\.\-]*)?$') { $ok = $null; break }
+            $sign = $Matches[1]; $v = & $full $Matches[2]; $any = $Matches[3]
+            $fits = if ($any) { "$mc.".StartsWith("$($Matches[2]).") } else { switch ($sign) {
+                '>=' { $mc -ge $v } '<=' { $mc -le $v } '>' { $mc -gt $v } '<' { $mc -lt $v }
+                '~' { $mc -ge $v -and $mc.Major -eq $v.Major -and $mc.Minor -eq $v.Minor }
+                '^' { $mc -ge $v -and $mc.Major -eq $v.Major }
+                default { $mc -eq $v }
+            } }
+            if (-not $fits) { $ok = $false; break }
+        }
+        if ($ok) { return $true }
+        if ($null -eq $ok) { $unknown = $true }
+    }
+    if ($unknown) { return $null }
+    return $false
+}
+# Czy mod spoza Modrinth pasuje do profilu. $null, gdy autor tego nie zapisał w pliku.
+function Test-ModFits($path) {
+    if ($current.loader -notin 'fabric', 'quilt') { return $null }
+    try {
+        $zip = [IO.Compression.ZipFile]::OpenRead($path)
+        try {
+            $entry = $zip.GetEntry('fabric.mod.json')
+            if (-not $entry) { return $false }
+            $reader = New-Object IO.StreamReader $entry.Open()
+            try { $rule = ($reader.ReadToEnd() | ConvertFrom-Json).depends.minecraft } finally { $reader.Dispose() }
+        } finally { $zip.Dispose() }
+    } catch { return $null }
+    if (-not $rule -or @($rule) -contains '*') { return $null }
+    return Test-GameRange $rule
+}
+# Co zrobić z modami z innego launchera: które skopiować, które pobrać w wersji dla tego profilu, a których się nie da.
+# Mod bez swojej biblioteki zatrzymałby start gry, więc taki też zostaje.
+function Get-ModPlan($folder) {
+    Set-Status 'Sprawdzam mody na Modrinth...'
+    $files = @(Get-ChildItem -LiteralPath "$folder\mods" -File | Where-Object { $_.Name -match '\.jar(\.disabled)?$' } | Sort-Object { $_.Name -like '*.disabled' }, Name)
+    $sums = @(Get-Hashes $files)
+    $mine = @(Get-ModFiles); $mineSums = @(Get-Hashes $mine)
+    [void](Update-ModInfo (@($sums) + $mineSums))
+    $found = @{}
+    foreach ($part in Get-Chunks @($sums | Where-Object { $_ } | Select-Object -Unique) 200) {
+        foreach ($v in (Invoke-Web "$modrinth/version_files" @{ hashes = $part; algorithm = 'sha1' }).PSObject.Properties) { $found[$v.Name] = $v.Value }
+    }
+    # projekt z Modrinth albo identyfikator moda -> już jest w profilu
+    $have = @{}
+    foreach ($sum in $mineSums) { if ($known[$sum]) { $have[$known[$sum].project] = $true } }
+    foreach ($f in $mine) { $id = Get-ModId $f.FullName; if ($id) { $have["id:$id"] = $true } }
+    if ($current.client -and (Test-Path -LiteralPath "$root\mods.json")) {
+        $pack = [IO.File]::ReadAllText("$root\mods.json") | ConvertFrom-Json
+        foreach ($m in Get-PackMods $pack) { $have["id:$($m.id)"] = $true; if ($m.url -match '/data/(\w+)/versions/') { $have[$Matches[1]] = $true } }
+        foreach ($id in @($pack.replaced) + @(Get-OwnJars | ForEach-Object { Get-ModId $_.FullName })) { if ($id) { $have["id:$id"] = $true } }
+    }
+    $loaders = @(Get-ModLoaders)
+    $here = 0; $missing = New-Object Collections.ArrayList; $pick = [ordered]@{}; $old = @{}; $other = @(); $same = 0; $all = 0
+    for ($i = 0; $i -lt $files.Count; $i++) {
+        if ($i % 8 -eq 0) { Update-Window }
+        $v = $found[$sums[$i]]; $id = Get-ModId $files[$i].FullName
+        $item = [pscustomobject]@{ file = $files[$i]; version = $v; id = $id; sum = $sums[$i]; from = $true; off = $files[$i].Name -like '*.disabled'
+            title = $(if ($known[$sums[$i]]) { $known[$sums[$i]].title } else { (Get-ModMeta $files[$i] $sums[$i]).title }) }
+        $fits = $v -and $v.game_versions -contains $current.minecraft -and @($v.loaders | Where-Object { $loaders -contains $_ })
+        if ($v) { $all++; if ($fits) { $same++ } }
+        if (($v -and $have[$v.project_id]) -or ($id -and $have["id:$id"])) { $here++; continue }
+        if ($fits) {
+            $have[$v.project_id] = $true; if ($id) { $have["id:$id"] = $true }
+            $pick[$v.project_id] = $item
+        } elseif ($v) { $old[$sums[$i]] = $item } else { $other += $item }
+    }
+    # mody w innej wersji: szukamy wydania dla tego profilu
+    foreach ($types in @('release'), @('release', 'beta', 'alpha')) {
+        # niestabilne tylko dla kogoś, kto już takiej używał
+        $ask = @($old.Keys | Where-Object { $types.Count -eq 1 -or $old[$_].version.version_type -ne 'release' })
+        foreach ($part in Get-Chunks $ask 200) {
+            $answer = Invoke-Web "$modrinth/version_files/update" @{ hashes = $part; algorithm = 'sha1'; loaders = $loaders; game_versions = @($current.minecraft); version_types = $types }
+            foreach ($v in $answer.PSObject.Properties) {
+                $item = $old[$v.Name]; $old.Remove($v.Name)
+                if (-not $item) { continue }
+                if ($have[$v.Value.project_id] -or ($item.id -and $have["id:$($item.id)"])) { $here++; continue }
+                $have[$v.Value.project_id] = $true; if ($item.id) { $have["id:$($item.id)"] = $true }
+                $item.version = $v.Value; $item.from = $false
+                $pick[$v.Value.project_id] = $item
+            }
+        }
+    }
+    foreach ($item in $old.Values) { if ($have[$item.version.project_id]) { $here++ } else { [void]$missing.Add($item.title) } }
+    # Mod spoza Modrinth bierzemy, gdy sam podaje pasującą wersję gry albo gdy cały tamten profil jest w tej samej wersji
+    foreach ($item in $other) {
+        if ($item.id -and $have["id:$($item.id)"]) { $here++; continue }
+        $fits = Test-ModFits $item.file.FullName
+        if ($fits -or ($null -eq $fits -and $all -ge 3 -and $same / $all -ge 0.7)) {
+            if ($item.id) { $have["id:$($item.id)"] = $true }
+            $pick["plik:$($item.file.Name)"] = $item
+        } else { [void]$missing.Add($item.title) }
+    }
+    # biblioteki; usunięcie jednego moda może zabrać podstawę innemu, więc sprawdzamy do skutku
+    $answers = @{}
+    do {
+        $again = $false
+        foreach ($key in @($pick.Keys)) {
+            $item = $pick[$key]
+            if (-not $item -or $item.off) { continue }
+            foreach ($d in $item.version.dependencies | Where-Object { $_.dependency_type -eq 'required' }) {
+                $project = $d.project_id
+                if (-not $project -and $d.version_id) {
+                    if (-not $answers[$d.version_id]) { $answers[$d.version_id] = (Invoke-Web "$modrinth/version/$($d.version_id)").project_id }
+                    $project = $answers[$d.version_id]
+                }
+                if (-not $project -or ($pick.Contains($project) -and -not $pick[$project].off) -or ($have[$project] -and -not $pick.Contains($project))) { continue }
+                # wyłączona biblioteka włączonego moda i tak musi działać
+                if ($pick.Contains($project)) { $pick[$project].off = $false; $again = $true; continue }
+                if (-not $answers.ContainsKey($project)) { $answers[$project] = Get-ModVersion $project }
+                if ($answers[$project]) {
+                    $pick[$project] = [pscustomobject]@{ file = $null; version = $answers[$project]; id = ''; sum = ''; from = $false; off = $false; title = $answers[$project].name }
+                    $have[$project] = $true
+                } else {
+                    $pick.Remove($key); $have.Remove($key); [void]$missing.Add($item.title)
+                }
+                $again = $true
+                if (-not $answers[$project]) { break }
+            }
+        }
+    } while ($again)
+    return [pscustomobject]@{ items = @($pick.Values); here = $here; missing = @($missing | Sort-Object -Unique) }
+}
+
+# $want: worlds, mods, packs, options, servers. Wszystko powstaje obok, w folderze tymczasowym, a do profilu trafia dopiero gotowe.
 function Copy-Game($source, $want) {
     $data = $source.data
     $worlds = @(if ($want.worlds) { $data.Worlds | Where-Object { -not (Test-Newer $_) } })
     $packs = @(if ($want.packs) { $data.Packs | Where-Object { -not (Test-Path -LiteralPath "$game\$_") } })
     foreach ($w in $worlds) { if ([BpServers]::InUse($w.Path)) { throw "Świat $($w.Name) jest teraz otwarty w innej grze. Wyjdź z niego i spróbuj ponownie." } }
-    $size = [long]($worlds | Measure-Object Size -Sum).Sum + $(if ($packs) { $data.PackSize } else { 0 })
+    $mods = if ($want.mods) { Get-ModPlan $data.Path }
+    $size = [long]($worlds | Measure-Object Size -Sum).Sum + $(if ($packs) { $data.PackSize } else { 0 }) + $(if ($mods) { 2 * $data.ModSize } else { 0 })
     $drive = New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($game))
     if ($drive.AvailableFreeSpace -lt $size + 500MB) { throw "Na dysku $($drive.Name) jest za mało miejsca. Potrzeba $(Format-Size ($size + 500MB)), a wolne jest $(Format-Size $drive.AvailableFreeSpace)." }
-    $done = [pscustomobject]@{ worlds = @(); packs = 0; same = $(if ($want.packs) { $data.Packs.Count - $packs.Count } else { 0 }); servers = 0; options = $false; problems = @() }
+    $done = [pscustomobject]@{ worlds = @(); packs = 0; same = $(if ($want.packs) { $data.Packs.Count - $packs.Count } else { 0 }); servers = 0; options = $false; problems = @(); mods = 0; swapped = 0; here = [int]$mods.here; missing = @($mods.missing | Where-Object { $_ }) }
     $stage = "$game\.przenosiny"
     if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
     $steps = [Math]::Max(1, $worlds.Count + $packs.Count); $step = 0
     $ui.Progress.Value = 0; $ui.Progress.Visibility = 'Visible'
     try {
+        if ($mods.items) {
+            $local = @($mods.items | Where-Object { $_.from } | ForEach-Object { $_.file.Name })
+            foreach ($part in Get-Chunks $local 20) { Set-Status 'Kopiuję mody...'; Copy-Folder "$($data.Path)\mods" "$stage\mods" $part }
+            $fetch = New-Object BpFetcher "$stage\mods"
+            foreach ($item in $mods.items | Where-Object { -not $_.from }) { $f = Get-PrimaryFile $item.version; $fetch.Add($f.url, $f.filename, $f.hashes.sha1, $f.size) }
+            if ($fetch.Total) { Wait-Fetch $fetch 'Pobieram mody'; $ui.Progress.Value = 0; $ui.Progress.Visibility = 'Visible' }
+        }
         foreach ($w in $worlds) {
             Set-Status "Kopiuję świat $($w.Name) ($(Format-Size $w.Size))..."
             Copy-Folder $w.Path "$stage\saves\$($w.Name)"
@@ -1847,6 +1992,22 @@ function Copy-Game($source, $want) {
         foreach ($item in $packs) {
             [void][IO.Directory]::CreateDirectory("$game\$(Split-Path -Parent $item)")
             if (Test-Path -LiteralPath "$stage\$item") { Move-Item -LiteralPath "$stage\$item" -Destination "$game\$item"; $done.packs++ }
+        }
+        if ($mods.items) {
+            [void][IO.Directory]::CreateDirectory("$game\mods")
+            $ids = @{}
+            foreach ($f in Get-ModFiles) { $id = Get-ModId $f.FullName; if ($id) { $ids[$id] = $true } }
+            foreach ($item in $mods.items) {
+                $source = if ($item.from) { "$stage\mods\$($item.file.Name)" } else { "$stage\mods\$((Get-PrimaryFile $item.version).filename)" }
+                $name = (Split-Path -Leaf $source) -replace '\.disabled$', ''
+                if (-not (Test-Path -LiteralPath $source)) { $done.missing += $item.title; continue }
+                $id = Get-ModId $source
+                # ta sama biblioteka mogła już leżeć w profilu pod inną nazwą
+                if (($id -and $ids[$id]) -or (Test-Path -LiteralPath "$game\mods\$name") -or (Test-Path -LiteralPath "$game\mods\$name.disabled")) { $done.here++; continue }
+                Move-Item -LiteralPath $source -Destination "$game\mods\$name$(if ($item.off) { '.disabled' })"
+                if ($id) { $ids[$id] = $true }
+                $done.mods++; if (-not $item.from) { $done.swapped++ }
+            }
         }
         $stamp = Get-Date -Format 'yyyy-MM-dd-HHmmss'
         if ($want.servers) {
@@ -2169,12 +2330,184 @@ function Update-UserMods($sums) {
     } finally { Hide-Work }
     Set-Done $(if ($list.Count -eq 1) { "Zaktualizowano $($list[0].title) do wersji $($list[0].to)." } else { "Zaktualizowano mody: $($list.Count)." })
 }
+# ---------------------------------------------------------------- paczki zasobów i shadery
+$addKind = 'mod'     # co pokazuje zakładka Mody: mod, resourcepack albo shader
+$kinds = @{
+    resourcepack = @{ folder = 'resourcepacks'; loaders = @('minecraft'); yours = 'Twoje paczki'; none = 'Nie masz jeszcze paczek zasobów. Znajdziesz je w zakładce Dodaj z Modrinth.'; what = 'Paczki' }
+    shader = @{ folder = 'shaderpacks'; loaders = @('iris'); yours = 'Twoje shadery'; none = 'Nie masz jeszcze shaderów. Znajdziesz je w zakładce Dodaj z Modrinth.'; what = 'Shadery' }
+}
+function Get-Packs($kind) {
+    $dir = "$game\$($kinds[$kind].folder)"
+    if (-not (Test-Path -LiteralPath $dir)) { return }
+    foreach ($f in Get-ChildItem -LiteralPath $dir) {
+        if ($f.PSIsContainer) { if (Test-Path -LiteralPath "$($f.FullName)\$(if ($kind -eq 'shader') { 'shaders' } else { 'pack.mcmeta' })") { $f } }
+        elseif ($f.Extension -eq '.zip') { $f }
+    }
+}
+# Minecraft przed 1.13 zapisuje w options.txt same nazwy plików, nowszy dodaje przed nimi "file/"
+function Get-PackMark { if ($current.minecraft -match '^1\.(\d+)' -and [int]$Matches[1] -lt 13) { '' } else { 'file/' } }
+function Read-PackLine($lines, $key) {
+    $line = @($lines -match "^${key}:")[0]
+    if (-not $line) { return }
+    # osobne przypisanie, bo ConvertFrom-Json oddaje całą listę jako jeden element
+    try { $list = $line.Substring($key.Length + 1) | ConvertFrom-Json } catch { return }
+    $list
+}
+# Zmienia listę włączonych paczek. $false, gdy gra nie ma jeszcze swoich ustawień.
+function Edit-PackLines([scriptblock]$change) {
+    $file = "$game\options.txt"
+    if (-not (Test-Path -LiteralPath $file)) { return $false }
+    $lines = @([IO.File]::ReadAllLines($file))
+    foreach ($key in 'resourcePacks', 'incompatibleResourcePacks') {
+        $new = @(& $change @(Read-PackLine $lines $key))
+        $text = "${key}:" + $(if ($new) { ConvertTo-Json -InputObject ([object[]]$new) -Compress } else { '[]' })
+        $lines = @($lines -notmatch "^${key}:") + $text
+    }
+    [IO.File]::WriteAllLines($file, [string[]]$lines, $utf8)
+    return $true
+}
+# Ustawienia Irisa to plik .properties: znaki spoza ASCII są w nim zapisane jako \uXXXX
+function Read-Iris {
+    $all = [ordered]@{}
+    if (Test-Path -LiteralPath "$game\config\iris.properties") {
+        foreach ($line in [IO.File]::ReadAllLines("$game\config\iris.properties")) {
+            if ($line -match '^\s*([^#!=\s][^=]*?)\s*=\s*(.*)$') { $key = $Matches[1]; $all[$key] = [regex]::Replace($Matches[2], '\\(u[0-9a-fA-F]{4}|.)', { param($m) $c = $m.Groups[1].Value; if ($c.Length -eq 5) { [string][char][Convert]::ToInt32($c.Substring(1), 16) } else { $c } }) }
+        }
+    }
+    return $all
+}
+function Write-Iris($name, $on) {
+    $all = Read-Iris
+    if ($on) { $all['shaderPack'] = $name }
+    $all['enableShaders'] = if ($on) { 'true' } else { 'false' }
+    $lines = foreach ($key in $all.Keys) {
+        "$key=" + (-join ([string]$all[$key]).ToCharArray().ForEach({ if ($_ -in '\', ':', '=', '#', '!') { "\$_" } elseif ([int]$_ -lt 32 -or [int]$_ -gt 126) { '\u{0:X4}' -f [int]$_ } else { "$_" } }))
+    }
+    [void][IO.Directory]::CreateDirectory("$game\config")
+    [IO.File]::WriteAllLines("$game\config\iris.properties", [string[]]@($lines), $utf8)
+}
+function Get-ActivePacks($kind) {
+    if ($kind -eq 'shader') { $iris = Read-Iris; if ($iris['enableShaders'] -eq 'true' -and $iris['shaderPack']) { $iris['shaderPack'] }; return }
+    if (-not (Test-Path -LiteralPath "$game\options.txt")) { return }
+    foreach ($n in Read-PackLine ([IO.File]::ReadAllLines("$game\options.txt")) 'resourcePacks') { $n -replace '^file/', '' }
+}
+# Włącza albo wyłącza paczkę. $false, gdy trzeba to zrobić w grze.
+function Set-Pack($kind, $name, [bool]$on) {
+    if ($kind -eq 'shader') { Write-Iris $name $on; return $true }
+    $entry = "$(Get-PackMark)$name"
+    # wpis na obu listach: paczkę dla innej wersji gra bez tego by wyłączyła, a zbędny wpis sama usuwa
+    return Edit-PackLines { param($list) @($list | Where-Object { $_ -and $_ -ne $entry }) + @(if ($on) { $entry }) }
+}
+# Shadery działają dopiero z modem Iris (na Forge z jego odpowiednikiem Oculus)
+function Add-Iris {
+    $files = @(Get-ModFiles)
+    $sums = @(Get-Hashes $files)
+    $names = @(for ($i = 0; $i -lt $files.Count; $i++) { if ($files[$i].Name -match '^(iris-(fabric|neoforge|quilt|mc|\d)|oculus|optifine)' -or ($known[$sums[$i]] -and $known[$sums[$i]].slug -in 'iris', 'oculus')) { $files[$i].Name } })
+    if ($names -like '*.jar') { return $true }
+    if ($names) { throw 'Mod Iris jest wyłączony. Włącz go na liście Twoje mody, bo bez niego gra nie pokaże shaderów.' }
+    $title = if ($current.loader -eq 'forge') { 'Oculus' } else { 'Iris' }
+    if (-not (Confirm-Action "Bez niego gra nie pokaże shaderów. Launcher pobierze go z Modrinth razem z tym, czego potrzebuje." "Dodaj $title" 'Nie teraz' "Shadery potrzebują moda $title")) { return $false }
+    Add-Mod $title.ToLower() $title
+    return $true
+}
+function Get-PackVersion($kind, $project) {
+    $url = "$modrinth/project/$([Uri]::EscapeDataString($project))/version?loaders=$(ConvertTo-Query $kinds[$kind].loaders)&game_versions=$(ConvertTo-Query $current.minecraft)"
+    return @(Invoke-Web $url | Sort-Object { $_.version_type -ne 'release' }, { - ([DateTime]$_.date_published).Ticks })[0]
+}
+function Get-PackZip($version) {
+    $file = @(@($version.files | Where-Object { $_.primary }) + @($version.files))[0]
+    if ($file.filename -notmatch '^[^\\/:*?"<>|]+\.zip$' -or $file.url -notlike 'https://cdn.modrinth.com/*') { throw "Modrinth podał nietypowy plik: $($file.filename)" }
+    return $file
+}
+# Pobiera paczki i dopiero gotowe wkłada do folderu. $replace: projekt -> stary plik, który odkładamy do paczki-zastapione.
+function Install-Packs($kind, $versions, $replace = @{}) {
+    $folder = $kinds[$kind].folder; $stage = "$runtime\paczki"
+    $fetch = New-Object BpFetcher $stage
+    foreach ($v in $versions) { $f = Get-PackZip $v; $fetch.Add($f.url, "$($v.project_id)/$($f.filename)", $f.hashes.sha1, $f.size) }
+    Wait-Fetch $fetch "Pobieram $($kinds[$kind].what.ToLower())"
+    [void][IO.Directory]::CreateDirectory("$game\$folder")
+    foreach ($v in $versions) {
+        $name = (Get-PackZip $v).filename; $old = $replace[$v.project_id]
+        foreach ($gone in @($old, $name | Where-Object { $_ -and (Test-Path -LiteralPath "$game\$folder\$_") } | Select-Object -Unique)) {
+            [void][IO.Directory]::CreateDirectory("$game\paczki-zastapione")
+            $away = "$game\paczki-zastapione\$gone"
+            if (Test-Path -LiteralPath $away) { Remove-Item -LiteralPath $away -Recurse -Force }
+            Move-Item -LiteralPath "$game\$folder\$gone" -Destination $away
+        }
+        Move-Item -LiteralPath "$stage\$($v.project_id)\$name" -Destination "$game\$folder\$name"
+        if (-not $old -or $old -eq $name) { continue }
+        # nowa wersja ma inną nazwę pliku, a ma zostać włączona i z ustawieniami gracza
+        if ($kind -eq 'shader') {
+            if ((Test-Path -LiteralPath "$game\$folder\$old.txt") -and -not (Test-Path -LiteralPath "$game\$folder\$name.txt")) { Move-Item -LiteralPath "$game\$folder\$old.txt" -Destination "$game\$folder\$name.txt" }
+            if ((Get-ActivePacks 'shader') -eq $old) { Write-Iris $name $true }
+        } else { [void](Edit-PackLines { param($list) foreach ($n in $list) { if ($n -in $old, "file/$old") { $n.Substring(0, $n.Length - $old.Length) + $name } else { $n } } }) }
+    }
+    Remove-Item -LiteralPath $stage -Recurse -Force
+}
+function Add-Pack($kind, $hit) {
+    if ($kind -eq 'shader' -and -not (Add-Iris)) { return $false }
+    $script:packOn = $false; $script:packNeeds = @()
+    Invoke-Busy {
+        Set-Status "Sprawdzam $($hit.title)..."
+        $version = Get-PackVersion $kind $hit.project_id
+        if (-not $version) { throw "$($hit.title) nie ma wersji dla Minecrafta $($current.minecraft)." }
+        Install-Packs $kind @($version)
+        $script:packOn = Set-Pack $kind (Get-PackZip $version).filename $true
+        $script:packNeeds = @($version.dependencies | Where-Object { $_.dependency_type -eq 'required' -and $_.project_id } | ForEach-Object { $_.project_id })
+        Set-Done $(if ($script:packOn) { "Dodano i włączono $($hit.title)." } else { "Dodano $($hit.title). Włączysz ją w grze: Opcje, Paczki zasobów." })
+    }
+    # część paczek działa dopiero z modem, np. animacje z Entity Model Features
+    if ($script:packNeeds -and $current.loader -ne 'vanilla') {
+        $have = @(Get-Hashes (Get-ModFiles) | ForEach-Object { if ($known[$_]) { $known[$_].project } })
+        $needs = @(Invoke-Web "$modrinth/projects?ids=$(ConvertTo-Query $script:packNeeds)" | Where-Object { $_.project_type -eq 'mod' -and $have -notcontains $_.id })
+        if ($needs -and (Confirm-Action "Bez nich $($hit.title) nie zadziała w pełni: $($needs.title -join ', ')." 'Dodaj mody' 'Nie teraz' 'Ta paczka potrzebuje modów')) { foreach ($p in $needs) { Add-Mod $p.id $p.title } }
+    }
+    return $true
+}
+function Get-PackUpdates { if ($updates["$game|$addKind"]) { $updates["$game|$addKind"] } else { @{} } }
+function Update-PackUpdates($kind) {
+    $key = "$game|$kind"; $found = @{}
+    $files = @(Get-Packs $kind | Where-Object { -not $_.PSIsContainer })
+    if ($files) {
+        $sums = @(Get-Hashes $files)
+        [void](Update-ModInfo $sums)
+        foreach ($part in Get-Chunks @($sums | Where-Object { $known[$_] } | Select-Object -Unique) 200) {
+            $answer = Invoke-Web "$modrinth/version_files/update" @{ hashes = $part; algorithm = 'sha1'; loaders = $kinds[$kind].loaders; game_versions = @($current.minecraft); version_types = @('release') }
+            foreach ($v in $answer.PSObject.Properties) {
+                $old = $known[$v.Name]
+                if ($v.Value.id -ne $old.version -and ([DateTime]$v.Value.date_published).ToUniversalTime() -gt ([DateTime]$old.date).ToUniversalTime()) { $found[$v.Name] = $v.Value }
+            }
+        }
+    }
+    $updates[$key] = $found
+}
+function Update-UserPacks($kind, $sums) {
+    $found = Get-PackUpdates
+    $files = @(Get-Packs $kind | Where-Object { -not $_.PSIsContainer })
+    $all = @(Get-Hashes $files)
+    $replace = @{}; $versions = @(); $list = @()
+    for ($i = 0; $i -lt $files.Count; $i++) {
+        $new = $found[$all[$i]]
+        if (-not $new -or $sums -notcontains $all[$i] -or $replace[$new.project_id]) { continue }
+        $replace[$new.project_id] = $files[$i].Name; $versions += $new
+        $list += [pscustomobject]@{ title = $known[$all[$i]].title; icon = $known[$all[$i]].icon; from = $known[$all[$i]].number; to = $new.version_number }
+    }
+    if (-not $versions -or -not (Confirm-Action 'Stare wersje zostaną w folderze paczki-zastapione.' 'Aktualizuj' 'Nie teraz' "Zaktualizować $($kinds[$kind].what.ToLower()) ($($list.Count))?" $list)) { return }
+    Show-Work "Aktualizuję $($kinds[$kind].what.ToLower())" $list
+    try { Invoke-Busy { Install-Packs $kind $versions $replace; Update-PackUpdates $kind } } finally { Hide-Work }
+    Set-Done "Zaktualizowano: $($list.Count)."
+}
 function Find-Project($type, $query, $offset) {
+    if ($type -eq 'curse') { return Invoke-Web "$curse/szukaj?offset=$offset&q=$([Uri]::EscapeDataString($query))" }
     $facets = @(, @("project_type:$type"))
     if ($type -eq 'mod') {
         $facets += , @("versions:$($current.minecraft)")
         $facets += , @(Get-ModLoaders | ForEach-Object { "categories:$_" })
         $facets += , @('client_side:required', 'client_side:optional', 'client_side:unknown')
+    }
+    if ($kinds[$type]) {
+        $facets += , @("versions:$($current.minecraft)")
+        if ($type -eq 'shader') { $facets += , @('categories:iris') }
     }
     $sort = if ($query) { 'relevance' } else { 'downloads' }
     $json = '[' + (($facets | ForEach-Object { '["' + ($_ -join '","') + '"]' }) -join ',') + ']'
@@ -2183,38 +2516,116 @@ function Find-Project($type, $query, $offset) {
 
 # ---------------------------------------------------------------- modpacki (.mrpack)
 $packHosts = 'cdn.modrinth.com', 'github.com', 'raw.githubusercontent.com', 'gitlab.com'
+# CurseForge wymaga klucza, a ten nie może leżeć w publicznym repo. Trzyma go nasz serwer, którego adres jest w config.json.
+$curse = if ([string]$cfg.curseforge -like 'https://*') { ([string]$cfg.curseforge).TrimEnd('/') }
+$curseHosts = 'edge.forgecdn.net', 'mediafilez.forgecdn.net', 'media.forgecdn.net'
 function Read-Pack($file) {
     try { $zip = [IO.Compression.ZipFile]::OpenRead($file) } catch { throw 'To nie jest plik .mrpack albo jest uszkodzony.' }
     try {
         $entry = $zip.GetEntry('modrinth.index.json')
-        if (-not $entry) { throw 'W tym pliku nie ma modpacka z Modrinth.' }
+        $foreign = if (-not $entry) { $zip.GetEntry('manifest.json') }
+        if ($foreign) { $entry = $foreign }
+        if (-not $entry) { throw 'W tym pliku nie ma modpacka.' }
         $reader = New-Object IO.StreamReader $entry.Open()
         try { $index = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
     } finally { $zip.Dispose() }
+    if ($foreign) { return Read-CursePack $file $index }
     if ($index.formatVersion -ne 1 -or $index.game -ne 'minecraft') { throw 'Launcher nie zna tego formatu modpacka.' }
     $d = $index.dependencies
     $loader, $version = if ($d.'fabric-loader') { 'fabric', $d.'fabric-loader' } elseif ($d.'quilt-loader') { 'quilt', $d.'quilt-loader' } elseif ($d.neoforge) { 'neoforge', $d.neoforge } elseif ($d.forge) { 'forge', $d.forge } else { 'vanilla', '' }
     if ($version -and $version -notmatch '^[\w\.\-\+]+$') { throw 'Modpack podaje niepoprawną wersję loadera.' }
     return [pscustomobject]@{ file = $file; name = [string]$index.name; number = [string]$index.versionId; minecraft = [string]$d.minecraft; loader = $loader; loaderVersion = $version; files = @($index.files) }
 }
+# Modpack z CurseForge: w środku są same numery plików
+function Read-CursePack($file, $index) {
+    if ($index.manifestType -ne 'minecraftModpack' -or $index.manifestVersion -ne 1) { throw 'Launcher nie zna tego formatu modpacka.' }
+    if (-not $curse) { throw 'Launcher nie obsługuje jeszcze modpacków z CurseForge.' }
+    $mc = [string]$index.minecraft.version
+    if ($mc -notmatch '^[\w\.\-]+$') { throw 'Modpack podaje niepoprawną wersję gry.' }
+    $main = @(@($index.minecraft.modLoaders | Where-Object { $_.primary }) + @($index.minecraft.modLoaders))[0]
+    $loader = 'vanilla'; $version = ''
+    if ($main) {
+        if ($main.id -notmatch '^(forge|neoforge|fabric|quilt)-([\w\.\-\+]+)$') { throw "Launcher nie zna loadera z tego modpacka: $($main.id)" }
+        $loader = $Matches[1]; $version = $Matches[2]
+        if ($version.StartsWith("$mc-")) { $version = $version.Substring($mc.Length + 1) }
+    }
+    $folder = if ($index.overrides) { [string]$index.overrides } else { 'overrides' }
+    return [pscustomobject]@{ file = $file; name = [string]$index.name; number = [string]$index.version; minecraft = $mc; loader = $loader; loaderVersion = $version
+        files = @(); wanted = @($index.files | Where-Object { $_ }); overrides = @("$($folder.Trim('/'))/"); manual = @() }
+}
+# Zamienia numery na adresy. Pliki, których autorzy nie pozwalają pobierać innym programom, gracz pobiera sam ze strony.
+function Complete-CursePack($pack, $title) {
+    if (-not $pack.wanted) { return $true }
+    Set-Status 'Sprawdzam pliki modpacka na CurseForge...'
+    $info = @{}
+    foreach ($part in Get-Chunks @($pack.wanted | ForEach-Object { [int]$_.fileID } | Select-Object -Unique) 200) {
+        foreach ($f in Invoke-Web "$curse/pliki" @{ ids = $part }) { $info[[int]$f.id] = $f }
+    }
+    $lost = @($pack.wanted | Where-Object { -not $info[[int]$_.fileID] })
+    if ($lost) { throw "Tego modpacka nie da się złożyć, bo z CurseForge zniknęły jego pliki: $($lost.Count)." }
+    $files = @(); $manual = @()
+    foreach ($w in $pack.wanted) {
+        $f = $info[[int]$w.fileID]
+        if ($f.name -notmatch '^[^\\/:*?"<>|]+\.(jar|zip)$') { throw "CurseForge podał nietypowy plik: $($f.name)" }
+        $folder = switch ([int]$f.kind) { 6 { 'mods' } 12 { 'resourcepacks' } 6552 { 'shaderpacks' } default { if ($f.name -like '*.jar') { 'mods' } else { 'resourcepacks' } } }
+        # dodatki nieobowiązkowe trafiają do profilu wyłączone
+        $off = if ($null -ne $w.required -and -not $w.required) { if ($folder -eq 'mods') { '.disabled' } else { continue } }
+        $item = [pscustomobject]@{ path = "$folder/$($f.name)$off"; hashes = [pscustomobject]@{ sha1 = [string]$f.sha1 }; fileSize = [long]$f.size; downloads = @($f.url | Where-Object { $_ }); name = $f.name; title = $f.title; page = [string]$f.page; local = '' }
+        if ($f.url -and $f.sha1) { $files += $item } else { $manual += $item }
+    }
+    $pack.files = $files; $pack.manual = $manual
+    if (-not $manual) { return $true }
+    $ok = Find-ManualFiles $manual
+    if ($ok) { Show-Work $title }
+    return $ok
+}
+function Find-ManualFiles($manual) {
+    $downloads = (New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path
+    while ($true) {
+        foreach ($m in $manual | Where-Object { -not $_.local }) {
+            foreach ($f in Get-ChildItem -LiteralPath $downloads -File -ErrorAction SilentlyContinue | Where-Object { $_.Length -eq $m.fileSize }) {
+                if ($m.hashes.sha1) { if (@(Get-Hashes @($f))[0] -eq $m.hashes.sha1) { $m.local = $f.FullName; break } }
+                elseif ($f.Name -eq $m.name) { $m.local = $f.FullName; break }
+            }
+        }
+        $left = @($manual | Where-Object { -not $_.local })
+        if (-not $left) { return $true }
+        $rows = @(foreach ($m in $left) {
+            $row = New-Row 'SavedServer'
+            $row.FindName('title').Text = $m.title; $row.FindName('text').Text = $m.name
+            $button = $row.FindName('remove'); $button.Content = 'Otwórz stronę'; $button.Tag = $m.page
+            if ($m.page -notlike 'https://www.curseforge.com/*') { $button.Visibility = 'Collapsed' }
+            $button.Add_Click({ param($sender) Start-Process $sender.Tag })
+            $row
+        })
+        if (-not (Show-Dialog 'Autorzy tych plików pozwalają pobierać je tylko ze strony CurseForge. Pobierz każdy z nich do folderu Pobrane i kliknij Sprawdź, a launcher sam je znajdzie.' "Pobierz ręcznie ($($left.Count))" $rows 'Sprawdź' 'Anuluj')) { return $false }
+    }
+}
 function Install-PackFiles($pack, $target) {
     $base = [IO.Path]::GetFullPath($target).TrimEnd('\') + '\'
     $fetch = New-Object BpFetcher $target
     foreach ($f in $pack.files) {
         if ($f.env.client -eq 'unsupported') { continue }
-        $url = @($f.downloads | Where-Object { $_ -like 'https://*' -and $packHosts -contains ([Uri]$_).Host })[0]
+        $url = @($f.downloads | Where-Object { $_ -like 'https://*' -and ($packHosts + $(if ($pack.overrides) { $curseHosts })) -contains ([Uri]$_).Host })[0]
         if (-not $url) { throw "Modpack pobiera plik spoza dozwolonych stron: $($f.path)" }
         $fetch.Add($url, $f.path, $f.hashes.sha1, [long]$f.fileSize)
     }
     Wait-Fetch $fetch 'Pobieram modpack'
+    foreach ($m in $pack.manual) {
+        $path = [IO.Path]::GetFullPath($base + $m.path)
+        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
+        Copy-Item -LiteralPath $m.local -Destination $path
+    }
     # ustawienia autora modpacka; "client-overrides" na końcu, bo mają pierwszeństwo
     Set-Status 'Kopiuję ustawienia modpacka...'
     $zip = [IO.Compression.ZipFile]::OpenRead($pack.file)
     try {
-        foreach ($folder in 'overrides/', 'client-overrides/') {
+        foreach ($folder in $(if ($pack.overrides) { $pack.overrides } else { 'overrides/', 'client-overrides/' })) {
             foreach ($e in $zip.Entries) {
-                if (-not $e.FullName.StartsWith($folder) -or $e.FullName.EndsWith('/')) { continue }
-                $path = [IO.Path]::GetFullPath($base + $e.FullName.Substring($folder.Length))
+                # część programów zapisuje w ZIP ścieżki z odwrotnym ukośnikiem
+                $inner = $e.FullName.Replace('\', '/')
+                if (-not $inner.StartsWith($folder) -or $inner.EndsWith('/')) { continue }
+                $path = [IO.Path]::GetFullPath($base + $inner.Substring($folder.Length))
                 if (-not $path.StartsWith($base, [StringComparison]::OrdinalIgnoreCase)) { throw "Niedozwolona ścieżka w modpacku: $($e.FullName)" }
                 [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
                 [IO.Compression.ZipFileExtensions]::ExtractToFile($e, $path, $true)
@@ -2261,6 +2672,14 @@ function Export-Profile($p, $target) {
 }
 
 # Pobiera plik .mrpack wybranej wersji modpacka
+function Get-CurseFile($f) {
+    if (-not $f.url -or -not $f.sha1) { throw 'Autor tego modpacka pozwala pobierać go tylko ze strony CurseForge. Pobierz stamtąd plik .zip i wczytaj go w zakładce Z pliku.' }
+    if ($f.file -notlike '*.zip' -or $curseHosts -notcontains ([Uri]$f.url).Host -or $f.sha1 -notmatch '^[0-9a-fA-F]{40}$') { throw "CurseForge podał nietypowy plik: $($f.file)" }
+    $fetch = New-Object BpFetcher "$runtime\modpack"
+    $fetch.Add($f.url, "$($f.sha1).zip", $f.sha1, [long]$f.size)
+    Wait-Fetch $fetch 'Pobieram modpack'
+    return "$runtime\modpack\$($f.sha1).zip"
+}
 function Get-PackFile($version) {
     $f = @(@($version.files | Where-Object { $_.primary }) + @($version.files))[0]
     if ($f.filename -notmatch '^[^\\/:*?"<>|]+\.mrpack$' -or $f.url -notlike 'https://cdn.modrinth.com/*') { throw "Modrinth podał nietypowy plik: $($f.filename)" }
@@ -2447,6 +2866,19 @@ $xaml = @'
         <Border x:Name="b" Background="Transparent" CornerRadius="4"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
         <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#26FFFFFF"/><Setter Property="Foreground" Value="#ECEEF1"/></Trigger></ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style x:Key="Chip" TargetType="RadioButton">
+      <Setter Property="Foreground" Value="#A3A9B0"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FontSize" Value="14"/><Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/><Setter Property="Margin" Value="0,0,8,0"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="RadioButton">
+          <Border x:Name="b" Background="#14FFFFFF" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="4" Padding="14,6"><ContentPresenter/></Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="#ECEEF1"/></Trigger>
+            <Trigger Property="IsChecked" Value="True"><Setter Property="Foreground" Value="#FFFFFF"/><Setter TargetName="b" Property="BorderBrush" Value="#D5DAE0"/><Setter TargetName="b" Property="Background" Value="#2EFFFFFF"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
     </Style>
     <Style x:Key="Nav" TargetType="RadioButton">
       <Setter Property="Foreground" Value="#8C9198"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FontSize" Value="16"/><Setter Property="FontWeight" Value="SemiBold"/>
@@ -2682,6 +3114,7 @@ $xaml = @'
         <TextBlock Text="Profil" FontSize="13" Foreground="#8C9198" Margin="0,0,0,4"/>
         <ComboBox x:Name="from"/>
         <CheckBox x:Name="worlds" Margin="0,14,0,0"/>
+        <CheckBox x:Name="mods" Margin="0,10,0,0"/>
         <CheckBox x:Name="packs" Margin="0,10,0,0"/>
         <CheckBox x:Name="servers" Margin="0,10,0,0"/>
         <CheckBox x:Name="options" Margin="0,10,0,0"/>
@@ -2820,7 +3253,8 @@ $xaml = @'
             <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="-14,-8,0,12">
               <RadioButton x:Name="NewCustom" Style="{StaticResource Nav}" GroupName="new" Content="Własny profil" IsChecked="True"/>
               <RadioButton x:Name="NewPack" Style="{StaticResource Nav}" GroupName="new" Content="Modpack z Modrinth"/>
-              <RadioButton x:Name="NewFile" Style="{StaticResource Nav}" GroupName="new" Content="Z pliku .mrpack"/>
+              <RadioButton x:Name="NewCurse" Style="{StaticResource Nav}" GroupName="new" Content="Z CurseForge" Visibility="Collapsed"/>
+              <RadioButton x:Name="NewFile" Style="{StaticResource Nav}" GroupName="new" Content="Z pliku"/>
             </StackPanel>
             <Grid>
               <DockPanel x:Name="PackSearch" Visibility="Collapsed">
@@ -2828,7 +3262,7 @@ $xaml = @'
                 <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="PackList"/></ScrollViewer>
               </DockPanel>
               <StackPanel x:Name="FilePick" Visibility="Collapsed" VerticalAlignment="Center" HorizontalAlignment="Center">
-                <TextBlock Text="Plik .mrpack to modpack zapisany z Modrinth albo z innego launchera." Foreground="#A3A9B0" Margin="0,0,0,16"/>
+                <TextBlock x:Name="FileText" Text="Plik .mrpack to modpack zapisany z Modrinth albo z innego launchera." Foreground="#A3A9B0" Margin="0,0,0,16"/>
                 <Button x:Name="ChooseFile" Style="{StaticResource Primary}" Content="Wybierz plik" HorizontalAlignment="Center"/>
               </StackPanel>
               <DockPanel x:Name="NewForm" Margin="0,0,8,0">
@@ -2859,7 +3293,12 @@ $xaml = @'
           </DockPanel>
 
           <DockPanel x:Name="PageMods" Visibility="Collapsed">
-            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="-14,-8,0,10">
+            <StackPanel x:Name="KindRow" DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,6">
+              <RadioButton x:Name="KindMod" Style="{StaticResource Chip}" GroupName="kind" Content="Mody" Tag="mod" IsChecked="True"/>
+              <RadioButton x:Name="KindPack" Style="{StaticResource Chip}" GroupName="kind" Content="Paczki zasobów" Tag="resourcepack"/>
+              <RadioButton x:Name="KindShader" Style="{StaticResource Chip}" GroupName="kind" Content="Shadery" Tag="shader"/>
+            </StackPanel>
+            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="-14,-4,0,10">
               <RadioButton x:Name="TabUser" Style="{StaticResource Nav}" GroupName="mods" Content="Twoje mody" IsChecked="True"/>
               <RadioButton x:Name="TabBuiltIn" Style="{StaticResource Nav}" GroupName="mods" Content="Mody Black Panther Client"/>
               <RadioButton x:Name="TabSearch" Style="{StaticResource Nav}" GroupName="mods" Content="Dodaj z Modrinth"/>
@@ -2868,7 +3307,7 @@ $xaml = @'
               <Button x:Name="UpdateAll" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Aktualizuj wszystkie" Padding="16,8" Margin="14,0,0,0"/>
               <TextBlock x:Name="ModBarText" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="14" Foreground="#B4BAC1"/>
             </DockPanel>
-            <TextBox x:Name="ModQuery" DockPanel.Dock="Top" Margin="0,0,8,12" Tag="Szukaj moda" Visibility="Collapsed"/>
+            <TextBox x:Name="ModQuery" DockPanel.Dock="Top" Margin="0,0,8,12" Tag="Szukaj na Modrinth" Visibility="Collapsed"/>
             <DockPanel x:Name="ModButtons" DockPanel.Dock="Bottom" LastChildFill="False" Margin="0,14,8,0">
               <Button x:Name="CheckMods" DockPanel.Dock="Right" Content="Sprawdź wersje"/>
               <Button x:Name="AddMods" DockPanel.Dock="Right" Content="Dodaj z pliku" Margin="0,0,10,0"/>
@@ -3294,7 +3733,9 @@ public static class BpIcons {
             return await Task.Run(async () => {
                 string file; using (var sha = SHA1.Create()) file = Path.Combine(folder, BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(url))).Replace("-", ""));
                 byte[] data;
-                if (File.Exists(file)) data = File.ReadAllBytes(file);
+                // regulamin CurseForge nie pozwala zapisywać danych z ich serwisu
+                if (url.Contains(".forgecdn.net/")) data = await http.GetByteArrayAsync(url).ConfigureAwait(false);
+                else if (File.Exists(file)) data = File.ReadAllBytes(file);
                 else { data = await http.GetByteArrayAsync(url).ConfigureAwait(false); Directory.CreateDirectory(folder); string tmp = file + "." + Guid.NewGuid().ToString("N"); File.WriteAllBytes(tmp, data); try { File.Move(tmp, file); } catch (IOException) { File.Delete(tmp); } }
                 var image = new BitmapImage(); image.BeginInit(); image.CacheOption = BitmapCacheOption.OnLoad; image.DecodePixelWidth = 100; image.StreamSource = new MemoryStream(data); image.EndInit(); image.Freeze();
                 return (BitmapSource)image;
@@ -3323,8 +3764,10 @@ function Update-ProfileUi {
     # przy multikontach Discord nie pokazuje gry, więc przełącznik byłby mylący
     $ui.Discord.Visibility = if ($current.multi -or $cfg.discordId -notmatch '^\d{15,22}$') { 'Collapsed' } else { 'Visible' }
     $ui.GridBox.Visibility = if ($current.multi) { 'Visible' } else { 'Collapsed' }
-    $ui.TabBuiltIn.Visibility = if ($current.client) { 'Visible' } else { 'Collapsed' }
-    $ui.FixMods.Visibility = $ui.TabBuiltIn.Visibility
+    $ui.FixMods.Visibility = if ($current.client) { 'Visible' } else { 'Collapsed' }
+    # multikonta mają być jak najlżejsze i każde konto ma osobne ustawienia, więc bez paczek i shaderów
+    $ui.KindRow.Visibility = if ($current.multi) { 'Collapsed' } else { 'Visible' }
+    if ($current.multi) { $script:addKind = 'mod'; $ui.KindMod.IsChecked = $true }
     $ui.RepairText.Text = "Dotyczy profilu $($current.name)."
     if (-not $current.client -and $ui.TabBuiltIn.IsChecked) { $ui.TabUser.IsChecked = $true }
     if ($current.multi) { Read-Slots } else { $slots.Clear() }
@@ -3367,7 +3810,7 @@ function Update-ProfileList {
             Show-Work 'Pakuję profil'
             try { $done = Export-Profile $p $dialog.FileName } finally { Hide-Work }
             Set-Status 'Zapisano modpack.'
-            Show-Info "Mody z Modrinth: $($done.links). Dołączone jako pliki: $($done.own).`n`nW paczce nie ma kont, światów ani ustawień. Kumpel wczyta ją w zakładce Profile: Nowy profil, Z pliku .mrpack." 'Modpack gotowy'
+            Show-Info "Mody z Modrinth: $($done.links). Dołączone jako pliki: $($done.own).`n`nW paczce nie ma kont, światów ani ustawień. Kumpel wczyta ją w zakładce Profile: Nowy profil, Z pliku." 'Modpack gotowy'
         } })
         $remove.Add_Click({ param($sender) Invoke-Safe { Remove-Profile $sender.Tag } })
         [void]$ui.ProfileList.Children.Add($row)
@@ -3396,6 +3839,7 @@ function Update-MoveForm {
     $rows = @{
         worlds = @($fit.Count, "Światy: $($fit.Count) ($(Format-Size ($fit | Measure-Object Size -Sum).Sum))", $true)
         packs = @([int]$data.Packs.Count, "Paczki zasobów i shadery: $($data.Packs.Count) ($(Format-Size $data.PackSize))", $true)
+        mods = @($(if ($current.loader -eq 'vanilla') { 0 } else { [int]$data.Mods }), "Mody: $($data.Mods) ($(Format-Size $data.ModSize))", $true)
         servers = @([int]$data.Servers, "Serwery z listy w grze: $($data.Servers)", $true)
         # obecnych ustawień nie zamieniamy bez wyraźnej zgody
         options = @([int]$data.Options, "Ustawienia i sterowanie$(if ($has) { ' (zastąpią obecne)' })", (-not $has))
@@ -3407,7 +3851,7 @@ function Update-MoveForm {
         $box.IsChecked = [bool]$rows[$k][0] -and $rows[$k][2]
     }
     $note = $form.FindName('note')
-    $note.Text = if ($newer) { "Bez światów z nowszej wersji gry, bo Minecraft $($current.minecraft) ich nie otworzy: $(@($newer | Select-Object -First 4 | ForEach-Object { "$($_.Name) ($($_.Version))" }) -join ', ')$(if ($newer.Count -gt 4) { " i $($newer.Count - 4) więcej" })." } else { '' }
+    $note.Text = if ($newer) { "Bez światów z nowszej wersji gry, bo Minecraft $($current.minecraft) ich nie otworzy: $(@($newer | Select-Object -First 4 | ForEach-Object { "$($_.Name) ($($_.Version))" }) -join ', ')$(if ($newer.Count -gt 4) { " i $($newer.Count - 4) więcej" })." } elseif ($data.Mods -and $current.loader -eq 'vanilla') { 'Bez modów, bo ten profil to czysty Minecraft.' } else { '' }
     $note.Visibility = if ($note.Text) { 'Visible' } else { 'Collapsed' }
 }
 # Krok 1: lista launcherów. Zwraca ich profile albo nic, gdy gracz zrezygnuje.
@@ -3419,7 +3863,8 @@ function Select-Launcher($found) {
         $row.FindName('title').Text = $g.Name
         $worlds = ($g.Group | ForEach-Object { $_.data.Worlds.Count } | Measure-Object -Sum).Sum
         $packs = ($g.Group | ForEach-Object { $_.data.Packs.Count } | Measure-Object -Sum).Sum
-        $row.FindName('text').Text = "Profile: $($g.Count), światy: $worlds, paczki: $packs"
+        $mods = ($g.Group | ForEach-Object { $_.data.Mods } | Measure-Object -Sum).Sum
+        $row.FindName('text').Text = "Profile: $($g.Count), światy: $worlds, mody: $mods, paczki: $packs"
         $row.Add_Click({ param($sender) $script:movePick = $sender.Tag; Close-Dialog $true })
         $row
     })
@@ -3432,7 +3877,7 @@ function Select-Launcher($found) {
         if ($dialog.ShowDialog() -ne 'OK') { continue }
         $more = Search-Games { Find-GamesIn $dialog.SelectedPath }
         if ($more) { return $more }
-        $text = 'W tym folderze nie ma światów, paczek, serwerów ani ustawień gry. Wskaż inny.'
+        $text = 'W tym folderze nie ma światów, modów, paczek, serwerów ani ustawień gry. Wskaż inny.'
     }
 }
 function Search-Games([scriptblock]$places) {
@@ -3450,9 +3895,9 @@ function Show-MoveForm($sources) {
     }
     $from.Add_SelectionChanged({ Update-MoveForm })
     $from.SelectedIndex = 0
-    while (Show-Dialog "Trafi do profilu $($current.name). Oryginały zostaną na swoim miejscu, a kont i modów launcher nie przenosi." "Przenieś z: $(@($sources)[0].launcher)" @($script:moveForm) 'Przenieś' 'Wstecz') {
+    while (Show-Dialog "Trafi do profilu $($current.name). Mody launcher dobierze do Minecrafta $($current.minecraft). Oryginały zostaną na swoim miejscu, a kont launcher nie rusza." "Przenieś z: $(@($sources)[0].launcher)" @($script:moveForm) 'Przenieś' 'Wstecz') {
         $want = @{}
-        foreach ($k in 'worlds', 'packs', 'servers', 'options') { $want[$k] = [bool]$script:moveForm.FindName($k).IsChecked }
+        foreach ($k in 'worlds', 'mods', 'packs', 'servers', 'options') { $want[$k] = [bool]$script:moveForm.FindName($k).IsChecked }
         if (-not ($want.Values -contains $true)) {
             $note = $script:moveForm.FindName('note')
             $note.Text = 'Zaznacz przynajmniej jedną rzecz do przeniesienia.'; $note.Visibility = 'Visible'
@@ -3465,10 +3910,13 @@ function Show-MoveForm($sources) {
         Update-Servers
         $lines = @()
         if ($want.worlds) { $lines += "Światy: $($done.worlds.Count)" + $(if ($done.worlds) { " ($(@($done.worlds | Select-Object -First 5) -join ', ')$(if ($done.worlds.Count -gt 5) { '...' }))" }) }
+        if ($want.mods) { $lines += "Mody: $($done.mods)" + $(if ($done.swapped) { ", w tym $($done.swapped) pobrane w wersji dla $($current.minecraft)" }) + $(if ($done.here) { ". Już tu było: $($done.here)" }) }
         if ($want.packs) { $lines += "Paczki: $($done.packs)" + $(if ($done.same) { ", $($done.same) już tu było" }) }
         if ($want.servers -and -not ($done.problems -match 'serwerów')) { $lines += if ($done.servers) { "Nowe serwery: $($done.servers)" } else { 'Serwery: wszystkie już tu były' } }
         if ($done.options) { $lines += 'Ustawienia i sterowanie: przeniesione' }
-        Show-Info ((@($lines) + @($done.problems)) -join "`n") 'Dane są w profilu'
+        $left = if ($done.missing) { , @{ title = "Mody, które zostały ($($done.missing.Count))"; text = "Nie mają pewnej wersji dla Minecrafta $($current.minecraft) $(Get-LoaderText $current) albo brakuje im biblioteki: $($done.missing -join ', ')." } }
+        [void](Show-Dialog ((@($lines) + @($done.problems)) -join "`n") 'Dane są w profilu' $left 'OK' '')
+        if ($want.mods -and -not $script:closed) { Start-ModCheck }
         return $false
     }
     return -not $script:closed
@@ -3502,14 +3950,16 @@ function Test-ClientFits($mc, $loader) { $mc -eq $cfg.minecraft -and $loader -eq
 function Show-NewPage($mode) {
     $script:newMode = $mode
     $script:picked = $null
-    $ui[@{ custom = 'NewCustom'; pack = 'NewPack'; file = 'NewFile' }[$mode]].IsChecked = $true
+    $ui.NewCurse.Visibility = if ($curse) { 'Visible' } else { 'Collapsed' }
+    if ($curse) { $ui.FileText.Text = 'Plik .mrpack z Modrinth albo innego launchera lub .zip z CurseForge.' }
+    $ui[@{ custom = 'NewCustom'; pack = 'NewPack'; curse = 'NewCurse'; file = 'NewFile' }[$mode]].IsChecked = $true
     $ui.NewName.Text = ''
     $ui.NewRam.Value = [Math]::Max(4096, $settings.ram)
     $ui.NewClient.IsChecked = $true
-    $ui.PackSearch.Visibility = if ($mode -eq 'pack') { 'Visible' } else { 'Collapsed' }
+    $ui.PackSearch.Visibility = if ($mode -in 'pack', 'curse') { 'Visible' } else { 'Collapsed' }
     $ui.FilePick.Visibility = if ($mode -eq 'file') { 'Visible' } else { 'Collapsed' }
     $ui.NewForm.Visibility = if ($mode -eq 'custom') { 'Visible' } else { 'Collapsed' }
-    if ($mode -eq 'pack') { Search-Projects 'modpack' $ui.PackList $ui.PackQuery.Text 0 }
+    if ($mode -in 'pack', 'curse') { Search-Projects $(if ($mode -eq 'pack') { 'modpack' } else { 'curse' }) $ui.PackList $ui.PackQuery.Text 0 }
     if ($mode -eq 'custom') {
         $script:wanted = 'fabric'
         $ui.VersionLabel.Text = 'Wersja gry'
@@ -3574,6 +4024,16 @@ function Update-NewLoaders {
 function Select-Pack($hit) {
     Set-Status "Sprawdzam wersje $($hit.title)..."
     Read-LoginSupport
+    if ($hit.curse) {
+        $versions = @(Invoke-Web "$curse/wersje?id=$([int]$hit.project_id)" | Where-Object { $loaderNames.ContainsKey([string]$_.loader) } | ForEach-Object {
+            [pscustomobject]@{ label = "$($_.name), Minecraft $($_.minecraft) z $($loaderNames[$_.loader])"; minecraft = $_.minecraft; loader = $_.loader; source = $_ } })
+        if (-not $versions) { throw "$($hit.title) nie ma wersji, którą launcher umie zainstalować." }
+        Set-Status 'Gotowe do startu'
+        if ($newMode -ne 'curse') { return }
+        $script:picked = [pscustomobject]@{ title = $hit.title; icon = $hit.icon_url; versions = $versions; pack = $null }
+        Show-PickedPack
+        return
+    }
     $all = @(Invoke-Web "$modrinth/project/$($hit.project_id)/version" | Where-Object { @($_.loaders | Where-Object { $loaderNames.ContainsKey($_) }).Count })
     $stable = @($all | Where-Object { $_.version_type -eq 'release' })
     if (-not $stable) { $stable = $all }
@@ -3601,14 +4061,16 @@ function New-ProfileFromForm {
                 $mc = [string]$ui.NewVersion.SelectedItem; $loader = [string]$ui.NewLoader.SelectedItem.Tag
                 $script:made = New-Profile @{ name = $name; minecraft = $mc; loader = $loader; ram = $ram; client = ($ui.NewClient.IsChecked -and (Test-ClientFits $mc $loader)) }
             } else {
-                $download = if ($picked.pack) { '' } else { Get-PackFile (Get-PickedVersion).source }
+                $download = if ($picked.pack) { '' } elseif ($newMode -eq 'curse') { Get-CurseFile (Get-PickedVersion).source } else { Get-PackFile (Get-PickedVersion).source }
                 $pack = if ($download) { Read-Pack $download } else { $picked.pack }
+                if (-not (Complete-CursePack $pack "Tworzę profil $name")) { Set-Status 'Nie utworzono profilu.'; return }
                 $script:made = New-Profile @{ name = $name; minecraft = $pack.minecraft; loader = $pack.loader; loaderVersion = $pack.loaderVersion; ram = $ram; icon = $picked.icon
                     modpack = "$($pack.name) $($pack.number)".Trim(); client = ($ui.NewClient.IsChecked -and (Test-ClientFits $pack.minecraft $pack.loader)) } { param($target) Install-PackFiles $pack $target }
                 if ($download) { Remove-Item -LiteralPath $download }
             }
         } finally { $ui.Create.IsEnabled = $true }
     } } finally { Hide-Work }
+    if (-not $script:made) { return }
     Switch-Profile $script:made
     Show-Page 'Play'
     Set-Done "Profil $name jest gotowy. Kliknij Graj, a gra sama się pobierze."
@@ -3724,9 +4186,87 @@ function Show-ModList {
     $script:modShown = $shown
     $ui.ModScroll.ScrollToVerticalOffset($offset)
 }
+# Lista paczek zasobów albo shaderów z folderu gry
+function Show-PackList {
+    $script:modRun = $script:modRun + 1
+    $run = $script:modRun; $kind = $addKind; $folder = $kinds[$kind].folder
+    $files = @(Get-Packs $kind)
+    $zips = @($files | Where-Object { -not $_.PSIsContainer })
+    $sums = @{}; $list = @(Get-Hashes $zips)
+    for ($i = 0; $i -lt $zips.Count; $i++) { $sums[$zips[$i].Name] = $list[$i] }
+    if ($run -ne $script:modRun) { return }
+    $found = Get-PackUpdates
+    $active = @(Get-ActivePacks $kind)
+    $items = foreach ($f in $files) {
+        $sum = $sums[$f.Name]; $info = if ($sum) { $known[$sum] }
+        [pscustomobject]@{ file = $f; sum = $sum; info = $info; on = $active -contains $f.Name; new = $(if ($sum) { $found[$sum] })
+            # w nazwach plików bywają kody kolorów z gry
+            title = $(if ($info) { $info.title } else { (($f.Name -replace '\.zip$', '') -replace "$([char]0xA7).", '').Trim(' ', '!') }) }
+    }
+    $offset = $ui.ModScroll.VerticalOffset
+    $script:modShown = ''
+    $ui.ModList.Children.Clear()
+    if (-not $items) { Add-Message $ui.ModList $kinds[$kind].none; return }
+    $count = 0
+    foreach ($item in $items | Sort-Object { -not $_.new }, { -not $_.on }, title) {
+        if (++$count % 8 -eq 0) { Update-Window; if ($run -ne $script:modRun) { return } }
+        $row = New-Row 'ModRow'
+        $row.FindName('title').Text = if ($item.title) { $item.title } else { $item.file.Name }
+        $row.FindName('text').Text = if ($item.info) { $item.info.text } else { 'Dodane z pliku, spoza Modrinth.' }
+        $row.FindName('number').Text = if ($item.new) { "$($item.info.number) → $($item.new.version_number)" } else { [string]$item.info.number }
+        $row.ToolTip = $item.file.Name
+        Set-RowIcon $row $item.info.icon $item.title
+        $main = $row.FindName('main'); $remove = $row.FindName('remove'); $toggle = $row.FindName('toggle')
+        if ($item.new) {
+            $row.FindName('number').Foreground = '#C6D478'
+            $main.Content = 'Aktualizuj'; $main.Tag = $item.sum
+            $main.Add_Click({ param($sender) Invoke-Safe { Update-UserPacks $addKind @($sender.Tag); Update-ModList } })
+        } else { $main.Visibility = 'Collapsed' }
+        $remove.Tag = $toggle.Tag = $item.file.Name
+        $remove.Add_Click({ param($sender) Invoke-Safe {
+            Assert-Closed
+            if (-not (Confirm-Action $sender.Tag 'Usuń' 'Anuluj' $(if ($addKind -eq 'shader') { 'Usunąć ten shader?' } else { 'Usunąć tę paczkę?' }))) { return }
+            $name = $sender.Tag; $path = "$game\$($kinds[$addKind].folder)\$name"
+            if ((Get-ActivePacks $addKind) -contains $name) { [void](Set-Pack $addKind $name $false) }
+            Add-Type -AssemblyName Microsoft.VisualBasic
+            if (Test-Path -LiteralPath $path -PathType Container) { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($path, 'OnlyErrorDialogs', 'SendToRecycleBin') }
+            else { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($path, 'OnlyErrorDialogs', 'SendToRecycleBin') }
+            Update-ModList
+            Set-Done "$name jest w Koszu."
+        } })
+        $toggle.IsChecked = $item.on
+        $toggle.Add_Click({ param($sender) Invoke-Safe {
+            $want = [bool]$sender.IsChecked
+            try {
+                Assert-Closed
+                if ($addKind -eq 'shader' -and $want -and -not (Add-Iris)) { $sender.IsChecked = $false; return }
+                if (-not (Set-Pack $addKind $sender.Tag $want)) { throw 'Uruchom najpierw grę raz, żeby zapisała swoje ustawienia.' }
+            } catch { $sender.IsChecked = -not $want; throw }
+            # naraz działa tylko jeden shader
+            if ($addKind -eq 'shader') { Update-ModList }
+        } })
+        [void]$ui.ModList.Children.Add($row)
+    }
+    $ui.ModScroll.ScrollToVerticalOffset($offset)
+}
+function Update-PackBar {
+    $count = (Get-PackUpdates).Count; $search = [bool]$ui.TabSearch.IsChecked
+    $ui.ModQuery.Visibility = if ($search) { 'Visible' } else { 'Collapsed' }
+    $ui.ModBar.Visibility = $ui.ModButtons.Visibility = if ($search) { 'Collapsed' } else { 'Visible' }
+    $ui.CheckMods.Visibility = $ui.AddMods.Visibility = 'Visible'
+    $ui.UpdateAll.Visibility = if ($count -gt 1) { 'Visible' } else { 'Collapsed' }
+    $ui.ModBarText.Text = if ($script:checking) { 'Sprawdzam na Modrinth, czy są nowe wersje...' }
+        elseif ($count) { "Nowe wersje na Modrinth: $count. Nic się nie zmieni, dopóki nie klikniesz Aktualizuj." }
+        elseif ($updates["$game|$addKind"]) { 'Wszystko, co jest na Modrinth, ma najnowszą wersję.' }
+        elseif ($addKind -eq 'shader') { 'Naraz działa jeden shader. Mocno obciążają kartę graficzną.' }
+        else { 'Włączone paczki zobaczysz w grze przy następnym uruchomieniu.' }
+}
 function Update-ModBar {
     $count = (Get-Updates).Count
     $ui.NavMods.Content = if ($count) { "Mody ($count)" } else { 'Mody' }
+    $ui.TabBuiltIn.Visibility = if ($current.client -and $addKind -eq 'mod') { 'Visible' } else { 'Collapsed' }
+    $ui.TabUser.Content = if ($addKind -eq 'mod') { 'Twoje mody' } else { $kinds[$addKind].yours }
+    if ($addKind -ne 'mod') { Update-PackBar; return }
     $search = [bool]$ui.TabSearch.IsChecked; $builtIn = [bool]$ui.TabBuiltIn.IsChecked
     $ui.ModQuery.Visibility = if ($search) { 'Visible' } else { 'Collapsed' }
     $ui.ModBar.Visibility = if ($search -or $current.loader -eq 'vanilla') { 'Collapsed' } else { 'Visible' }
@@ -3742,9 +4282,13 @@ function Update-ModBar {
 function Update-ModList {
     Update-ModBar
     if ($ui.TabSearch.IsChecked) { return }
-    Show-ModList
+    $kind = $addKind
+    if ($kind -eq 'mod') { Show-ModList } else { Show-PackList }
     # opisy i ikony przychodzą z Modrinth; bez internetu zostają nazwy z plików
-    try { if (Update-ModInfo (Get-Hashes (Get-TabMods))) { Show-ModList } } catch { if ($script:closed) { throw } }
+    try {
+        $files = if ($kind -eq 'mod') { Get-TabMods } else { @(Get-Packs $kind | Where-Object { -not $_.PSIsContainer }) }
+        if ((Update-ModInfo (Get-Hashes $files)) -and $kind -eq $addKind -and -not $ui.TabSearch.IsChecked) { if ($kind -eq 'mod') { Show-ModList } else { Show-PackList } }
+    } catch { if ($script:closed) { throw } }
 }
 # Sprawdza wersje w tle: po starcie launchera i po zmianie profilu
 function Start-ModCheck([switch]$loud) {
@@ -3760,11 +4304,16 @@ $searchRun = 0
 function Search-Projects($type, $list, $query, $offset) {
     $script:searchRun = $script:searchRun + 1
     $run = $script:searchRun
-    if ($type -eq 'mod') { $script:modShown = '' }
+    if ($type -notin 'modpack', 'curse') { $script:modShown = ''; $script:modRun = $script:modRun + 1 }
     if (-not $offset) { $list.Children.Clear(); Add-Message $list 'Szukam...' }
     if ($type -eq 'mod') {
         if ($current.loader -eq 'vanilla') { $list.Children.Clear(); Add-Message $list 'Ten profil to czysty Minecraft, więc nie przyjmie modów. Utwórz profil z Fabric, żeby je dodawać.'; return }
         $sums = @(Get-Hashes (Get-ModFiles))
+        [void](Update-ModInfo $sums)
+        $mine = @($sums | ForEach-Object { if ($known[$_]) { $known[$_].project } })
+    } elseif ($kinds[$type]) {
+        if ($type -eq 'shader' -and $current.loader -eq 'vanilla') { $list.Children.Clear(); Add-Message $list 'Ten profil to czysty Minecraft, a shadery potrzebują moda. Utwórz profil z Fabric, żeby je dodawać.'; return }
+        $sums = @(Get-Hashes @(Get-Packs $type | Where-Object { -not $_.PSIsContainer }))
         [void](Update-ModInfo $sums)
         $mine = @($sums | ForEach-Object { if ($known[$_]) { $known[$_].project } })
     }
@@ -3783,7 +4332,7 @@ function Search-Projects($type, $list, $query, $offset) {
         Set-RowIcon $row $hit.icon_url $hit.title
         $main = $row.FindName('main')
         $main.Tag = $hit
-        if ($type -eq 'modpack') {
+        if ($type -in 'modpack', 'curse') {
             $main.Content = 'Wybierz'
             $main.Add_Click({ param($sender) Invoke-Safe { Select-Pack $sender.Tag } })
         } elseif ($mine -contains $hit.project_id) { $main.Content = 'Dodano'; $main.IsEnabled = $false }
@@ -3792,7 +4341,11 @@ function Search-Projects($type, $list, $query, $offset) {
             $main.Add_Click({ param($sender) Invoke-Safe {
                 Assert-Prepared
                 $sender.IsEnabled = $false; $sender.Content = 'Dodaję...'
-                try { Add-Mod $sender.Tag.project_id $sender.Tag.title; $sender.Content = 'Dodano' } catch { $sender.IsEnabled = $true; $sender.Content = 'Dodaj'; throw }
+                try {
+                    if ($addKind -eq 'mod') { Add-Mod $sender.Tag.project_id $sender.Tag.title }
+                    elseif (-not (Add-Pack $addKind $sender.Tag)) { $sender.IsEnabled = $true; $sender.Content = 'Dodaj'; return }
+                    $sender.Content = 'Dodano'
+                } catch { $sender.IsEnabled = $true; $sender.Content = 'Dodaj'; throw }
             } })
         }
         [void]$list.Children.Add($row)
@@ -3809,8 +4362,8 @@ $typing = New-Object Windows.Threading.DispatcherTimer -Property @{ Interval = [
 $typing.Add_Tick({
     $typing.Stop()
     Invoke-Safe {
-        if ($ui.PageNew.Visibility -eq 'Visible') { Search-Projects 'modpack' $ui.PackList $ui.PackQuery.Text 0 }
-        else { Search-Projects 'mod' $ui.ModList $ui.ModQuery.Text 0 }
+        if ($ui.PageNew.Visibility -eq 'Visible') { Search-Projects $(if ($newMode -eq 'curse') { 'curse' } else { 'modpack' }) $ui.PackList $ui.PackQuery.Text 0 }
+        else { Search-Projects $addKind $ui.ModList $ui.ModQuery.Text 0 }
     }
 })
 
@@ -3865,16 +4418,30 @@ function Show-ModsTab {
     $script:searchRun = $script:searchRun + 1
     $script:modRun = $script:modRun + 1
     Update-ModList
-    if ($ui.TabSearch.IsChecked) { Search-Projects 'mod' $ui.ModList $ui.ModQuery.Text 0 }
+    if ($ui.TabSearch.IsChecked) { Search-Projects $addKind $ui.ModList $ui.ModQuery.Text 0 }
 }
 foreach ($tab in 'TabUser', 'TabBuiltIn', 'TabSearch') { $ui[$tab].Add_Click({ Invoke-Safe { Show-ModsTab } }) }
-$ui.CheckMods.Add_Click({ Invoke-Safe { Assert-Prepared; Start-ModCheck -loud } })
-$ui.UpdateAll.Add_Click({ Invoke-Safe { Update-UserMods @((Get-Updates).Keys); Update-ModList } })
+foreach ($k in 'KindMod', 'KindPack', 'KindShader') { $ui[$k].Add_Click({ param($sender)
+    $script:addKind = [string]$sender.Tag
+    if ($ui.TabBuiltIn.IsChecked -and $addKind -ne 'mod') { $ui.TabUser.IsChecked = $true }
+    $ui.ModScroll.ScrollToTop()
+    Invoke-Safe { Show-ModsTab }
+}) }
+$ui.CheckMods.Add_Click({ Invoke-Safe {
+    Assert-Prepared
+    if ($addKind -eq 'mod') { Start-ModCheck -loud; return }
+    if ($script:checking) { return }
+    $script:checking = $true
+    try { Update-ModBar; Update-PackUpdates $addKind } finally { $script:checking = $false }
+    Update-ModList
+} })
+$ui.UpdateAll.Add_Click({ Invoke-Safe { if ($addKind -eq 'mod') { Update-UserMods @((Get-Updates).Keys) } else { Update-UserPacks $addKind @((Get-PackUpdates).Keys) }; Update-ModList } })
 
 $ui.AddProfile.Add_Click({ Show-Page 'New'; Invoke-Safe { Show-NewPage 'custom' } })
 $ui.MoveIn.Add_Click({ Invoke-Safe { Show-Move } })
 $ui.NewCustom.Add_Click({ Invoke-Safe { Show-NewPage 'custom' } })
 $ui.NewPack.Add_Click({ Invoke-Safe { Show-NewPage 'pack' } })
+$ui.NewCurse.Add_Click({ Invoke-Safe { Show-NewPage 'curse' } })
 $ui.NewFile.Add_Click({ Invoke-Safe { Show-NewPage 'file' } })
 $ui.CancelNew.Add_Click({ Invoke-Safe {
     if ($picked) { Show-NewPage $newMode } else { Show-Page 'Profiles'; Update-ProfileList }
@@ -3887,7 +4454,7 @@ $ui.NewLoader.Add_SelectionChanged({
 })
 $ui.NewRam.Add_ValueChanged({ $ui.NewRamText.Text = "$([int]$ui.NewRam.Value) MB" })
 $ui.ChooseFile.Add_Click({ Invoke-Safe {
-    $dialog = New-Object Windows.Forms.OpenFileDialog -Property @{ Title = 'Wybierz modpack'; Filter = 'Modpack (*.mrpack)|*.mrpack' }
+    $dialog = New-Object Windows.Forms.OpenFileDialog -Property @{ Title = 'Wybierz modpack'; Filter = $(if ($curse) { 'Modpack (*.mrpack, *.zip)|*.mrpack;*.zip' } else { 'Modpack (*.mrpack)|*.mrpack' }) }
     if ($dialog.ShowDialog() -ne 'OK') { return }
     $pack = Read-Pack $dialog.FileName
     Read-LoginSupport
@@ -3918,11 +4485,22 @@ function Assert-Prepared { if (-not (Test-Path -LiteralPath "$game\mods")) { thr
 
 $ui.OpenFolder.Add_Click({ Invoke-Safe {
     Assert-Prepared
-    Start-Process explorer.exe "`"$game\mods`""
+    $folder = if ($addKind -eq 'mod') { 'mods' } else { $kinds[$addKind].folder }
+    [void][IO.Directory]::CreateDirectory("$game\$folder")
+    Start-Process explorer.exe "`"$game\$folder`""
 } })
 
 $ui.AddMods.Add_Click({ Invoke-Safe {
     Assert-Closed; Assert-Prepared
+    if ($addKind -ne 'mod') {
+        $dialog = New-Object Windows.Forms.OpenFileDialog -Property @{ Title = "Wybierz $($kinds[$addKind].what.ToLower())"; Filter = 'Paczki (*.zip)|*.zip'; Multiselect = $true }
+        if ($dialog.ShowDialog() -ne 'OK') { return }
+        $folder = "$game\$($kinds[$addKind].folder)"
+        [void][IO.Directory]::CreateDirectory($folder)
+        foreach ($f in $dialog.FileNames) { Copy-Item -LiteralPath $f -Destination $folder -Force }
+        Update-ModList
+        return
+    }
     $dialog = New-Object Windows.Forms.OpenFileDialog -Property @{ Title = 'Wybierz mody'; Filter = 'Mody (*.jar)|*.jar'; Multiselect = $true }
     if ($dialog.ShowDialog() -ne 'OK') { return }
     foreach ($f in $dialog.FileNames) { Copy-Item -LiteralPath $f -Destination "$game\mods" -Force }

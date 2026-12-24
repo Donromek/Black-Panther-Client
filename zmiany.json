@@ -1,5 +1,13 @@
 [
   {
+    "wersja": "2.12",
+    "data": "2026-12-24",
+    "zmiany": [
+      { "tytul": "Paczki zasobów i shadery", "opis": "W zakładce Mody znajdziesz je na Modrinth, dodasz, włączysz, zaktualizujesz i usuniesz. Do shaderów launcher proponuje mod Iris." },
+      { "tytul": "Mody z innego launchera", "opis": "Przenieś z innego launchera kopiuje teraz także mody. Mody w innej wersji gry launcher zamienia na pasujące i pisze, które zostały." }
+    ]
+  },
+  {
     "wersja": "2.11",
     "data": "2026-12-24",
     "zmiany": [

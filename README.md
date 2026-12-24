@@ -17,7 +17,7 @@ Zakładka **Profile**, przycisk **Nowy profil**:
 
 - **Własny profil**: wersja gry od 1.7.10 wzwyż i mod loader (Vanilla, Fabric, Quilt, NeoForge albo Forge, zależnie od wersji).
 - **Modpack z Modrinth**: wyszukaj paczkę i wybierz jej wersję.
-- **Z pliku .mrpack**: paczka zapisana na dysku.
+- **Z pliku**: paczka `.mrpack` zapisana na dysku.
 
 Przycisk **Eksport** przy profilu zapisuje jego włączone mody jako plik `.mrpack` do wysłania innym. W środku nie ma kont, światów ani ustawień.
 
@@ -27,8 +27,9 @@ Każdy profil ma osobne mody, światy, ustawienia i logowanie. Radar, HUD i tła
 
 W zakładce **Profile** wybierz profil, do którego mają trafić dane, i kliknij **Przenieś z innego launchera**. Launcher sam znajdzie zwykłego Minecrafta, Modrinth App, Lunar Client, CurseForge, Prism Launcher, MultiMC, PolyMC, ATLauncher, GDLauncher i TLauncher, a inny folder wskażesz ręcznie.
 
-- Skopiujesz światy, paczki zasobów, shadery, listę serwerów i ustawienia gry. Oryginały zostają na miejscu.
-- Konta i mody nie są przenoszone.
+- Skopiujesz światy, mody, paczki zasobów, shadery, listę serwerów i ustawienia gry. Oryginały zostają na miejscu.
+- Mody w innej wersji gry launcher zamienia na pasujące z Modrinth i dokłada potrzebne biblioteki. Te bez pasującej wersji zostają w starym launcherze, a na końcu widzisz ich listę. Ustawienia modów się nie przenoszą.
+- Konta nie są przenoszone.
 - Świat o tej samej nazwie dostanie dopisek (2), a obecne paczki i serwery zostaną bez zmian. Przed zmianą ustawień i listy serwerów powstaje kopia.
 - Światów z nowszej wersji gry launcher nie kopiuje, bo starsza ich nie otworzy.
 
@@ -51,6 +52,7 @@ Wbudowany profil **Multikonta** pozwala włączyć tę samą grę kilka razy nar
 - **Twoje mody** to mody dodane przez Ciebie, z krótkim objaśnieniem każdego. Launcher sprawdza na Modrinth, czy są nowe stabilne wersje, i aktualizuje je dopiero po Twojej zgodzie. Stare pliki trafiają do folderu `mods-zastapione`.
 - **Mody Black Panther Client** tworzą klienta i aktualizują się same razem z launcherem.
 - **Dodaj z Modrinth** wyszukuje mody pasujące do wybranego profilu i dokłada potrzebne biblioteki.
+- Przyciski **Paczki zasobów** i **Shadery** nad listą działają tak samo: dodasz je z Modrinth albo z pliku, włączysz, zaktualizujesz i usuniesz (do Kosza). Stare wersje trafiają do folderu `paczki-zastapione`. Naraz działa jeden shader i potrzebny jest do tego mod Iris, który launcher sam proponuje.
 
 ## W grze
 
