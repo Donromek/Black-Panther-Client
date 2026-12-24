@@ -16,10 +16,10 @@ public static class T {
     public static void Watch(Thread main, string file, int quiet) {
         Beat = DateTime.UtcNow.Ticks;
         var t = new Thread(() => { int dumps = 0; while (true) { Thread.Sleep(1000);
-            if (new TimeSpan(DateTime.UtcNow.Ticks - Interlocked.Read(ref Beat)).TotalSeconds < quiet + dumps * 3) continue;
+            if (new TimeSpan(DateTime.UtcNow.Ticks - Interlocked.Read(ref Beat)).TotalSeconds < quiet + dumps) continue;
             string text; try { main.Suspend(); try { text = new StackTrace(main, false).ToString(); } finally { main.Resume(); } } catch (Exception e) { text = e.ToString(); }
-            File.AppendAllText(file, "=== " + DateTime.Now.ToString("HH:mm:ss") + "\r\n" + text + "\r\n");
-            if (++dumps == 1) Process.GetCurrentProcess().Kill();
+            File.AppendAllText(file, "=== proba " + Say + " " + DateTime.Now.ToString("HH:mm:ss") + "\r\n" + text + "\r\n");
+            if (++dumps == 6) Process.GetCurrentProcess().Kill();
         } }); t.IsBackground = true; t.Start();
     }
     #pragma warning restore 618
@@ -71,11 +71,14 @@ $run.Add_Tick({ $run.Stop(); try {
     $win.Topmost = $true; [void]$win.Activate(); [void][T]::SetCursorPos(5, 5); [BpIcons]::Pause(300)
     $settings.servers = [object[]]@([pscustomobject]@{ name = 'Nasz SMP'; address = '127.0.0.1:25599' }, [pscustomobject]@{ name = 'Survival PL'; address = '127.0.0.1:25598' }); Update-Servers; $serverCheck.next = [datetime]::MinValue
     [BpIcons]::Pause(2500); Log 'Lista jest'
-    $row = if ($env:WARIANT -like 'serwer*') { $ui.ServerList.Children[0] } else { $ui.PickProfile }
-    $win.Topmost = $env:WARIANT -like '*wierzch'; [BpIcons]::Pause(200)
-    $c = $row.PointToScreen((New-Object Windows.Point 150, 20)); [void][T]::SetCursorPos($c.X, $c.Y)
-    [BpIcons]::Pause(350); Log "$env:WARIANT: przed dymkiem, kursor nad: $($row.IsMouseOver)"
-    [BpIcons]::Pause(2000); Log "$env:WARIANT: DYMEK OK"; Screen "dymek-$env:WARIANT"
+    $w = $env:WARIANT; $row = if ($w -like 'serwer*') { $ui.ServerList.Children[0] } else { $ui.PickProfile }
+    $c = $row.PointToScreen((New-Object Windows.Point 150, 20))
+    foreach ($n in 1..12) {
+        [void][T]::SetCursorPos(5, 5); [BpIcons]::Pause(300)
+        if ($w -like '*bezfilmu') { $ui.Film.Pause() }
+        [void][T]::SetCursorPos($c.X, $c.Y); [BpIcons]::Pause(1200); [T]::Say = "$n"; [T]::Beat = [DateTime]::UtcNow.Ticks
+    }
+    Log "[$w] 12 razy OK"
   } catch { Log "BLAD: $($_.Exception.Message) @ $($_.InvocationInfo.PositionMessage)" } finally { if (-not $script:closed) { $win.Close() } } }); $run.Start()
 
 '@
@@ -88,9 +91,3 @@ $Error.Clear()
 [T]::Watch([Threading.Thread]::CurrentThread, "$out\stos-$env:WARIANT.txt", 14)
 try { . "$PSScriptRoot\BlackPanther-test.ps1" } catch { Log "WYJATEK: $($_.Exception.Message) @ $($_.InvocationInfo.PositionMessage)" }
 Log "Bledy PowerShella: $($Error.Count)"; foreach ($e in $Error | Select-Object -First 15) { Log " - $($e.Exception.Message) @ $($e.InvocationInfo.ScriptLineNumber): $("$($e.InvocationInfo.Line)".Trim())" }
-$limit = (Get-Date).AddSeconds(1); while ((Get-Date) -lt $limit -and -not ([T]::Seen -match 'WEJSCIE')) { Start-Sleep 2 }
-Start-Sleep 2; Screen 'gra-wejscie'
-Log "Po zalogowaniu wejsc na serwer: $(@([T]::Seen -match 'WEJSCIE').Count)"
-[T]::Seen | Select-Object -Last 12 | ForEach-Object { Log "  $_" }
-Copy-Item "$PSScriptRoot\game\logs\latest.log" "$out\gra-2.log" -ErrorAction SilentlyContinue
-Get-Process javaw -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$PSScriptRoot\*" } | Stop-Process -Force
