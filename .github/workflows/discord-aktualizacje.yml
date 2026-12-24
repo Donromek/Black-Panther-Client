@@ -1,83 +1,27 @@
-# Wysyła na Discorda nowe wersje z zmiany.json. Wymaga sekretu DISCORD_WEBHOOK.
 name: Aktualizacje na Discordzie
-
 on:
-  push:
-    branches: [main]
-    paths: [zmiany.json]
-  # ręczne uruchomienie wysyła najnowszą wersję, np. na próbę
   workflow_dispatch:
-
 permissions:
   contents: read
-
-concurrency: discord-aktualizacje
-
 jobs:
   wyslij:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Wyślij nowe wersje
+      - name: Wyślij powitanie
         env:
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
-          BEFORE: ${{ github.event.before }}
-          REPO: ${{ github.repository }}
         shell: python
         run: |
-          import json, os, subprocess, sys, time, urllib.error, urllib.request
-
-          webhook = os.environ["DISCORD_WEBHOOK"].strip()
-          if not webhook:
-              sys.exit("Brak sekretu DISCORD_WEBHOOK w ustawieniach repozytorium.")
-          before, repo = os.environ["BEFORE"], os.environ["REPO"]
-
-          with open("zmiany.json", encoding="utf-8-sig") as f:
-              entries = json.load(f)
-
-          # nowe są te wersje, których nie było przed tym pushem
-          new = entries[:1]
-          if before:
-              try:
-                  subprocess.run(["git", "fetch", "-q", "--depth=1", "origin", before], check=True)
-                  old = subprocess.run(["git", "show", before + ":zmiany.json"], check=True, capture_output=True).stdout
-                  known = {e["wersja"] for e in json.loads(old.decode("utf-8-sig"))}
-                  new = [e for e in entries if e["wersja"] not in known]
-              except (subprocess.CalledProcessError, ValueError):
-                  print("Nie da się odczytać poprzedniej listy, wysyłam tylko najnowszą wersję.")
-
-          def cut(text, limit):
-              return text if len(text) <= limit else text[:limit - 1] + "…"
-
-          def send(entry):
-              text = "\n\n".join(f"**{z['tytul']}**\n{z['opis']}" for z in entry["zmiany"])
-              body = json.dumps({
-                  "username": "Black Panther Client",
-                  "allowed_mentions": {"parse": []},
-                  "embeds": [{
-                      "title": cut(f"Nowa wersja {entry['wersja']}", 256),
-                      "url": f"https://github.com/{repo}",
-                      "description": cut(text, 4096),
-                      "color": 0x8B5CF6,
-                      "thumbnail": {"url": f"https://raw.githubusercontent.com/{repo}/main/tlo/logo.png"},
-                      "footer": {"text": entry.get("data") or "Black Panther Client"},
-                  }],
-              }).encode()
-              # bez własnego User-Agent Discord odrzuca zapytania z Pythona
-              request = urllib.request.Request(webhook, body, {"Content-Type": "application/json", "User-Agent": "BlackPantherClient/1.0"})
-              for _ in range(5):
-                  try:
-                      urllib.request.urlopen(request, timeout=30).close()
-                      return
-                  except urllib.error.HTTPError as error:
-                      if error.code != 429:
-                          sys.exit(f"Discord odrzucił wiadomość: {error.code} {error.read().decode(errors='replace')}")
-                      time.sleep(float(error.headers.get("Retry-After") or 5))
-              sys.exit("Discord wciąż ogranicza liczbę wiadomości.")
-
-          # od najstarszej, żeby najnowsza była na dole kanału
-          for entry in reversed(new):
-              send(entry)
-              print("Wysłano", entry["wersja"])
-          if not new:
-              print("Brak nowych wersji.")
+          import json, os, urllib.request
+          body = json.dumps({
+              "username": "Black Panther Client",
+              "allowed_mentions": {"parse": []},
+              "embeds": [{
+                  "title": "Aktualizacje Black Panther Client",
+                  "description": "Na tym kanale bot będzie wysyłał, jakie zmiany zostały zrobione w najnowszych aktualizacjach.",
+                  "color": 0x8B5CF6,
+                  "thumbnail": {"url": "https://raw.githubusercontent.com/Donromek/Black-Panther-Client/main/tlo/logo.png"},
+              }],
+          }).encode()
+          request = urllib.request.Request(os.environ["DISCORD_WEBHOOK"].strip(), body, {"Content-Type": "application/json", "User-Agent": "BlackPantherClient/1.0"})
+          print("Discord:", urllib.request.urlopen(request, timeout=30).status)
