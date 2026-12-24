@@ -2245,9 +2245,9 @@ $xaml = @'
     <!-- pantera na całe okno: zdjęcie od razu, film po chwili -->
     <Border x:Name="Hero"/>
     <MediaElement x:Name="Film" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center" LoadedBehavior="Manual" UnloadedBehavior="Close" IsMuted="True" Opacity="0" IsHitTestVisible="False"/>
-    <!-- oczy na zdjęciu, we współrzędnych pantera.jpg (1920x1080); skala i przesunięcie jak UniformToFill w oknie 1120x660 -->
+    <!-- oczy na zdjęciu, we współrzędnych pantera.jpg (1920x1080); skalę ustawia kod, bo na małym ekranie okno jest węższe -->
     <Canvas x:Name="Eyes" IsHitTestVisible="False" Visibility="Collapsed">
-      <Canvas RenderTransform="0.611111,0,0,0.611111,-26.6667,0">
+      <Canvas x:Name="EyesPhoto">
         <Image x:Name="EyesShut" Canvas.Left="1000" Canvas.Top="400" Width="490" Height="170"/>
         <Rectangle x:Name="EyesDark" Width="1920" Height="1080" Fill="#030404" Opacity="0"/>
         <Canvas>
@@ -2532,6 +2532,12 @@ if ($script:eyes) {
             $ui[$part].Source = New-Object Windows.Media.Imaging.CroppedBitmap $sheet, (New-Object Windows.Int32Rect 0, $y, 490, 170)
             $y += 170
         }
+        # to samo dopasowanie co UniformToFill zdjęcia
+        $ui.Hero.Add_SizeChanged({
+            $w = $ui.Hero.ActualWidth; $h = $ui.Hero.ActualHeight
+            $scale = [Math]::Max($w / 1920, $h / 1080)
+            $ui.EyesPhoto.RenderTransform = New-Object Windows.Media.MatrixTransform $scale, 0, 0, $scale, (($w - 1920 * $scale) / 2), (($h - 1080 * $scale) / 2)
+        })
     } catch { Disable-Eyes }
 }
 # $steps: pary czas w sekundach, wartość. Z $release właściwość wraca na końcu do wartości z okna.
@@ -2572,7 +2578,7 @@ function Start-Eyes {
 }
 function Set-Eyes([double]$value, $seconds = 0.4) {
     if ($null -eq $script:load) { return }
-    $value = [Math]::Min(1, $value)
+    $value = [Math]::Min(1.0, $value)
     if ($value -lt 1 -and $value - $script:load -lt 0.01) { return }
     $script:load = $value
     try {
