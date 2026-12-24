@@ -57,6 +57,8 @@ function Show-Dialog($text, $title, $list, $yes, $no) {
         $buttons = if ($no) { 'YesNo' } else { 'OK' }
         return [Windows.MessageBox]::Show($text, 'Black Panther', $buttons) -in 'Yes', 'OK'
     }
+    # pytanie nie może się schować za oknem z kontami
+    if ($script:grid -and [BpGrid]::Active) { $win.WindowState = 'Normal'; [void]$win.Activate() }
     # dwa okienka naraz: drugie czeka, aż gracz odpowie na pierwsze
     Wait-Until { -not $script:asking }
     $ask = [pscustomobject]@{ answer = $false; frame = New-Object Windows.Threading.DispatcherFrame }
@@ -115,7 +117,7 @@ function Assert-CanPlay {
 }
 # ---------------------------------------------------------------- ustawienia
 $settingsFile = "$root\settings.json"
-$settings = @{ ram = 4096; altRam = 2048; width = 1280; height = 720; jvm = ''; prelaunch = ''; gpu = $false; discord = $true; profile = '' }
+$settings = @{ ram = 4096; altRam = 2048; oneWindow = $false; gridSlots = @(1, 2, 3, 4); width = 1280; height = 720; jvm = ''; prelaunch = ''; gpu = $false; discord = $true; profile = '' }
 if (Test-Path -LiteralPath "$root\ram.txt") { $settings.ram = [int](Get-Content -LiteralPath "$root\ram.txt") }
 if (Test-Path -LiteralPath $settingsFile) {
     try {
@@ -138,6 +140,8 @@ function Save-Settings {
     $settings.prelaunch = $ui.PreLaunch.Text.Trim()
     $settings.gpu = [bool]$ui.Gpu.IsChecked
     $settings.discord = [bool]$ui.Discord.IsChecked
+    $settings.oneWindow = [bool]$ui.OneWindow.IsChecked
+    $settings.gridSlots = [int[]]@($ui.GridPick.Children | Where-Object { $_.Tag -and $_.IsChecked } | ForEach-Object { $_.Tag })
     Write-Settings
 }
 function Write-Settings { [IO.File]::WriteAllText($settingsFile, ($settings | ConvertTo-Json), $utf8) }
@@ -366,6 +370,15 @@ function Initialize-Slot($n) {
         [IO.File]::WriteAllText("$dir\config\bp-multi.txt", '2', $utf8)
     }
     if (-not (Test-Path -LiteralPath "$dir\config\dynamic_fps.json")) { [IO.File]::WriteAllText("$dir\config\dynamic_fps.json", $multiFps, $utf8) }
+    # konta we wspólnym oknie widać cały czas, więc rysują 10 klatek zamiast 3; własne ustawienie gracza zostaje
+    $fps = if (Test-GridSlot $n) { 10 } else { 3 }
+    try {
+        $dynamic = Get-Content -LiteralPath "$dir\config\dynamic_fps.json" -Raw | ConvertFrom-Json
+        if ($dynamic.states.unfocused.frame_rate_target -in (3, 10 -ne $fps)) {
+            $dynamic.states.unfocused.frame_rate_target = $fps
+            [IO.File]::WriteAllText("$dir\config\dynamic_fps.json", ($dynamic | ConvertTo-Json -Depth 8), $utf8)
+        }
+    } catch { }
     return $dir
 }
 
@@ -385,6 +398,374 @@ function Move-Slot($process, $n) {
     [void]$place::SetWindowPos($process.MainWindowHandle, [IntPtr]::Zero, $x, $y, 0, 0, 0x15)
 }
 
+# Wspólne okno na wszystkie konta. Kod powstaje dopiero przy pierwszym koncie, żeby launcher startował szybciej.
+$gridCode = @'
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Text;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Windows.Forms;
+
+// Jedno okno na wszystkie konta. Gry zostają osobnymi oknami (mysz i klawiatura działają zwyczajnie),
+// tylko bez ramek i ustawione dokładnie na polach tego okna.
+public static class BpGrid {
+    internal static volatile int[][] Wanted = new int[0][];
+    internal static volatile string Note = "";
+    internal static volatile bool CanAdd, Leaving;
+    internal static System.Windows.Controls.Primitives.ButtonBase Play;
+    internal static string Art, Title;
+    static Thread thread;
+    static GridForm form;
+
+    public static bool Active { get { var f = form; return f != null && f.Shown2; } }
+    // Numery kont i procesy gier; pusta lista zwalnia okna
+    public static void Set(int[] numbers, int[] pids, bool canAdd) {
+        CanAdd = canAdd;
+        Wanted = numbers.Select((n, i) => new[] { n, pids[i] }).OrderBy(x => x[0]).ToArray();
+        if (thread != null || numbers.Length == 0) return;
+        thread = new Thread(Run) { IsBackground = true, Name = "siatka" };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+    }
+    public static void Setup(string art, string title, System.Windows.Controls.Primitives.ButtonBase play) { Art = art; Title = title; Play = play; }
+    public static void Say(string text) { Note = text; }
+    public static void Allow(bool add) { CanAdd = add; }
+    // Launcher się zamyka: okno zostaje, dopóki działa choć jedno konto
+    public static void Leave() {
+        CanAdd = false; Play = null; Note = ""; Leaving = true;
+        if (thread != null) thread.Join();
+    }
+    static void Run() {
+        try { SetThreadDpiAwarenessContext((IntPtr)(-4)); } catch (EntryPointNotFoundException) { }
+        // nowo otwarty launcher przejmuje okna od poprzedniego
+        using (var ask = new EventWaitHandle(false, EventResetMode.AutoReset, "BlackPanther.Siatka.Oddaj"))
+        using (var own = new Mutex(false, "BlackPanther.Siatka")) {
+            bool mine = false;
+            try {
+                try { mine = own.WaitOne(0); if (!mine) { ask.Set(); mine = own.WaitOne(5000); } } catch (AbandonedMutexException) { mine = true; }
+                if (!mine) return;
+                ask.Reset();
+                using (form = new GridForm(ask)) { var h = form.Handle; Application.Run(); }
+            } finally { form = null; if (mine) own.ReleaseMutex(); thread = null; }
+        }
+    }
+    [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr value);
+}
+
+class GridForm : Form {
+    class Tile { public int N, Pid; public IntPtr H; public string Name = ""; public Rectangle Rect; public Size Old; public bool Docked; }
+    class Zone { public Rectangle R; public int Id; public string Text; }
+    delegate void HookProc(IntPtr hook, uint ev, IntPtr window, int obj, int child, uint thread, uint time);
+    delegate bool EnumProc(IntPtr window, IntPtr data);
+    [StructLayout(LayoutKind.Sequential)] struct Box { public int L, T, R, B; }
+
+    const int Caption = 0xC00000, Thick = 0x40000, Boxes = 0x30000, Popup = unchecked((int)0x80000000);
+    const uint NoSize = 1, NoMove = 2, NoZ = 4, NoActivate = 16, Changed = 32, Async = 0x4000;
+    readonly List<Tile> tiles = new List<Tile>();
+    readonly List<Zone> zones = new List<Zone>();
+    readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 200 };
+    readonly EventWaitHandle ask;
+    readonly HookProc hook;
+    readonly IntPtr hookId;
+    readonly PrivateFontCollection fonts = new PrivateFontCollection();
+    readonly ITaskbarList bar;
+    Font font;
+    int fontDpi, big, active, hover = -99;
+    bool leaving, wasMin;
+    string shownNote = "";
+    bool shownAdd;
+    public volatile bool Shown2;
+
+    public GridForm(EventWaitHandle ask) {
+        this.ask = ask;
+        Text = BpGrid.Title; BackColor = Color.FromArgb(6, 7, 8); AutoScaleMode = AutoScaleMode.None; StartPosition = FormStartPosition.Manual;
+        SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        try { Icon = new Icon(BpGrid.Art + "\\panther.ico"); } catch (Exception) { }
+        try { fonts.AddFontFile(BpGrid.Art + "\\ChakraPetch-SemiBold.ttf"); } catch (Exception) { }
+        MinimumSize = new Size(640, 420);
+        var area = Screen.PrimaryScreen.WorkingArea;
+        int w = area.Width * 88 / 100, h = area.Height * 90 / 100;
+        Bounds = new Rectangle(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2, w, h);
+        int dark = 1; DwmSetWindowAttribute(Handle, 20, ref dark, 4);
+        try { bar = (ITaskbarList)new TaskbarList(); bar.HrInit(); } catch (Exception) { bar = null; }
+        hook = OnForeground;
+        hookId = SetWinEventHook(3, 3, IntPtr.Zero, hook, 0, 0, 0);
+        timer.Tick += delegate { Tick(); };
+        timer.Start();
+    }
+
+    float Scale2 { get { try { return GetDpiForWindow(Handle) / 96f; } catch (EntryPointNotFoundException) { return 1; } } }
+    int S(int v) { return (int)Math.Round(v * Scale2); }
+
+    // ---------------------------------------------------------------- gry
+    void Tick() {
+        if (ask.WaitOne(0)) { ReleaseAll(); Application.ExitThread(); return; }
+        var want = BpGrid.Wanted;
+        bool change = false;
+        foreach (var t in tiles.ToArray()) {
+            bool gone = t.H != IntPtr.Zero && !IsWindow(t.H);
+            bool wanted = want.Any(x => x[0] == t.N && x[1] == t.Pid);
+            if (!gone && wanted) continue;
+            if (!gone && !BpGrid.Leaving) Free(t, tiles.IndexOf(t));
+            else if (!gone) continue;
+            tiles.Remove(t); change = true;
+            if (big == t.N) big = 0;
+        }
+        foreach (var x in want) {
+            if (tiles.Any(t => t.N == x[0] && t.Pid == x[1])) continue;
+            var h = Find(x[1]);
+            if (h == IntPtr.Zero || !Answers(h)) continue;
+            Box b; GetWindowRect(h, out b);
+            tiles.Add(new Tile { N = x[0], Pid = x[1], H = h, Old = new Size(b.R - b.L, b.B - b.T) });
+            tiles.Sort((a, c) => a.N.CompareTo(c.N));
+            change = true;
+        }
+        if (tiles.Count == 0) {
+            if (Visible) { Hide(); Shown2 = false; }
+            if (BpGrid.Leaving) Application.ExitThread();
+            return;
+        }
+        foreach (var t in tiles) {
+            var text = new StringBuilder(300); InternalGetWindowText(t.H, text, 300);
+            var s = text.ToString(); int i = s.IndexOf("Konto " + t.N + ": ", StringComparison.Ordinal);
+            var name = i < 0 ? "" : s.Substring(i + ("Konto " + t.N + ": ").Length);
+            if (name != t.Name) { t.Name = name; change = true; }
+        }
+        if (BpGrid.Note != shownNote || AddVisible() != shownAdd) change = true;
+        bool first = !Visible;
+        if (first) {
+            Show(); Shown2 = true;
+            // program uruchomiony jako ukryty ma ukryte także pierwsze okno
+            if (!IsWindowVisible(Handle)) ShowWindowAsync(Handle, 1);
+        }
+        if (change) Arrange();
+        if (WindowState == FormWindowState.Minimized) return;
+        foreach (var t in tiles) Dock2(t);
+        // gry przestawiają się z opóźnieniem, więc sprawdzamy, czy żadna nie została pod wspólnym oknem
+        for (var w = GetWindow(Handle, 2); w != IntPtr.Zero; w = GetWindow(w, 2)) {
+            if (!tiles.Any(t => t.H == w && t.Docked)) continue;
+            var front = GetForegroundWindow();
+            Raise(tiles.Any(t => t.H == front) ? front : Handle);
+            break;
+        }
+        if (first) { Activate(); Raise(IntPtr.Zero); }
+    }
+    static IntPtr Find(int pid) {
+        IntPtr found = IntPtr.Zero;
+        EnumWindows((w, d) => {
+            uint p; GetWindowThreadProcessId(w, out p);
+            if (p != pid || !IsWindowVisible(w)) return true;
+            var name = new StringBuilder(20); GetClassName(w, name, 20);
+            if (name.ToString() != "GLFW30") return true;
+            found = w; return false;
+        }, IntPtr.Zero);
+        return found;
+    }
+    // zajęta wczytywaniem gra nie może zatrzymać całego okna
+    static bool Answers(IntPtr h) { IntPtr r; return SendMessageTimeout(h, 0, IntPtr.Zero, IntPtr.Zero, 2, 60, out r) != IntPtr.Zero; }
+
+    void Dock2(Tile t) {
+        int style = GetWindowLong(t.H, -16);
+        if ((style & Popup) != 0) return; // pełny ekran (F11)
+        if (IsIconic(t.H)) { ShowWindowAsync(t.H, 4); return; }
+        int bare = style & ~(Caption | Thick | Boxes);
+        Box b; GetWindowRect(t.H, out b);
+        bool frame = bare != style;
+        if (!frame && b.L == t.Rect.X && b.T == t.Rect.Y && b.R == t.Rect.Right && b.B == t.Rect.Bottom) return;
+        if (frame) { if (!Answers(t.H)) return; SetWindowLong(t.H, -16, bare); }
+        Place(t, frame ? Changed : 0);
+        if (t.Docked) return;
+        t.Docked = true; Tab(t, false);
+        if (GetForegroundWindow() == t.H) { active = t.N; Raise(t.H); Invalidate(); } else Raise(GetForegroundWindow() == Handle ? IntPtr.Zero : Handle);
+    }
+    void Place(Tile t, uint flags) { SetWindowPos(t.H, IntPtr.Zero, t.Rect.X, t.Rect.Y, t.Rect.Width, t.Rect.Height, NoZ | NoActivate | Async | flags); }
+    void Tab(Tile t, bool show) { if (bar == null) return; try { if (show) bar.AddTab(t.H); else bar.DeleteTab(t.H); } catch (COMException) { } }
+
+    // Zwykłe okno z ramką, lekko przesunięte względem poprzedniego
+    void Free(Tile t, int i) {
+        int style = GetWindowLong(t.H, -16);
+        if ((style & Popup) == 0) {
+            SetWindowLong(t.H, -16, style | Caption | Thick | Boxes);
+            ShowWindowAsync(t.H, 4);
+            SetWindowPos(t.H, IntPtr.Zero, Math.Max(0, Left) + S(40) * i, Math.Max(0, Top) + S(40) * i, t.Old.Width, t.Old.Height, NoZ | NoActivate | Async | Changed);
+        }
+        Tab(t, true);
+    }
+    void ReleaseAll() { for (int i = 0; i < tiles.Count; i++) if (IsWindow(tiles[i].H)) Free(tiles[i], i); tiles.Clear(); }
+
+    // ---------------------------------------------------------------- układ
+    void Arrange() {
+        if (WindowState == FormWindowState.Minimized || tiles.Count == 0) return;
+        int top = S(40), gap = S(3), n = tiles.Count;
+        var o = PointToScreen(Point.Empty);
+        var area = new Rectangle(gap, top, ClientSize.Width - 2 * gap, ClientSize.Height - top - gap);
+        var main = tiles.FirstOrDefault(t => t.N == big);
+        if (main == null || n == 1) {
+            int cols = (int)Math.Ceiling(Math.Sqrt(n)), rows = (n + cols - 1) / cols, i = 0;
+            for (int r = 0; r < rows; r++) {
+                int count = Math.Min(cols, n - i); // niepełny ostatni rząd wypełnia całą szerokość
+                for (int c = 0; c < count; c++) tiles[i++].Rect = Cell(area, c, count, r, rows, gap);
+            }
+        } else {
+            int side = area.Width / 5, rest = n - 1, cols = rest > 5 ? 2 : 1, rows = Math.Max(3, (rest + cols - 1) / cols), i = 0;
+            main.Rect = new Rectangle(area.X, area.Y, area.Width - side - gap, area.Height);
+            var strip = new Rectangle(area.Right - side, area.Y, side, area.Height);
+            foreach (var t in tiles) if (t != main) { t.Rect = Cell(strip, i % cols, cols, i / cols, rows, gap); i++; }
+        }
+        foreach (var t in tiles) { t.Rect.Offset(o); if (t.Docked) Place(t, 0); }
+
+        zones.Clear();
+        int h = S(28), y = S(6), x = S(8), right = ClientSize.Width - S(8);
+        shownNote = BpGrid.Note; shownAdd = AddVisible();
+        if (shownAdd) { int w = Wide("+ Włącz konto") + S(24); right -= w; zones.Add(new Zone { R = new Rectangle(right, y, w, h), Id = -1, Text = "+ Włącz konto" }); right -= S(8); }
+        else if (shownNote != "") { int w = Wide(shownNote) + S(16); right -= w; zones.Add(new Zone { R = new Rectangle(right, y, w, h), Id = -2, Text = shownNote }); right -= S(8); }
+        var tabs = new List<Zone>();
+        if (n > 1) tabs.Add(new Zone { Id = 0, Text = "Wszystkie" });
+        foreach (var t in tiles) tabs.Add(new Zone { Id = t.N, Text = t.Name == "" ? "Konto " + t.N : t.N + "  " + t.Name });
+        int most = Math.Max(S(24), (right - x) / tabs.Count - S(6));
+        foreach (var z in tabs) { int w = Math.Min(most, Wide(z.Text) + S(24)); z.R = new Rectangle(x, y, w, h); x += w + S(6); zones.Add(z); }
+        Invalidate();
+    }
+    static Rectangle Cell(Rectangle a, int c, int cols, int r, int rows, int gap) {
+        int x1 = a.X + (a.Width + gap) * c / cols, x2 = a.X + (a.Width + gap) * (c + 1) / cols - gap;
+        int y1 = a.Y + (a.Height + gap) * r / rows, y2 = a.Y + (a.Height + gap) * (r + 1) / rows - gap;
+        return Rectangle.FromLTRB(x1, y1, x2, y2);
+    }
+    bool AddVisible() { return BpGrid.CanAdd && BpGrid.Note == ""; }
+    Font Face() {
+        int dpi = (int)(Scale2 * 96);
+        if (font != null && fontDpi == dpi) return font;
+        fontDpi = dpi; float size = 14 * Scale2;
+        return font = fonts.Families.Length > 0 ? new Font(fonts.Families[0], size, FontStyle.Regular, GraphicsUnit.Pixel) : new Font("Segoe UI Semibold", size, FontStyle.Regular, GraphicsUnit.Pixel);
+    }
+    int Wide(string text) { using (var g = CreateGraphics()) return (int)Math.Ceiling(g.MeasureString(text, Face()).Width); }
+
+    protected override void OnPaint(PaintEventArgs e) {
+        var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+        var o = PointToScreen(Point.Empty);
+        // ramka wokół konta, na którym teraz grasz
+        var on = tiles.FirstOrDefault(t => t.N == active);
+        if (on != null && tiles.Count > 1) { var r = on.Rect; r.Offset(-o.X, -o.Y); r.Inflate(S(2), S(2)); using (var b = new SolidBrush(Color.FromArgb(198, 212, 120))) g.FillRectangle(b, r); }
+        using (var f = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
+        foreach (var z in zones) {
+            bool pick = z.Id >= 0 && z.Id == big, note = z.Id == -2;
+            var fill = pick ? Color.FromArgb(213, 218, 224) : z.Id == hover && !note ? Color.FromArgb(36, 39, 43) : Color.FromArgb(20, 22, 24);
+            if (!note) using (var p = Round(z.R, S(4))) using (var b = new SolidBrush(fill)) g.FillPath(b, p);
+            using (var b = new SolidBrush(pick ? Color.FromArgb(6, 7, 8) : note ? Color.FromArgb(140, 145, 152) : Color.FromArgb(236, 238, 241))) g.DrawString(z.Text, Face(), b, z.R, f);
+        }
+    }
+    static GraphicsPath Round(Rectangle r, int d) {
+        d *= 2; var p = new GraphicsPath();
+        p.AddArc(r.X, r.Y, d, d, 180, 90); p.AddArc(r.Right - d, r.Y, d, d, 270, 90); p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90); p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+        p.CloseFigure(); return p;
+    }
+
+    // ---------------------------------------------------------------- mysz, okno
+    Zone At(Point p) { return zones.FirstOrDefault(z => z.R.Contains(p)); }
+    protected override void OnMouseMove(MouseEventArgs e) {
+        var z = At(e.Location); int id = z == null ? -99 : z.Id;
+        if (id != hover) { hover = id; Cursor = id > -2 ? Cursors.Hand : Cursors.Default; Invalidate(new Rectangle(0, 0, Width, S(40))); }
+    }
+    protected override void OnMouseLeave(EventArgs e) { hover = -99; Invalidate(new Rectangle(0, 0, Width, S(40))); }
+    protected override void OnMouseUp(MouseEventArgs e) {
+        var z = At(e.Location);
+        if (z != null && z.Id == -1) {
+            var play = BpGrid.Play;
+            if (play != null) play.Dispatcher.BeginInvoke(new Action(() => { if (play.IsEnabled && BpGrid.CanAdd) play.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); }));
+        } else if (z != null && z.Id >= 0) Choose(z.Id);
+        PassFocus();
+    }
+    // 0 = wszystkie obok siebie; ponowne kliknięcie powiększonego konta też wraca do siatki
+    public void Choose(int n) {
+        big = n == big ? 0 : n;
+        if (n > 0) active = n;
+        Arrange();
+    }
+    void PassFocus() {
+        var t = tiles.FirstOrDefault(x => x.N == active) ?? tiles.FirstOrDefault();
+        if (t != null && t.Docked && GetForegroundWindow() == Handle) SetForegroundWindow(t.H);
+    }
+    protected override void OnActivated(EventArgs e) { base.OnActivated(e); if (MouseButtons == MouseButtons.None && !leaving && IsHandleCreated) BeginInvoke(new Action(PassFocus)); }
+    void OnForeground(IntPtr hk, uint ev, IntPtr h, int obj, int child, uint thread, uint time) {
+        if (h == Handle) { Raise(IntPtr.Zero); return; }
+        var t = tiles.FirstOrDefault(x => x.H == h);
+        if (t == null || !t.Docked) return;
+        if (active != t.N) { active = t.N; Invalidate(); }
+        if (big != 0 && big != t.N) { big = t.N; Arrange(); }
+        Raise(h); Tab(t, false);
+    }
+    // Wspólne okno tuż pod aktywną grą, a pozostałe gry między nimi
+    void Raise(IntPtr first) {
+        const uint f = NoMove | NoSize | NoActivate | Async;
+        if (first != IntPtr.Zero && first != Handle) SetWindowPos(Handle, first, 0, 0, 0, 0, NoMove | NoSize | NoActivate);
+        var above = first == Handle ? GetWindow(Handle, 3) : first;
+        foreach (var t in tiles) if (t.H != first && t.Docked) SetWindowPos(t.H, above, 0, 0, 0, 0, f);
+    }
+    // po przeciągnięciu okna klawiatura wraca do gry
+    protected override void OnResizeEnd(EventArgs e) { base.OnResizeEnd(e); PassFocus(); }
+    protected override void OnMove(EventArgs e) { base.OnMove(e); if (Shown2) Arrange(); }
+    protected override void OnResize(EventArgs e) {
+        base.OnResize(e);
+        if (!Shown2) return;
+        bool min = WindowState == FormWindowState.Minimized;
+        if (min != wasMin) { wasMin = min; var front = GetForegroundWindow(); foreach (var t in tiles.OrderBy(q => q.H == front)) ShowWindowAsync(t.H, !min ? 4 : t.H == front ? 6 : 7); }
+        Arrange();
+    }
+    protected override void OnFormClosing(FormClosingEventArgs e) {
+        if (e.CloseReason != CloseReason.UserClosing) { ReleaseAll(); base.OnFormClosing(e); Application.ExitThread(); return; }
+        e.Cancel = true; leaving = true;
+        try {
+            var text = tiles.Count == 1 ? "Zamknąć grę na tym koncie?" : "Zamknąć gry na wszystkich kontach (" + tiles.Count + ")?";
+            if (MessageBox.Show(this, text, "Black Panther", MessageBoxButtons.YesNo) == DialogResult.Yes) foreach (var t in tiles) PostMessage(t.H, 16, IntPtr.Zero, IntPtr.Zero);
+        } finally { leaving = false; }
+    }
+    protected override void Dispose(bool all) { if (all) { timer.Dispose(); UnhookWinEvent(hookId); fonts.Dispose(); } base.Dispose(all); }
+
+    [ComImport, Guid("56FDF342-FD6D-11d0-958A-006097C9A090"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface ITaskbarList { void HrInit(); void AddTab(IntPtr h); void DeleteTab(IntPtr h); void ActivateTab(IntPtr h); void SetActiveAlt(IntPtr h); }
+    [ComImport, Guid("56FDF344-FD6D-11d0-958A-006097C9A090")] class TaskbarList { }
+    [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr data);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder text, int max);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int InternalGetWindowText(IntPtr h, StringBuilder text, int max);
+    [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr h, uint msg, IntPtr a, IntPtr b, uint flags, uint ms, out IntPtr result);
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint msg, IntPtr a, IntPtr b);
+    [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int index);
+    [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h, int index, int value);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Box box);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int height, uint flags);
+    [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr h, int how);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint which);
+    [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint a, uint b, IntPtr module, HookProc f, uint pid, uint thread, uint flags);
+    [DllImport("user32.dll")] static extern bool UnhookWinEvent(IntPtr hook);
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attribute, ref int value, int size);
+}
+'@
+function Test-GridSlot($n) { $settings.oneWindow -and @($settings.gridSlots) -contains $n }
+function Update-Grid {
+    if (-not $current.multi) { if ($script:grid) { [BpGrid]::Allow($false) }; return }
+    $on = @($slots.Keys | Where-Object { Test-GridSlot $_ } | Sort-Object)
+    if (-not $script:grid) {
+        if (-not $on) { return }
+        Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing, System.Core, PresentationFramework, PresentationCore, WindowsBase, System.Xaml -TypeDefinition $gridCode
+        [BpGrid]::Setup("$root\tlo", "Minecraft $($current.minecraft) | Black Panther Client | Multikonta", $ui.Play)
+        $script:grid = $true
+    }
+    [BpGrid]::Set([int[]]$on, [int[]]@($on | ForEach-Object { $slots[$_].Id }), [bool](Get-FreeSlot))
+}
+function Set-GridNote($text) { if ($script:grid) { [BpGrid]::Say($text) } }
+
 # Przycisk pokazuje, które konto włączy; film w tle stoi, gdy działają konta
 function Update-Slots {
     foreach ($n in @($slots.Keys)) { if ($slots[$n].HasExited) { $slots.Remove($n) } }
@@ -395,6 +776,7 @@ function Update-Slots {
         $ui.LoginState.Foreground = if ($slots.Count) { '#A9CDB0' } else { '#8C9198' }
     }
     Update-Film
+    Update-Grid
 }
 function Start-Slot($info) {
     Read-Slots
@@ -410,10 +792,12 @@ function Start-Slot($info) {
     # gra, w którą grasz na głównym profilu, ma pierwszeństwo do procesora
     try { $process.PriorityClass = 'BelowNormal' } catch { }
     $slots[$n] = $process
+    Update-Grid
+    Set-GridNote "Włączam konto $n..."
     $limit = (Get-Date).AddMinutes(5)
     Wait-Until { $process.Refresh(); $process.HasExited -or $process.MainWindowHandle -ne 0 -or (Get-Date) -gt $limit }
     if ($process.HasExited) { throw "Konto $n zamknęło się podczas startu (kod $($process.ExitCode)). Przyczynę znajdziesz w zakładce Naprawa, pod przyciskiem Kopiuj logi." }
-    Move-Slot $process $n
+    if (-not (Test-GridSlot $n)) { Move-Slot $process $n }
     Set-Status "Konto $n jest włączone."
 }
 
@@ -1252,7 +1636,7 @@ function Update-LoginPanel {
     }
     $ui.LoginState.Text = $text
     $ui.LoginState.Foreground = $color
-    $ui.LoginHelp.Text = if ($current.multi) { 'Każde kliknięcie włącza kolejne okno gry. W każdym oknie podłącz raz inne konto Microsoft, a zostanie w nim zapisane.' }
+    $ui.LoginHelp.Text = if ($current.multi) { 'Każde kliknięcie włącza kolejną grę. W każdej podłącz raz inne konto Microsoft, a zostanie w nim zapisane.' }
         elseif ($current.loader -eq 'vanilla') { 'Czysty Minecraft nie obsługuje moda do logowania, więc zagrasz tylko w trybie jednoosobowym. Do serwerów online wybierz profil z Fabric.' }
         elseif ($current.client) { 'Konto Microsoft podłączysz w menu gry, ikoną kont pod przyciskami. Bez niego nie wejdziesz na serwery online.' }
         else { 'Konto Microsoft podłączysz w menu gry przez In-Game Account Switcher. Każdy profil ma osobne logowanie.' }
@@ -1339,6 +1723,19 @@ $xaml = @'
             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#D5DAE0"/><Setter TargetName="b" Property="Background" Value="#F01E2124"/></Trigger>
             <Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.7"/></Trigger>
             <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value="0.4"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+    <Style TargetType="ToggleButton">
+      <Setter Property="Width" Value="30"/><Setter Property="Height" Value="28"/><Setter Property="Margin" Value="0,0,6,6"/><Setter Property="Foreground" Value="#ECEEF1"/>
+      <Setter Property="FontSize" Value="13"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="ToggleButton">
+          <Border x:Name="b" Background="#CC141618" BorderBrush="#30FFFFFF" BorderThickness="1" CornerRadius="4"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#D5DAE0"/></Trigger>
+            <Trigger Property="IsChecked" Value="True"><Setter TargetName="b" Property="Background" Value="#D5DAE0"/><Setter Property="Foreground" Value="#060708"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value></Setter>
@@ -1700,6 +2097,10 @@ $xaml = @'
             <TextBox x:Name="Jvm"/>
             <TextBlock Text="Komenda przed uruchomieniem" Margin="0,14,0,6"/>
             <TextBox x:Name="PreLaunch"/>
+            <StackPanel x:Name="GridBox" Margin="0,16,0,-14">
+              <CheckBox x:Name="OneWindow" Content="Łącz wybrane konta w jednym oknie"/>
+              <WrapPanel x:Name="GridPick" Margin="0,8,-6,0"/>
+            </StackPanel>
             <DockPanel Margin="0,18,0,0" LastChildFill="False">
               <StackPanel>
                 <CheckBox x:Name="Gpu" Content="Preferuj dedykowaną kartę graficzną"/>
@@ -1823,6 +2224,16 @@ if (Test-Path -LiteralPath "$art\pantera.jpg") {
 $ui.Width.Text = "$($settings.width)"; $ui.Height.Text = "$($settings.height)"
 $ui.Jvm.Text = $settings.jvm; $ui.PreLaunch.Text = $settings.prelaunch
 $ui.Gpu.IsChecked = [bool]$settings.gpu
+$ui.OneWindow.IsChecked = [bool]$settings.oneWindow
+# numery kont, które trafiają do wspólnego okna; pozostałe mają własne okna
+foreach ($n in 1..$multiMax) {
+    [void]$ui.GridPick.Children.Add((New-Object Windows.Controls.Primitives.ToggleButton -Property @{ Content = "$n"; Tag = $n; IsChecked = @($settings.gridSlots) -contains $n; ToolTip = "Konto $n" }))
+}
+$all = New-Object Windows.Controls.Primitives.ToggleButton -Property @{ Content = 'Wszystkie' ; Width = 86 }
+$all.Add_Click({ param($sender) $sender.IsChecked = $false; $picks = @($ui.GridPick.Children | Where-Object { $_.Tag }); $on = [bool]($picks | Where-Object { -not $_.IsChecked }); foreach ($b in $picks) { $b.IsChecked = $on } })
+[void]$ui.GridPick.Children.Add($all)
+$ui.OneWindow.Add_Click({ $ui.GridPick.Visibility = if ($ui.OneWindow.IsChecked) { 'Visible' } else { 'Collapsed' } })
+$ui.GridPick.Visibility = if ($settings.oneWindow) { 'Visible' } else { 'Collapsed' }
 $ui.Discord.IsChecked = [bool]$settings.discord
 if ($cfg.discordId -notmatch '^\d{15,22}$') { $ui.Discord.Visibility = 'Collapsed' }
 
@@ -1912,6 +2323,9 @@ function Update-ProfileUi {
     $ui.Ram.Minimum = if ($current.multi) { 1024 } else { 2048 }
     $ui.Ram.Value = $ram
     Update-RamText
+    # przy multikontach Discord nie pokazuje gry, więc przełącznik byłby mylący
+    $ui.Discord.Visibility = if ($current.multi -or $cfg.discordId -notmatch '^\d{15,22}$') { 'Collapsed' } else { 'Visible' }
+    $ui.GridBox.Visibility = if ($current.multi) { 'Visible' } else { 'Collapsed' }
     $ui.TabBuiltIn.Visibility = if ($current.client) { 'Visible' } else { 'Collapsed' }
     $ui.FixMods.Visibility = $ui.TabBuiltIn.Visibility
     $ui.RepairText.Text = "Dotyczy profilu $($current.name)."
@@ -2380,7 +2794,7 @@ foreach ($box in 'PackQuery', 'ModQuery') {
 }
 
 $ui.Ram.Add_ValueChanged({ Update-RamText })
-$ui.Save.Add_Click({ Invoke-Safe { Save-Settings; Set-Done 'Zapisano. Ustawienia zadziałają przy następnym uruchomieniu.' } })
+$ui.Save.Add_Click({ Invoke-Safe { Save-Settings; if ($current.multi -and -not $script:busy) { Update-Slots }; Set-Done 'Zapisano. Ustawienia zadziałają przy następnym uruchomieniu.' } })
 $ui.Repair.Add_Click({ Invoke-Safe { Invoke-Repair } })
 $ui.Shortcut.Add_Click({ Invoke-Safe {
     if (-not (Test-Path -LiteralPath $exe)) { throw 'Brakuje pliku Black Panther.exe obok launchera.' }
@@ -2419,6 +2833,7 @@ $ui.Play.Add_Click({
         Assert-CanPlay
         $script:busy = $true
         $ui.Play.IsEnabled = $false
+        Set-GridNote 'Przygotowuję następne konto...'
         try {
             Save-Settings
             Initialize-GameDir
@@ -2449,6 +2864,7 @@ $ui.Play.Add_Click({
         } finally {
             $script:busy = $false
             $ui.Play.IsEnabled = $true
+            Set-GridNote ''
             if ($current.multi -and -not $script:closed) { Update-Slots }
         }
     }
@@ -2468,3 +2884,5 @@ $list = @(Get-Profiles)
 Select-Profile @(@($list | Where-Object { $_.id -eq $settings.profile }) + $list)[0]
 Update-ProfileUi
 [void]$win.ShowDialog()
+# okno z kontami działa dalej bez launchera
+if ($script:grid) { [BpGrid]::Leave() }
