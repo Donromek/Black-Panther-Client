@@ -19,7 +19,7 @@ public static class T {
             if (new TimeSpan(DateTime.UtcNow.Ticks - Interlocked.Read(ref Beat)).TotalSeconds < quiet + dumps * 3) continue;
             string text; try { main.Suspend(); try { text = new StackTrace(main, false).ToString(); } finally { main.Resume(); } } catch (Exception e) { text = e.ToString(); }
             File.AppendAllText(file, "=== " + DateTime.Now.ToString("HH:mm:ss") + "\r\n" + text + "\r\n");
-            if (++dumps == 4) Process.GetCurrentProcess().Kill();
+            if (++dumps == 1) Process.GetCurrentProcess().Kill();
         } }); t.IsBackground = true; t.Start();
     }
     #pragma warning restore 618
@@ -42,11 +42,6 @@ public static class T {
 "@
 [void][T]::SystemParametersInfo(0x1043, 0, [IntPtr]1, 0)
 [T]::Serve(25599, 4, 20); [T]::Serve(25598, 212, 500)
-# launcher bez żadnych zmian: czy się włącza
-$p = Start-Process powershell.exe -PassThru -ArgumentList '-NoProfile -STA -ExecutionPolicy Bypass -File BlackPanther.ps1' -WorkingDirectory $PSScriptRoot -RedirectStandardError "$out\czysty-bledy.txt"
-Start-Sleep 15; $p.Refresh()
-Log "Launcher bez zmian: dziala=$(-not $p.HasExited) okno='$($p.MainWindowTitle)'"
-if (-not $p.HasExited) { [void]$p.CloseMainWindow(); if (-not $p.WaitForExit(8000)) { $p.Kill() } }
 # servers.dat z dwoma serwerami
 New-Item -ItemType Directory -Force "$PSScriptRoot\game" | Out-Null
 $m = New-Object IO.MemoryStream
@@ -76,13 +71,11 @@ $run.Add_Tick({ $run.Stop(); try {
     $win.Topmost = $true; [void]$win.Activate(); [void][T]::SetCursorPos(5, 5); [BpIcons]::Pause(300)
     $settings.servers = [object[]]@([pscustomobject]@{ name = 'Nasz SMP'; address = '127.0.0.1:25599' }, [pscustomobject]@{ name = 'Survival PL'; address = '127.0.0.1:25598' }); Update-Servers; $serverCheck.next = [datetime]::MinValue
     [BpIcons]::Pause(2500); Log 'Lista jest'
-    $row = $ui.ServerList.Children[0]
-    Update-ServerRow $row; Log 'Samo odswiezenie wiersza ok'
-    $c = $row.PointToScreen((New-Object Windows.Point 150, 20)); Log "Punkt: $($c.X) $($c.Y)"
-    [void][T]::SetCursorPos($c.X, $c.Y); Log 'Kursor ustawiony'
-    [BpIcons]::Pause(100); Log "Po 100 ms: $($row.IsMouseOver) '$($row.FindName('side').Text)'"
-    [BpIcons]::Pause(250); Log 'Po 350 ms'
-    [BpIcons]::Pause(1500); Log 'Po podpowiedzi'; Snap '06-dolacz'
+    $row = if ($env:WARIANT -like 'serwer*') { $ui.ServerList.Children[0] } else { $ui.PickProfile }
+    $win.Topmost = $env:WARIANT -like '*wierzch'; [BpIcons]::Pause(200)
+    $c = $row.PointToScreen((New-Object Windows.Point 150, 20)); [void][T]::SetCursorPos($c.X, $c.Y)
+    [BpIcons]::Pause(350); Log "$env:WARIANT: przed dymkiem, kursor nad: $($row.IsMouseOver)"
+    [BpIcons]::Pause(2000); Log "$env:WARIANT: DYMEK OK"; Screen "dymek-$env:WARIANT"
   } catch { Log "BLAD: $($_.Exception.Message) @ $($_.InvocationInfo.PositionMessage)" } finally { if (-not $script:closed) { $win.Close() } } }); $run.Start()
 
 '@
@@ -92,7 +85,7 @@ if (-not $code.Contains($mark) -or -not $code.Contains($key)) { Log 'Brak miejsc
 $code = $code.Replace($mark, $probe + $mark).Replace($key, 'auth_access_token = $(if ($env:BP_KEY) { $env:BP_KEY } else { "0" })')
 [IO.File]::WriteAllText("$PSScriptRoot\BlackPanther-test.ps1", $code, (New-Object Text.UTF8Encoding $true))
 $Error.Clear()
-[T]::Watch([Threading.Thread]::CurrentThread, "$out\stos.txt", 25)
+[T]::Watch([Threading.Thread]::CurrentThread, "$out\stos-$env:WARIANT.txt", 14)
 try { . "$PSScriptRoot\BlackPanther-test.ps1" } catch { Log "WYJATEK: $($_.Exception.Message) @ $($_.InvocationInfo.PositionMessage)" }
 Log "Bledy PowerShella: $($Error.Count)"; foreach ($e in $Error | Select-Object -First 15) { Log " - $($e.Exception.Message) @ $($e.InvocationInfo.ScriptLineNumber): $("$($e.InvocationInfo.Line)".Trim())" }
 $limit = (Get-Date).AddSeconds(1); while ((Get-Date) -lt $limit -and -not ([T]::Seen -match 'WEJSCIE')) { Start-Sleep 2 }
