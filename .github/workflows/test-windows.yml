@@ -21,7 +21,7 @@ jobs:
       - shell: powershell
         timeout-minutes: 22
         run: |
-          foreach ($w in 'profil-1', 'profil-2', 'profil-3', 'profil-4', 'profil-5', 'profil-6', 'profil-7', 'profil-8', 'profil-9', 'profil-10') { $env:WARIANT = $w; Start-Process powershell.exe -Wait -ArgumentList '-NoProfile -STA -ExecutionPolicy Bypass -File test-okna.ps1' }
+          foreach ($w in 'stare-1', 'nowe-1', 'stare-2', 'nowe-2', 'stare-3', 'nowe-3', 'nowe-4', 'nowe-5', 'nowe-6', 'nowe-7') { $env:WARIANT = $w; Start-Process powershell.exe -Wait -ArgumentList '-NoProfile -STA -ExecutionPolicy Bypass -File test-okna.ps1' }
         continue-on-error: true
       - if: always()
         shell: bash

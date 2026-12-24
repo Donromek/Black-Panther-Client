@@ -5,7 +5,7 @@ function Log($t) { "$(Get-Date -Format 'HH:mm:ss.fff') $t" | Out-File "$out\log.
 $errs = $null
 [void][Management.Automation.Language.Parser]::ParseFile("$PSScriptRoot\BlackPanther.ps1", [ref]$null, [ref]$errs)
 Log "Skladnia: bledow $($errs.Count)"; foreach ($e in $errs) { Log $e.ToString() }
-Add-Type -TypeDefinition @"
+Add-Type -OutputAssembly "$env:TEMP\t-$PID.dll" -TypeDefinition @"
 using System; using System.Collections.Generic; using System.Diagnostics; using System.IO; using System.Net; using System.Net.Sockets; using System.Runtime.InteropServices; using System.Text; using System.Threading;
 public static class T {
     [DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint a, uint b, IntPtr c, uint d);
@@ -40,6 +40,7 @@ public static class T {
     }
 }
 "@
+Add-Type -Path "$env:TEMP\t-$PID.dll"
 [void][T]::SystemParametersInfo(0x1043, 0, [IntPtr]1, 0)
 [T]::Serve(25599, 4, 20); [T]::Serve(25598, 212, 500)
 # servers.dat z dwoma serwerami
@@ -78,10 +79,10 @@ $run.Add_Tick({ $run.Stop(); try {
         if ($w -like '*bezfilmu') { $ui.Film.Pause() }
         [void][T]::SetCursorPos($c.X, $c.Y); [BpIcons]::Pause(1200); [T]::Say = "$n"; [T]::Beat = [DateTime]::UtcNow.Ticks
     }
-    $shown = $script:tip; $stop = $ui.Film.Position.TotalSeconds; [BpIcons]::Pause(400); $held = $ui.Film.Position.TotalSeconds - $stop
+    $shown = ''; $stop = $ui.Film.Position.TotalSeconds; [BpIcons]::Pause(400); $held = $ui.Film.Position.TotalSeconds - $stop
     if ($n -eq 12) { Screen "dymek-$w" }
     [void][T]::SetCursorPos(5, 5); [BpIcons]::Pause(1000); $p1 = $ui.Film.Position.TotalSeconds; [BpIcons]::Pause(1000); $p2 = $ui.Film.Position.TotalSeconds
-    Log ("[$w] 12 razy OK; dymek widoczny=$shown, film w tym czasie +{0:N2} s, po zniknieciu dymka: czeka=$($script:tip), film +{1:N2} s na sekunde" -f $held, ($p2 - $p1))
+    Log ("[$w] 12 razy OK; dymek widoczny=$shown, film w tym czasie +{0:N2} s, po zniknieciu dymka: film +{1:N2} s na sekunde" -f $held, ($p2 - $p1))
   } catch { Log "BLAD: $($_.Exception.Message) @ $($_.InvocationInfo.PositionMessage)" } finally { if (-not $script:closed) { $win.Close() } } }); $run.Start()
 
 '@
@@ -91,6 +92,28 @@ if (-not $code.Contains($mark) -or -not $code.Contains($key)) { Log 'Brak miejsc
 $code = $code.Replace($mark, $probe + $mark).Replace($key, 'auth_access_token = $(if ($env:BP_KEY) { $env:BP_KEY } else { "0" })')
 [IO.File]::WriteAllText("$PSScriptRoot\BlackPanther-test.ps1", $code, (New-Object Text.UTF8Encoding $true))
 $Error.Clear()
-[T]::Watch([Threading.Thread]::CurrentThread, "$out\stos-$env:WARIANT.txt", 14)
+if ($env:WARIANT -like 'stare*') { $f = "$PSScriptRoot\BlackPanther-test.ps1"; $old = [IO.File]::ReadAllText($f).Replace('DispatcherTimer(DispatcherPriority.Normal)', 'DispatcherTimer(DispatcherPriority.Background)'); [IO.File]::WriteAllText($f, $old, (New-Object Text.UTF8Encoding $true)) }
+Add-Type -AssemblyName PresentationFramework, WindowsBase
+Add-Type -ReferencedAssemblies WindowsBase, ([T].Assembly.Location) -TypeDefinition @"
+using System; using System.IO; using System.Threading; using System.Windows.Threading;
+public static class D {
+    // gdy test stanie: które priorytety kolejki jeszcze działają i czy pomaga ruch myszki
+    public static void Watch(Dispatcher d, string file, string name) {
+        T.Beat = DateTime.UtcNow.Ticks;
+        var t = new Thread(() => { while (true) { Thread.Sleep(500);
+            long was = Interlocked.Read(ref T.Beat); if (new TimeSpan(DateTime.UtcNow.Ticks - was).TotalSeconds < 14) continue;
+            string s = "[" + name + "] stoi po probie " + T.Say + ": ";
+            foreach (var p in new[] { DispatcherPriority.Send, DispatcherPriority.Normal, DispatcherPriority.Render, DispatcherPriority.Input, DispatcherPriority.Background }) {
+                var o = d.BeginInvoke(p, new Action(() => { })); s += p + "=" + (o.Wait(TimeSpan.FromSeconds(1.5)) == DispatcherOperationStatus.Completed ? "tak " : "NIE ");
+            }
+            T.SetCursorPos(5, 5); Thread.Sleep(4000);
+            s += "| po zjechaniu myszka rusza=" + (Interlocked.Read(ref T.Beat) != was);
+            File.AppendAllText(file, s + "\r\n");
+            if (Interlocked.Read(ref T.Beat) == was) System.Diagnostics.Process.GetCurrentProcess().Kill();
+        } }); t.IsBackground = true; t.Start();
+    }
+}
+"@
+[D]::Watch([Windows.Threading.Dispatcher]::CurrentDispatcher, "$out\kolejka.txt", $env:WARIANT)
 try { . "$PSScriptRoot\BlackPanther-test.ps1" } catch { Log "WYJATEK: $($_.Exception.Message) @ $($_.InvocationInfo.PositionMessage)" }
 Log "Bledy PowerShella: $($Error.Count)"; foreach ($e in $Error | Select-Object -First 15) { Log " - $($e.Exception.Message) @ $($e.InvocationInfo.ScriptLineNumber): $("$($e.InvocationInfo.Line)".Trim())" }

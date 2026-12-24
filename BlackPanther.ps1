@@ -2851,7 +2851,7 @@ function Invoke-Safe([scriptblock]$action) {
 
 function Update-Film {
     if (-not $script:film) { return }
-    if ($win.WindowState -eq 'Minimized' -or $slots.Count -or $null -ne $script:load -or $script:tip) { $ui.Film.Pause() } else { $ui.Film.Play() }
+    if ($win.WindowState -eq 'Minimized' -or $slots.Count -or $null -ne $script:load) { $ui.Film.Pause() } else { $ui.Film.Play() }
 }
 # ---------------------------------------------------------------- serwery na stronie startowej
 $serverRule = '^[A-Za-z0-9._\-]{1,253}(:\d{1,5})?\z'
@@ -2999,7 +2999,7 @@ public static class BpIcons {
     }
     public static void Pause(int time) {
         var frame = new DispatcherFrame();
-        var timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(time) };
+        var timer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(time) };
         timer.Tick += (a, b) => { timer.Stop(); frame.Continue = false; };
         timer.Start(); Dispatcher.PushFrame(frame);
     }
@@ -3566,11 +3566,6 @@ $ui.Explain.Add_Click({ Invoke-Safe {
 } })
 $ui.PlayTime.Add_Click({ Invoke-Safe { Show-PlayTime } })
 $ui.EditServers.Add_Click({ Invoke-Safe { Edit-Servers } })
-# bez karty graficznej film i otwierający się dymek potrafią razem zawiesić okno, więc film wtedy czeka
-$script:tip = $false
-function Set-Tip([bool]$open) { $script:tip = $open; if ($script:film -and -not $script:closed) { Update-Film } }
-[Windows.EventManager]::RegisterClassHandler([Windows.FrameworkElement], [Windows.Controls.ToolTipService]::ToolTipOpeningEvent, [Windows.Controls.ToolTipEventHandler]{ Set-Tip $true })
-[Windows.EventManager]::RegisterClassHandler([Windows.Controls.ToolTip], [Windows.Controls.ToolTip]::ClosedEvent, [Windows.RoutedEventHandler]{ Set-Tip $false })
 $ui.Play.Add_IsEnabledChanged({ $ui.Servers.IsEnabled = $ui.Play.IsEnabled })
 $ui.ShowNews.Add_Click({ Invoke-Safe {
     $all = @(Get-News)
