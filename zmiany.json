@@ -1,10 +1,17 @@
 [
   {
+    "wersja": "2.14.1",
+    "data": "2026-12-24",
+    "zmiany": [
+      { "tytul": "Bez waypointa po śmierci", "opis": "Gra nie zaznacza już miejsca, w którym zginiesz, a zapisane wcześniej punkty śmierci znikną same." }
+    ]
+  },
+  {
     "wersja": "2.14",
     "data": "2026-12-24",
     "zmiany": [
       { "tytul": "Waypointy po Twojemu", "opis": "Kliknij Opcje w zakładce Waypointy i ustaw rozmiar pinezki i napisów, przezroczystość oraz to, z jak daleka je widać. Każdy waypoint może mieć swój kolor i słup światła." },
-      { "tytul": "Szybki waypoint i miejsce śmierci", "opis": "Wciśnij U, żeby dodać waypoint tam, gdzie stoisz. Gdy zginiesz, gra sama zaznaczy to miejsce." }
+      { "tytul": "Szybki waypoint", "opis": "Wciśnij U, żeby dodać waypoint tam, gdzie stoisz." }
     ]
   },
   {
