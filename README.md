@@ -1,7 +1,5 @@
 # Black Panther Client
 
-Owners: Roman & Oskar
-
 Launcher Minecrafta. Główny profil to Minecraft 1.21.11 z Fabric i naszymi modami, a obok możesz mieć profile z innymi wersjami i modpackami. Launcher sam pobiera grę, Javę i mod do logowania, a potem sam się aktualizuje.
 
 ## Jak zacząć
@@ -45,6 +43,8 @@ Wbudowany profil **Multikonta** pozwala włączyć tę samą grę kilka razy nar
 - Okno, w którym grasz, ma do 60 klatek na sekundę, okna w tle 3, a zminimalizowane nie są rysowane. Zasięg widzenia to 2 chunki, więcej ustawisz w opcjach gry.
 - Okno, które jest w tle, po chwili oddaje niepotrzebną pamięć RAM. Zostaje jej wtedy zwykle kilkaset MB na konto. Reszta trafia do pliku wymiany Windows, więc na dużo kont zostaw kilkanaście GB wolnego dysku systemowego. Naraz możesz mieć do 16 kont. Każde konto może użyć do 2 GB pamięci na dane gry, ale zajmuje tyle tylko wtedy, gdy naprawdę potrzebuje. Limit zmienisz w **Ustawieniach**, gdy wybrany jest ten profil.
 - Obok multikont możesz mieć włączony główny profil. Ma pierwszeństwo do procesora.
+- **Konsola kont** na stronie startowej i na dole wspólnego okna wysyła ten sam czat, komendę (np. `/warp afk`) albo wejście na serwer na wszystkie włączone konta naraz. Jeśli serwer odrzuci kilka wejść jednocześnie, odrzucone konta spróbują jeszcze raz, co 5 sekund jedno.
+- Paczka zasobów pobrana z serwera na jednym koncie jest gotowa dla kolejnych, które potem włączysz.
 - Niektóre serwery zabraniają gry na kilku kontach naraz. Sprawdź regulamin.
 
 ## Mody

@@ -57,7 +57,7 @@ function Set-Dialog($text, $title, $list) {
     $ui.DialogScroll.ScrollToTop()
     if ($ui.Dialog.Visibility -ne 'Visible') {
         $ui.Dialog.Visibility = 'Visible'
-        if ([Windows.SystemParameters]::ClientAreaAnimation) { $ui.Dialog.BeginAnimation([Windows.UIElement]::OpacityProperty, (New-Object Windows.Media.Animation.DoubleAnimation 0, 1, ([Windows.Duration][TimeSpan]::FromMilliseconds(140)))) }
+        if ([Windows.SystemParameters]::ClientAreaAnimation) { $ui.Dialog.BeginAnimation([Windows.UIElement]::OpacityProperty, (New-Object Windows.Media.Animation.DoubleAnimation 0, 1, ([Windows.Duration][TimeSpan]::FromMilliseconds(140)))); Show-Smooth $ui.DialogBox }
     }
 }
 function Show-Dialog($text, $title, $list, $yes, $no) {
@@ -106,7 +106,7 @@ function Hide-Work { if (-not $script:asking -and -not $script:closed) { $ui.Dia
 function Set-Done($text) {
     Set-Status $text
     $ui.ToastText.Text = $text
-    $ui.Toast.Visibility = 'Visible'
+    if ($ui.Toast.Visibility -ne 'Visible') { $ui.Toast.Visibility = 'Visible'; Show-Smooth $ui.Toast -14 }
     $toastTimer.Stop(); $toastTimer.Start()
 }
 function Assert-Closed {
@@ -437,6 +437,109 @@ public static class BpServers {
 }
 "@
 
+# Pliki multikont: naprawa pamięci podręcznej Fabric, wspólne paczki z serwerów i konsola kont
+Add-Type -TypeDefinition @'
+using System; using System.Collections.Generic; using System.Diagnostics; using System.IO; using System.Linq; using System.Runtime.InteropServices; using System.Text; using System.Text.RegularExpressions;
+public static class BpMulti {
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool CreateHardLink(string link, string file, IntPtr security);
+
+    // Przerwany zapis (np. brak miejsca albo wyłączony komputer) zostawia plik bez spisu treści na końcu
+    public static bool Whole(string jar) {
+        using (var s = new FileStream(jar, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) {
+            int size = (int)Math.Min(s.Length, 65557); if (size < 22) return false;
+            var end = new byte[size]; s.Seek(-size, SeekOrigin.End);
+            for (int got = 0, n; got < size; got += n) if ((n = s.Read(end, got, size - got)) == 0) return false;
+            for (int i = size - 22; i >= 0; i--) {
+                if (BitConverter.ToUInt32(end, i) != 0x06054b50) continue;
+                long length = BitConverter.ToUInt32(end, i + 12), start = BitConverter.ToUInt32(end, i + 16);
+                if (start == 0xFFFFFFFF) return true;
+                if (start + length > s.Length - size + i) continue;
+                var first = new byte[4]; s.Seek(start, SeekOrigin.Begin);
+                return s.Read(first, 0, 4) == 4 && (BitConverter.ToUInt32(first, 0) == 0x02014b50 || length == 0);
+            }
+            return false;
+        }
+    }
+    // Usuwa uszkodzone pliki, które Fabric sam odtworzy przy starcie. Zwraca ich liczbę.
+    public static int Repair(string game) {
+        int bad = 0; string cache = Path.Combine(game, ".fabric");
+        if (!Directory.Exists(cache)) return 0;
+        foreach (string jar in Directory.GetFiles(cache, "*.jar", SearchOption.AllDirectories)) if (!Whole(jar)) { File.Delete(jar); bad++; }
+        return bad;
+    }
+    static IEnumerable<string> Slots(string multi) {
+        return Directory.Exists(multi) ? Directory.GetDirectories(multi, "konto-*").OrderBy(d => Number(d)) : Enumerable.Empty<string>();
+    }
+    static int Number(string dir) { int n; return int.TryParse(Path.GetFileName(dir).Substring(6), out n) ? n : 0; }
+
+    // Nowe konto dostaje gotowe pliki od innych, zamiast tworzyć je i pobierać od nowa
+    public static void Share(string multi, int slot, string main, string version) {
+        string mine = Path.Combine(multi, "konto-" + slot);
+        var others = Slots(multi).Where(d => Number(d) != slot).ToList();
+        string jars = Path.Combine(".fabric", "remappedJars", version), target = Path.Combine(mine, jars);
+        if (version != "" && (!Directory.Exists(target) || Directory.GetFiles(target, "*.jar").Length == 0)) foreach (string other in others) {
+            string from = Path.Combine(other, jars);
+            if (!Directory.Exists(from)) continue;
+            var files = Directory.GetFiles(from);
+            if (files.Length == 0 || files.Any(f => !f.EndsWith(".jar") || !Whole(f))) continue;
+            Directory.CreateDirectory(target);
+            foreach (string f in files) {
+                string to = Path.Combine(target, Path.GetFileName(f)), part = to + ".bp";
+                File.Copy(f, part, true);
+                if (!Whole(part)) { File.Delete(part); return; }
+                File.Move(part, to);
+            }
+            break;
+        }
+        // paczki z serwerów: downloads\<id paczki>\<sha1>; gra i tak sprawdza sumę przed użyciem
+        foreach (string other in others.Concat(new[] { main })) {
+            string from = Path.Combine(other, "downloads");
+            if (!Directory.Exists(from)) continue;
+            foreach (string dir in Directory.GetDirectories(from)) foreach (string f in Directory.GetFiles(dir)) {
+                if (!Regex.IsMatch(Path.GetFileName(f), "^[0-9a-f]{40}$") || File.GetLastWriteTimeUtc(f) > DateTime.UtcNow.AddMinutes(-1)) continue;
+                string to = Path.Combine(mine, "downloads", Path.GetFileName(dir), Path.GetFileName(f));
+                if (File.Exists(to)) continue;
+                Directory.CreateDirectory(Path.GetDirectoryName(to));
+                // twarde dowiązanie: ten sam plik na dysku, bez kopiowania
+                bool linked = false; try { linked = CreateHardLink(to, f, IntPtr.Zero); } catch (TypeLoadException) { }
+                if (!linked) File.Copy(f, to);
+            }
+        }
+    }
+
+    // Konta, w których działa mod z konsolą. Zapisuje on numer procesu gry.
+    public static int[] Listening(string multi) {
+        var found = new List<int>();
+        foreach (string dir in Slots(multi)) try {
+            int pid; string file = Path.Combine(dir, "bp-konsola", "pid");
+            if (!File.Exists(file) || !int.TryParse(File.ReadAllText(file), out pid)) continue;
+            using (var p = Process.GetProcessById(pid)) if (p.ProcessName.StartsWith("java", StringComparison.OrdinalIgnoreCase)) found.Add(Number(dir));
+        } catch (ArgumentException) { } catch (InvalidOperationException) { } catch (IOException) { }
+        return found.ToArray();
+    }
+    // Dla wspólnego okna, które działa także po zamknięciu launchera
+    public static Func<bool, string, string> Sender(string multi) { return (server, text) => Send(multi, server, text); }
+    // Zostawia każdemu kontu ten sam czat albo adres serwera. Zwraca opis dla gracza.
+    public static string Send(string multi, bool server, string text) {
+        text = Regex.Replace(new string((text ?? "").Where(c => c >= ' ' && c != 127 && c != '\u00a7').ToArray()), " +", " ").Trim();
+        if (text == "") throw new ArgumentException(server ? "Wpisz adres serwera." : "Wpisz wiadomość albo komendę.");
+        if (server && !Regex.IsMatch(text, @"^[A-Za-z0-9._\-]{1,253}(:\d{1,5})?\z")) throw new ArgumentException("To nie jest adres serwera. Wpisz na przykład mc.serwer.pl.");
+        if (text.Length > 256) throw new ArgumentException("Najwyżej 256 znaków.");
+        var slots = Listening(multi);
+        if (slots.Length == 0) throw new ArgumentException("Żadne włączone konto nie ma jeszcze konsoli. Zamknij wszystkie konta i włącz je ponownie.");
+        var ready = new List<string>();
+        foreach (int n in slots) {
+            string file = Path.Combine(multi, "konto-" + n, "bp-konsola", DateTime.UtcNow.Ticks.ToString("d19"));
+            File.WriteAllText(file + ".tmp", (server ? "serwer\n" : "czat\n") + text, new UTF8Encoding(false));
+            ready.Add(file);
+        }
+        // najpierw wszystkie pliki, potem nazwy, żeby konta ruszyły razem
+        foreach (string file in ready) File.Move(file + ".tmp", file + ".txt");
+        return "Wysłano na konta: " + string.Join(", ", slots);
+    }
+}
+'@
+
 # Reguły z plików Mojang: tylko Windows x64, bez trybów dodatkowych (demo, quick play)
 function Test-Rules($rules) {
     if (-not $rules) { return $true }
@@ -637,6 +740,7 @@ public static class BpGrid {
     internal static volatile bool CanAdd, Leaving;
     internal static System.Windows.Controls.Primitives.ButtonBase Play;
     internal static string Art, Title;
+    internal static Func<bool, string, string> Send;
     static Thread thread;
     static GridForm form;
 
@@ -651,6 +755,8 @@ public static class BpGrid {
         thread.Start();
     }
     public static void Setup(string art, string title, System.Windows.Controls.Primitives.ButtonBase play) { Art = art; Title = title; Play = play; }
+    // Wysyłanie z pola na dole okna: czy to adres serwera i tekst
+    public static void Console(Func<bool, string, string> send) { Send = send; }
     public static void Say(string text) { Note = text; }
     public static void Allow(bool add) { CanAdd = add; }
     // Launcher się zamyka: okno zostaje, dopóki działa choć jedno konto
@@ -695,8 +801,9 @@ class GridForm : Form {
     Font font;
     int fontDpi, big, active, hover = -99;
     bool leaving, wasMin;
-    string shownNote = "";
+    string shownNote = "", sent = "";
     bool shownAdd;
+    readonly TextBox line = new TextBox { BorderStyle = BorderStyle.None, BackColor = Color.FromArgb(20, 22, 24), ForeColor = Color.FromArgb(236, 238, 241), MaxLength = 256, Visible = false };
     public volatile bool Shown2;
 
     public GridForm(EventWaitHandle ask) {
@@ -709,6 +816,8 @@ class GridForm : Form {
         var area = Screen.PrimaryScreen.WorkingArea;
         int w = area.Width * 88 / 100, h = area.Height * 90 / 100;
         Bounds = new Rectangle(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2, w, h);
+        line.KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; Say(false); } };
+        Controls.Add(line);
         int dark = 1; DwmSetWindowAttribute(Handle, 20, ref dark, 4);
         try { bar = (ITaskbarList)new TaskbarList(); bar.HrInit(); } catch (Exception) { bar = null; }
         hook = OnForeground;
@@ -819,9 +928,9 @@ class GridForm : Form {
     // ---------------------------------------------------------------- układ
     void Arrange() {
         if (WindowState == FormWindowState.Minimized || tiles.Count == 0) return;
-        int top = S(40), gap = S(3), n = tiles.Count;
+        int top = S(40), gap = S(3), n = tiles.Count, foot = BpGrid.Send == null ? gap : S(40);
         var o = PointToScreen(Point.Empty);
-        var area = new Rectangle(gap, top, ClientSize.Width - 2 * gap, ClientSize.Height - top - gap);
+        var area = new Rectangle(gap, top, ClientSize.Width - 2 * gap, ClientSize.Height - top - foot);
         var main = tiles.FirstOrDefault(t => t.N == big);
         if (main == null || n == 1) {
             int cols = (int)Math.Ceiling(Math.Sqrt(n)), rows = (n + cols - 1) / cols, i = 0;
@@ -847,7 +956,20 @@ class GridForm : Form {
         foreach (var t in tiles) tabs.Add(new Zone { Id = t.N, Text = t.Name == "" ? "Konto " + t.N : t.N + "  " + t.Name });
         int most = Math.Max(S(24), (right - x) / tabs.Count - S(6));
         foreach (var z in tabs) { int w = Math.Min(most, Wide(z.Text) + S(24)); z.R = new Rectangle(x, y, w, h); x += w + S(6); zones.Add(z); }
+        if (BpGrid.Send != null) {
+            y = ClientSize.Height - S(34); right = ClientSize.Width - S(8);
+            foreach (var z in new[] { new Zone { Id = -4, Text = "Wejdź na serwer" }, new Zone { Id = -3, Text = "Wyślij" } }) { int w = Wide(z.Text) + S(24); right -= w; z.R = new Rectangle(right, y, w, h); zones.Add(z); right -= S(8); }
+            if (sent != "") { int w = Math.Min(Wide(sent) + S(16), ClientSize.Width / 2); right -= w; zones.Add(new Zone { R = new Rectangle(right, y, w, h), Id = -2, Text = sent }); right -= S(8); }
+            line.Font = Face(); field = new Rectangle(S(8), y, Math.Max(S(80), right - S(8)), h);
+            line.SetBounds(field.X + S(10), field.Y + (h - line.Height) / 2, field.Width - S(20), line.Height);
+            if (!line.Visible) { line.Visible = true; SendCue(line.Handle, 0x1501, (IntPtr)1, "Czat albo /komenda na wszystkie konta"); }
+        }
         Invalidate();
+    }
+    Rectangle field;
+    void Say(bool server) {
+        try { sent = BpGrid.Send(server, line.Text); line.Clear(); } catch (Exception e) { sent = e.GetBaseException().Message; }
+        Arrange(); line.Focus();
     }
     static Rectangle Cell(Rectangle a, int c, int cols, int r, int rows, int gap) {
         int x1 = a.X + (a.Width + gap) * c / cols, x2 = a.X + (a.Width + gap) * (c + 1) / cols - gap;
@@ -870,11 +992,14 @@ class GridForm : Form {
         var on = tiles.FirstOrDefault(t => t.N == active);
         if (on != null && tiles.Count > 1) { var r = on.Rect; r.Offset(-o.X, -o.Y); r.Inflate(S(2), S(2)); using (var b = new SolidBrush(Color.FromArgb(198, 212, 120))) g.FillRectangle(b, r); }
         using (var f = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
+        {
+        if (BpGrid.Send != null) using (var p = Round(field, S(4))) using (var b = new SolidBrush(line.BackColor)) g.FillPath(b, p);
         foreach (var z in zones) {
             bool pick = z.Id >= 0 && z.Id == big, note = z.Id == -2;
             var fill = pick ? Color.FromArgb(213, 218, 224) : z.Id == hover && !note ? Color.FromArgb(36, 39, 43) : Color.FromArgb(20, 22, 24);
             if (!note) using (var p = Round(z.R, S(4))) using (var b = new SolidBrush(fill)) g.FillPath(b, p);
             using (var b = new SolidBrush(pick ? Color.FromArgb(6, 7, 8) : note ? Color.FromArgb(140, 145, 152) : Color.FromArgb(236, 238, 241))) g.DrawString(z.Text, Face(), b, z.R, f);
+        }
         }
     }
     static GraphicsPath Round(Rectangle r, int d) {
@@ -887,11 +1012,12 @@ class GridForm : Form {
     Zone At(Point p) { return zones.FirstOrDefault(z => z.R.Contains(p)); }
     protected override void OnMouseMove(MouseEventArgs e) {
         var z = At(e.Location); int id = z == null ? -99 : z.Id;
-        if (id != hover) { hover = id; Cursor = id > -2 ? Cursors.Hand : Cursors.Default; Invalidate(new Rectangle(0, 0, Width, S(40))); }
+        if (id != hover) { hover = id; Cursor = id > -2 || id == -3 || id == -4 ? Cursors.Hand : Cursors.Default; Invalidate(); }
     }
-    protected override void OnMouseLeave(EventArgs e) { hover = -99; Invalidate(new Rectangle(0, 0, Width, S(40))); }
+    protected override void OnMouseLeave(EventArgs e) { hover = -99; Invalidate(); }
     protected override void OnMouseUp(MouseEventArgs e) {
         var z = At(e.Location);
+        if (z != null && (z.Id == -3 || z.Id == -4)) { Say(z.Id == -4); return; }
         if (z != null && z.Id == -1) {
             var play = BpGrid.Play;
             if (play != null) play.Dispatcher.BeginInvoke(new Action(() => { if (play.IsEnabled && BpGrid.CanAdd) play.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); }));
@@ -947,6 +1073,7 @@ class GridForm : Form {
     [ComImport, Guid("56FDF342-FD6D-11d0-958A-006097C9A090"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface ITaskbarList { void HrInit(); void AddTab(IntPtr h); void DeleteTab(IntPtr h); void ActivateTab(IntPtr h); void SetActiveAlt(IntPtr h); }
     [ComImport, Guid("56FDF344-FD6D-11d0-958A-006097C9A090")] class TaskbarList { }
+    [DllImport("user32.dll", EntryPoint = "SendMessageW", CharSet = CharSet.Unicode)] static extern IntPtr SendCue(IntPtr h, uint msg, IntPtr a, string text);
     [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
@@ -978,9 +1105,21 @@ function Update-Grid {
         if (-not $on) { return }
         Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing, System.Core, PresentationFramework, PresentationCore, WindowsBase, System.Xaml -TypeDefinition $gridCode
         [BpGrid]::Setup("$root\tlo", "Minecraft $($current.minecraft) | Black Panther Client | Multikonta", $ui.Play)
+        [BpGrid]::Console([BpMulti]::Sender($multiDir))
         $script:grid = $true
     }
     [BpGrid]::Set([int[]]$on, [int[]]@($on | ForEach-Object { $slots[$_].Id }), [bool](Get-FreeSlot))
+}
+# To samo na wszystkie włączone konta: czat, komenda albo wejście na serwer
+function Send-Console([bool]$server) {
+    $ui.ConsoleNote.Text = ''
+    $note = [BpMulti]::Send($multiDir, $server, $ui.ConsoleText.Text)
+    $on = [BpMulti]::Listening($multiDir)
+    $old = @($slots.Keys | Where-Object { $on -notcontains $_ } | Sort-Object)
+    if ($old) { $note += ". Bez konsoli: $($old -join ', '). Zamknij wszystkie konta i włącz je ponownie, żeby też ją miały." }
+    $ui.ConsoleNote.Text = $note
+    $ui.ConsoleText.Clear()
+    [void]$ui.ConsoleText.Focus()
 }
 function Set-GridNote($text) { if ($script:grid) { [BpGrid]::Say($text) } }
 
@@ -1007,6 +1146,8 @@ function Start-Slot($info) {
     $free = [Math]::Min($os.FreePhysicalMemory, $os.FreeVirtualMemory) / 1024
     if ($free -lt 1500 -and -not (Confirm-Action "Zostało $([int]$free) MB wolnej pamięci. Następne konto może spowolnić komputer." 'Włącz mimo to' 'Anuluj' 'Mało wolnej pamięci RAM')) { return }
     $dir = Initialize-Slot $n
+    # to tylko przyspiesza start: bez tych plików gra zrobi albo pobierze je sama
+    try { [void][BpMulti]::Repair($dir); [BpMulti]::Share($multiDir, $n, "$root\game", "minecraft-$($info.minecraft)-$($info.loader)") } catch { }
     Set-Status "Włączam konto $n..."
     $since = Get-Date
     $process = Start-Game $info $dir $n
@@ -1291,6 +1432,8 @@ function ConvertTo-Argument($a) {
 
 # Gra startuje bez konta: użytkownik loguje się w menu przez In-Game Account Switcher
 function Start-Game($info, $folder = $game, $slot = 0) {
+    # plik uszkodzony przy poprzednim starcie zatrzymywałby grę za każdym razem
+    try { [void][BpMulti]::Repair($folder) } catch { }
     $values = @{
         auth_player_name = 'Player'; auth_uuid = '00000000000000000000000000000000'; auth_access_token = '0'; auth_session = '0'
         user_properties = '{}'; user_type = $(if ($info.legacy) { 'legacy' } else { '' })
@@ -2474,14 +2617,16 @@ $xaml = @'
         <ControlTemplate TargetType="CheckBox">
           <StackPanel Orientation="Horizontal" Background="Transparent">
             <Border x:Name="track" Width="38" Height="22" CornerRadius="11" Background="#2C3035">
-              <Ellipse x:Name="dot" Width="16" Height="16" Fill="#8C9198" HorizontalAlignment="Left" Margin="3,0"/>
+              <Ellipse x:Name="dot" Width="16" Height="16" Fill="#8C9198" HorizontalAlignment="Left" Margin="3,0"><Ellipse.RenderTransform><TranslateTransform/></Ellipse.RenderTransform></Ellipse>
             </Border>
             <ContentPresenter Margin="12,0,0,0" VerticalAlignment="Center"/>
           </StackPanel>
           <ControlTemplate.Triggers>
             <Trigger Property="IsChecked" Value="True">
-              <Setter TargetName="track" Property="Background" Value="#D5DAE0"/><Setter TargetName="dot" Property="HorizontalAlignment" Value="Right"/>
+              <Setter TargetName="track" Property="Background" Value="#D5DAE0"/>
               <Setter TargetName="dot" Property="Fill" Value="#08090A"/>
+              <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="dot" Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)" To="16" Duration="0:0:0.14"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+              <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="dot" Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)" To="0" Duration="0:0:0.14"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -2776,7 +2921,6 @@ $xaml = @'
           <TextBlock.Effect><DropShadowEffect Color="#000000" BlurRadius="30" ShadowDepth="4" Direction="270" Opacity="0.95"/></TextBlock.Effect>
         </TextBlock>
         <TextBlock x:Name="Version" Foreground="#B4BAC1" FontSize="17" Margin="0,14,0,0"/>
-        <TextBlock Text="Owners: Roman &amp; Oskar" Foreground="#8C9198" FontSize="14" Margin="0,4,0,0"/>
         <TextBlock x:Name="LoginState" TextWrapping="Wrap" FontSize="14" Margin="0,22,0,0"/>
         <TextBlock x:Name="LoginHelp" TextWrapping="Wrap" Margin="0,4,0,0" FontSize="14" LineHeight="20" Foreground="#8C9198" MaxWidth="400" HorizontalAlignment="Left"/>
         <TextBlock x:Name="PlayTimeRow" FontSize="14" Margin="0,14,0,0"><Hyperlink x:Name="PlayTime" Foreground="#B4BAC1" TextDecorations="{x:Null}" ToolTip="Pokaż czas gry na każdym profilu"><Run x:Name="PlayTimeText"/></Hyperlink></TextBlock>
@@ -2799,6 +2943,23 @@ $xaml = @'
           </DockPanel>
           <TextBlock x:Name="ServersEmpty" Text="Dodaj ulubiony serwer, a wejdziesz na niego jednym kliknięciem." FontSize="13" Foreground="#8C9198" TextWrapping="Wrap" LineHeight="18"/>
           <ScrollViewer MaxHeight="126" VerticalScrollBarVisibility="Hidden" Focusable="False"><StackPanel x:Name="ServerList"/></ScrollViewer>
+        </StackPanel>
+      </Grid>
+
+      <!-- konsola kont w tym samym miejscu, w którym inne profile mają serwery -->
+      <Grid x:Name="Console" HorizontalAlignment="Right" VerticalAlignment="Bottom" Width="330" Visibility="Collapsed">
+        <Rectangle Margin="-130,-50,-36,-30" IsHitTestVisible="False">
+          <Rectangle.Fill><RadialGradientBrush Center="0.62,0.55" GradientOrigin="0.62,0.55" RadiusX="0.6" RadiusY="0.6"><GradientStop Color="#C0050607" Offset="0"/><GradientStop Color="#80050607" Offset="0.6"/><GradientStop Color="#00050607" Offset="1"/></RadialGradientBrush></Rectangle.Fill>
+        </Rectangle>
+        <StackPanel>
+          <TextBlock Text="Konsola kont" FontSize="17" FontWeight="SemiBold"/>
+          <TextBlock Text="Czat, /komenda albo adres serwera trafi naraz na wszystkie włączone konta." FontSize="13" Foreground="#A3A9B0" TextWrapping="Wrap" LineHeight="18" Margin="0,2,0,10"/>
+          <TextBox x:Name="ConsoleText" MaxLength="256"/>
+          <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+            <Button x:Name="ConsoleSend" Style="{StaticResource Primary}" Content="Wyślij"/>
+            <Button x:Name="ConsoleJoin" Content="Wejdź na serwer" Margin="10,0,0,0"/>
+          </StackPanel>
+          <TextBlock x:Name="ConsoleNote" FontSize="13" Foreground="#C6D478" TextWrapping="Wrap" Margin="0,10,0,0" MinHeight="18"/>
         </StackPanel>
       </Grid>
 
@@ -2956,7 +3117,7 @@ $xaml = @'
         <Button x:Name="DialogMin" Style="{StaticResource Plain}" Content="&#x2013;" ToolTip="Minimalizuj" IsTabStop="False"/>
         <Button x:Name="DialogClose" Style="{StaticResource Plain}" Content="&#x2715;" ToolTip="Zamknij launcher" IsTabStop="False"/>
       </StackPanel>
-      <Border Width="500" HorizontalAlignment="Center" VerticalAlignment="Center" Background="#0E1012" BorderBrush="#30FFFFFF" BorderThickness="1" CornerRadius="8" Padding="28,26,28,24">
+      <Border x:Name="DialogBox" Width="500" HorizontalAlignment="Center" VerticalAlignment="Center" Background="#0E1012" BorderBrush="#30FFFFFF" BorderThickness="1" CornerRadius="8" Padding="28,26,28,24">
         <DockPanel>
           <Image x:Name="DialogLogo" Width="46" Height="46" Margin="0,0,20,0" VerticalAlignment="Top" RenderOptions.BitmapScalingMode="HighQuality"/>
           <StackPanel>
@@ -3038,6 +3199,14 @@ function Start-Motion($target, $property, [double[]]$steps, [switch]$release) {
         [void]$motion.KeyFrames.Add($frame)
     }
     $target.BeginAnimation($property, $motion)
+}
+# Łagodne wejście: element pojawia się i dojeżdża na miejsce. Bez animacji w Windows pokazuje się od razu.
+function Show-Smooth($target, [double]$shift = 14) {
+    if (-not [Windows.SystemParameters]::ClientAreaAnimation) { return }
+    $move = New-Object Windows.Media.TranslateTransform
+    $target.RenderTransform = $move
+    Start-Motion $target ([Windows.UIElement]::OpacityProperty) (0, 0, 0.22, 1) -release
+    Start-Motion $move ([Windows.Media.TranslateTransform]::YProperty) (0, $shift, 0.28, 0) -release
 }
 $fade = [Windows.UIElement]::OpacityProperty
 $lids = [Windows.Media.ScaleTransform]::ScaleYProperty
@@ -3157,6 +3326,7 @@ function Update-ServerRow($row) {
 function Update-ServerRows { foreach ($row in $ui.ServerList.Children) { Update-ServerRow $row } }
 function Update-Servers {
     $ui.Servers.Visibility = if (Test-ServersShown) { 'Visible' } else { 'Collapsed' }
+    $ui.Console.Visibility = if ($current.multi -and $ui.PagePlay.Visibility -eq 'Visible') { 'Visible' } else { 'Collapsed' }
     $servers = @(Get-Servers)
     $ui.ServersEmpty.Visibility = if ($servers) { 'Collapsed' } else { 'Visible' }
     $ui.EditServersText.Text = if ($servers) { 'Edytuj' } else { 'Dodaj' }
@@ -3250,12 +3420,15 @@ function Edit-Servers {
 }
 
 function Show-Page($name) {
+    $new = $ui["Page$name"].Visibility -ne 'Visible'
+    $opened = $name -ne 'Play' -and $ui.Sheet.Visibility -ne 'Visible'
     $ui.Shade.Visibility = $ui.Sheet.Visibility = if ($name -eq 'Play') { 'Collapsed' } else { 'Visible' }
     foreach ($p in 'Play', 'Profiles', 'New', 'Mods', 'Settings', 'Repair') { $ui["Page$p"].Visibility = if ($p -eq $name) { 'Visible' } else { 'Collapsed' } }
     $nav = if ($name -eq 'New') { 'Profiles' } else { $name }
     $ui["Nav$nav"].IsChecked = $true
     Update-LoginPanel
     Update-Servers
+    if ($new) { Show-Smooth $(if ($opened) { $ui.Sheet } else { $ui["Page$name"] }) }
 }
 
 # Podpowiedź w pustym polu wyszukiwania
@@ -3947,6 +4120,9 @@ $ui.Explain.Add_Click({ Invoke-Safe {
     Show-Crash $info
 } })
 $ui.PlayTime.Add_Click({ Invoke-Safe { Show-PlayTime } })
+$ui.ConsoleSend.Add_Click({ Invoke-Safe { Send-Console $false } })
+$ui.ConsoleJoin.Add_Click({ Invoke-Safe { Send-Console $true } })
+$ui.ConsoleText.Add_KeyDown({ param($sender, $e) if ($e.Key -eq 'Return') { $e.Handled = $true; Invoke-Safe { Send-Console $false } } })
 $ui.EditServers.Add_Click({ Invoke-Safe { Edit-Servers } })
 $ui.Play.Add_IsEnabledChanged({ $ui.Servers.IsEnabled = $ui.Play.IsEnabled })
 $ui.ShowNews.Add_Click({ Invoke-Safe {

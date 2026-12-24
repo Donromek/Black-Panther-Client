@@ -1,5 +1,15 @@
 [
   {
+    "wersja": "2.12",
+    "data": "2026-12-24",
+    "zmiany": [
+      { "tytul": "Konsola kont", "opis": "W profilu Multikonta wpisz raz czat, komendę albo adres serwera, a trafi na wszystkie włączone konta naraz. Pole jest na stronie startowej i na dole wspólnego okna. Zamknij wszystkie konta i włącz je ponownie, żeby zadziałało." },
+      { "tytul": "Koniec błędu zip END header not found", "opis": "Launcher sam usuwa uszkodzony plik, przez który konto nie chciało się włączyć." },
+      { "tytul": "Szybsze kolejne konta", "opis": "Nowe konto bierze gotowe pliki gry i paczki zasobów z serwerów od pozostałych, zamiast robić i pobierać je od nowa." },
+      { "tytul": "Płynniejszy launcher", "opis": "Zakładki, okienka i przełączniki poruszają się łagodnie." }
+    ]
+  },
+  {
     "wersja": "2.11",
     "data": "2026-12-24",
     "zmiany": [
