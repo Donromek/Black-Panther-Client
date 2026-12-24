@@ -59,6 +59,7 @@ Wbudowany profil **Multikonta** pozwala włączyć tę samą grę kilka razy nar
 - **Prawy Shift** otwiera menu Black Panther: moduły HUD (FPS, TPS, ping, zbroja, efekty mikstur z czasem, tablica wyników, cooldowny i inne), przełączniki modów, tła i wygląd.
 - **Radar** pokazuje znajomych, którzy są online, na ekranie i na liście po lewej. W zakładce Radar włączysz koordynaty przy znacznikach i na liście oraz ustawisz ich rozmiar. Cały radar włączysz i wyłączysz też klawiszem: ustaw go w zakładce Radar, pozycja **Klawisz radaru**.
 - Rozmiar główek, strzałek, podpisów, listy znajomych i każdego modułu HUD zmienisz suwakami w ustawieniach radaru i modułów.
+- **Waypointy** (prawy Shift, zakładka Waypointy): wpisz nazwę i koordynaty albo kliknij **Tu stoję**. W świecie zobaczysz znacznik z nazwą i odległością. Kliknij waypoint na liście, żeby go zmienić, oko go chowa, a X usuwa. Każdy świat i serwer ma osobną listę, a znacznik widać tylko w wymiarze, w którym powstał.
 - **Alarm zbroi** ostrzega, gdy część zbroi ma mało wytrzymałości. Próg i dźwięk ustawisz w jego ustawieniach.
 - **Fullbright** i **Cooldowny** są na początku wyłączone. Pierwszy włączysz w zakładce Mody albo własnym klawiszem ze sterowania, drugie w zakładce Moduły.
 - Przytrzymaj **C**, żeby przybliżyć obraz. Najedź na shulkera z wciśniętym **Shift**, żeby zobaczyć, co ma w środku.

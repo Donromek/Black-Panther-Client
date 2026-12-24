@@ -1,5 +1,12 @@
 [
   {
+    "wersja": "2.13",
+    "data": "2026-12-24",
+    "zmiany": [
+      { "tytul": "Waypointy w grze", "opis": "Wciśnij prawy Shift i wybierz Waypointy. Nazwij miejsce, wpisz koordynaty albo kliknij Tu stoję, a w świecie zobaczysz znacznik z nazwą i odległością. Każdy świat i serwer ma osobną listę." }
+    ]
+  },
+  {
     "wersja": "2.12",
     "data": "2026-12-24",
     "zmiany": [
