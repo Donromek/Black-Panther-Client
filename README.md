@@ -55,6 +55,11 @@ Wbudowany profil **Multikonta** pozwala włączyć tę samą grę kilka razy nar
 - Animowane tło ekranu głównego, listy światów i listy serwerów zmienisz przyciskiem **Zmień tło**. W zakładce **Tła** włączysz je też w menu pauzy i ekwipunku, z wybranym kryciem. Własne obrazy wrzuć do `game/tla`, a ich ostrość ustawisz suwakiem.
 - Black Panther Miner i autosprint mogą łamać regulamin niektórych serwerów. Sprawdź go, zanim ich użyjesz.
 
+## Znajomi i czas gry
+
+- Strona startowa pokazuje, którzy znajomi z radaru teraz grają. Widać tylko osoby, które też Cię dodały, bez ich pozycji i serwera. Żeby to działało, wejdź raz na serwer na swoim koncie z włączonym radarem. Launcher pamięta to przez 30 dni od ostatniego grania.
+- **Czas gry** liczy się osobno dla każdego profilu, bez multikont. Kliknij go na stronie startowej, żeby zobaczyć szczegóły. Dane są tylko na Twoim komputerze, w pliku `czas-gry.json`.
+
 ## Gdy gra się wywali
 
 Launcher otworzy się sam i napisze, co się stało i co z tym zrobić. **Kopiuj raport** kopiuje opis awarii bez nicków, czatu, adresów serwerów i koordynatów. Ostatnią awarię obejrzysz też w zakładce **Naprawa**, przycisk **Wyjaśnij ostatni crash**.

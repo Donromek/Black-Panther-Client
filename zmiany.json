@@ -1,5 +1,13 @@
 [
   {
+    "wersja": "2.9",
+    "data": "2026-12-24",
+    "zmiany": [
+      { "tytul": "Znajomi online w launcherze", "opis": "Na stronie startowej zobaczysz, kto z Friend Radaru teraz gra. Widać tylko osoby, które też Cię dodały. Najpierw wejdź raz na serwer na swoim koncie." },
+      { "tytul": "Czas gry", "opis": "Launcher liczy, ile grasz dziś i w tym tygodniu. Kliknij czas na stronie startowej, a zobaczysz każdy profil osobno. Te dane zostają na Twoim komputerze." }
+    ]
+  },
+  {
     "wersja": "2.8",
     "data": "2026-12-24",
     "zmiany": [

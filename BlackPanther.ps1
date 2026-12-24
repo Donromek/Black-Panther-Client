@@ -1265,6 +1265,8 @@ function Show-News {
 # Launcher zamyka się po starcie gry, więc zapisuje, co włączył. Gdy gra się wywali, discord.ps1 otwiera go z powrotem.
 $sessionFile = "$runtime\sesja.json"
 function Save-Session($process, [datetime]$since) {
+    # poprzednia gra może jeszcze działać, a jej czas nie może przepaść
+    if (Test-Path -LiteralPath $sessionFile) { try { Save-PlayTime ([IO.File]::ReadAllText($sessionFile) | ConvertFrom-Json) } catch { } }
     $data = @{ id = $process.Id; dir = $game; since = $since.ToString('o'); ram = (Get-Ram); profile = $current.name; minecraft = $current.minecraft; loader = $current.loader }
     [IO.File]::WriteAllText($sessionFile, ($data | ConvertTo-Json), $utf8)
 }
@@ -1295,9 +1297,177 @@ function Show-LastCrash {
         if ($alive -and $alive.ProcessName -eq 'javaw') { return }
         # najpierw znika plik: ta sama awaria nie może wracać przy każdym włączeniu
         Remove-Item -LiteralPath $sessionFile
+        Save-PlayTime $last
         $info = Get-Crash $last.dir ([datetime]$last.since) $last.id $last
     } catch { return }
     if ($info) { Show-Crash $info }
+}
+
+# ---------------------------------------------------------------- czas gry
+# czas-gry.json: dzień -> profil -> sekundy. Zostaje tylko na tym komputerze.
+$timeFile = "$root\czas-gry.json"
+function Read-PlayTime {
+    $days = @{}
+    if (-not (Test-Path -LiteralPath $timeFile)) { return $days }
+    try {
+        foreach ($day in ([IO.File]::ReadAllText($timeFile) | ConvertFrom-Json).PSObject.Properties) {
+            $days[$day.Name] = @{}
+            foreach ($p in $day.Value.PSObject.Properties) { $days[$day.Name][$p.Name] = [int]$p.Value }
+        }
+    } catch { $days = @{}; Copy-Item -LiteralPath $timeFile -Destination "$timeFile.bak" -Force }
+    return $days
+}
+# Gra przez północ liczy się osobno dla każdego dnia
+function Add-PlayTime($days, $name, [datetime]$from, [datetime]$to) {
+    while ($from -lt $to) {
+        $end = $from.Date.AddDays(1)
+        if ($end -gt $to) { $end = $to }
+        $day = $from.ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
+        if (-not $days[$day]) { $days[$day] = @{} }
+        $days[$day][$name] = [int]$days[$day][$name] + [int]($end - $from).TotalSeconds
+        $from = $end
+    }
+}
+# Gra pisze do logu aż do zamknięcia, więc jego ostatni zapis to koniec grania, także gdy launcher był wtedy wyłączony
+function Get-SessionEnd($last) {
+    $alive = Get-Process -Id $last.id -ErrorAction SilentlyContinue
+    if ($alive -and $alive.ProcessName -eq 'javaw') { return Get-Date }
+    $log = Get-Item -LiteralPath "$($last.dir)\logs\latest.log" -ErrorAction SilentlyContinue
+    if ($log) { return $log.LastWriteTime }
+    return [datetime]$last.since
+}
+function Save-PlayTime($last) {
+    try {
+        $end = Get-SessionEnd $last
+        if ($end -le [datetime]$last.since) { return }
+        $days = Read-PlayTime
+        Add-PlayTime $days ([string]$last.profile) ([datetime]$last.since) $end
+        [IO.File]::WriteAllText($timeFile, ($days | ConvertTo-Json -Depth 4), $utf8)
+    } catch { }
+}
+# Zapisany czas razem z grą, która właśnie trwa
+function Get-PlayTime {
+    $days = Read-PlayTime
+    if (Test-Path -LiteralPath $sessionFile) {
+        try { $last = [IO.File]::ReadAllText($sessionFile) | ConvertFrom-Json; Add-PlayTime $days ([string]$last.profile) ([datetime]$last.since) (Get-SessionEnd $last) } catch { }
+    }
+    return $days
+}
+function Format-PlayTime([int]$seconds) {
+    $minutes = [Math]::Floor($seconds / 60)
+    if ($minutes -lt 60) { return "$minutes min" }
+    $rest = $minutes % 60
+    return "$([Math]::Floor($minutes / 60)) godz.$(if ($rest) { " $rest min" })"
+}
+# Suma od podanego dnia; bez nazwy liczy wszystkie profile
+function Measure-PlayTime($days, [string]$since, $name) {
+    $sum = 0
+    foreach ($day in $days.Keys) { if ($day -ge $since) { foreach ($p in $days[$day].Keys) { if (-not $name -or $p -eq $name) { $sum += $days[$day][$p] } } } }
+    return $sum
+}
+function Get-PlayDays {
+    $today = (Get-Date).Date
+    # tydzień zaczyna się w poniedziałek
+    $monday = $today.AddDays(-(([int]$today.DayOfWeek + 6) % 7))
+    return $today.ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture), $monday.ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
+}
+function Update-PlayTime {
+    $days = Get-PlayTime
+    $today, $monday = Get-PlayDays
+    $ui.PlayTimeRow.Visibility = if ($days.Count) { 'Visible' } else { 'Collapsed' }
+    $ui.PlayTimeText.Text = "Czas gry: dziś $(Format-PlayTime (Measure-PlayTime $days $today)), w tym tygodniu $(Format-PlayTime (Measure-PlayTime $days $monday))"
+}
+function Show-PlayTime {
+    $days = Get-PlayTime
+    $today, $monday = Get-PlayDays
+    $names = $days.Values | ForEach-Object { $_.Keys } | Select-Object -Unique | Sort-Object { Measure-PlayTime $days '' $_ } -Descending
+    $rows = foreach ($name in $names) {
+        @{ title = "$name, łącznie $(Format-PlayTime (Measure-PlayTime $days '' $name))"; text = "Dziś $(Format-PlayTime (Measure-PlayTime $days $today $name)), w tym tygodniu $(Format-PlayTime (Measure-PlayTime $days $monday $name))" }
+    }
+    $first = ($days.Keys | Sort-Object)[0]
+    [void](Show-Dialog "Razem $(Format-PlayTime (Measure-PlayTime $days '')) od $(([datetime]$first).ToString('dd.MM.yyyy')). Multikonta nie są liczone." 'Czas gry' @($rows) 'OK' '')
+}
+
+# ---------------------------------------------------------------- znajomi online
+# Mod w grze zapisuje klucz, którym launcher może tylko zapytać, kto z listy Friend Radaru gra. Serwer odpowiada wyłącznie
+# o znajomych, którzy też Cię dodali, nie podaje ich pozycji ani serwera i nie pokazuje Cię jako grającego.
+$friendWeb = New-Object Net.Http.HttpClient
+$friendWeb.Timeout = [TimeSpan]::FromSeconds(8)
+$friendCheck = @{ next = [datetime]::MinValue; tasks = $null; names = @{}; link = ''; dir = '' }
+function Show-Friends($text, $names) {
+    $ui.Friends.Visibility = if ($text) { 'Visible' } else { 'Collapsed' }
+    $ui.FriendsTitle.Text = [string]$text
+    $ui.FriendsList.Children.Clear()
+    $names = @($names | Where-Object { $_ })
+    foreach ($name in $names | Select-Object -First 6) {
+        $chip = New-Row 'FriendChip'
+        $chip.FindName('nick').Text = $name
+        [void]$ui.FriendsList.Children.Add($chip)
+    }
+    if ($names.Count -gt 6) {
+        $chip = New-Row 'FriendChip'
+        $chip.FindName('nick').Text = "+$($names.Count - 6)"
+        $chip.FindName('dot').Visibility = 'Collapsed'
+        $chip.ToolTip = ($names | Select-Object -Skip 6) -join ", "
+        [void]$ui.FriendsList.Children.Add($chip)
+    }
+}
+function Start-FriendCheck {
+    $friendCheck.next = (Get-Date).AddSeconds(30)
+    $friendCheck.dir = $game
+    $file = "$game\config\friendradar.json"
+    if (-not $current.client -or -not (Test-Path -LiteralPath $file)) { Show-Friends; return }
+    $radar = [IO.File]::ReadAllText($file) | ConvertFrom-Json
+    $friendCheck.names = @{}
+    if ($radar.enabled -and $radar.buddies) { foreach ($b in $radar.buddies.PSObject.Properties) {
+        if ($b.Value -match '^[0-9a-f]{32}$' -and $radar.untracked -notcontains $b.Value -and $radar.untracked -notcontains $b.Name) { $friendCheck.names[$b.Value] = $b.Name }
+    } }
+    if (-not $friendCheck.names.Count) { Show-Friends; return }
+    $friendCheck.link = "$game\config\friendradar-launcher.json"
+    $link = if (Test-Path -LiteralPath $friendCheck.link) { [IO.File]::ReadAllText($friendCheck.link) | ConvertFrom-Json }
+    # klucz wysyłamy tylko na serwer radaru ustawiony w grze
+    if (-not $link -or $link.relay -ne $radar.relayUrl -or $link.relay -notlike 'https://*' -or $link.token -notmatch '^[0-9a-f]{64}$') {
+        Show-Friends 'Wejdź raz na serwer na swoim koncie, a zobaczysz tu, którzy znajomi grają.'
+        return
+    }
+    $friendCheck.tasks = @(foreach ($part in Get-Chunks @($friendCheck.names.Keys) 20) {
+        $ask = New-Object Net.Http.HttpRequestMessage ([Net.Http.HttpMethod]::Post), "$($link.relay)/online"
+        $ask.Headers.Authorization = New-Object Net.Http.Headers.AuthenticationHeaderValue 'Bearer', $link.token
+        $ask.Content = New-Object Net.Http.StringContent (ConvertTo-Json @{ friends = @($part) } -Compress), ([Text.Encoding]::UTF8), 'application/json'
+        $friendWeb.SendAsync($ask)
+    })
+}
+function Read-FriendCheck {
+    $tasks = $friendCheck.tasks
+    if ($tasks | Where-Object { -not $_.IsCompleted }) { return }
+    $friendCheck.tasks = $null
+    # w międzyczasie gracz mógł zmienić profil
+    if ($friendCheck.dir -ne $game) { $friendCheck.next = [datetime]::MinValue; return }
+    $online = @()
+    foreach ($task in $tasks) {
+        # brak internetu albo awaria serwera radaru: bez znajomych, ale i bez błędu na ekranie
+        if ($task.Status -ne 'RanToCompletion') { Show-Friends; return }
+        if ([int]$task.Result.StatusCode -eq 401) {
+            # klucz wygasł; nowy powstanie przy następnym wejściu do gry
+            Remove-Item -LiteralPath $friendCheck.link -ErrorAction SilentlyContinue
+            $friendCheck.next = [datetime]::MinValue
+            return
+        }
+        if (-not $task.Result.IsSuccessStatusCode) { Show-Friends; return }
+        $answer = $task.Result.Content.ReadAsStringAsync().Result | ConvertFrom-Json
+        foreach ($f in $answer.friends) { if ($f.online) { $online += $friendCheck.names[[string]$f.id] } }
+    }
+    $online = @($online | Where-Object { $_ } | Sort-Object)
+    if ($online) { Show-Friends "Znajomi online: $($online.Count)" $online } else { Show-Friends 'Żaden znajomy teraz nie gra.' }
+}
+function Update-Friends {
+    try {
+        if ($friendCheck.tasks) { Read-FriendCheck; return }
+        if ($friendCheck.dir -and $friendCheck.dir -ne $game) { Show-Friends; $friendCheck.next = [datetime]::MinValue }
+        if ($win.WindowState -eq 'Minimized' -or (Get-Date) -lt $friendCheck.next) { return }
+        Update-PlayTime
+        Start-FriendCheck
+    } catch { $friendCheck.tasks = $null }
 }
 
 # ---------------------------------------------------------------- jednorazowe przeniesienie danych z MultiMC
@@ -2016,6 +2186,14 @@ $xaml = @'
         </StackPanel>
       </DockPanel>
     </DataTemplate>
+    <DataTemplate x:Key="FriendChip">
+      <Border Background="#B3101214" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="4" Padding="9,4,10,5" Margin="0,6,6,0">
+        <StackPanel Orientation="Horizontal">
+          <Ellipse x:Name="dot" Width="7" Height="7" Fill="#C6D478" Margin="0,1,7,0" VerticalAlignment="Center"/>
+          <TextBlock x:Name="nick" FontSize="14" MaxWidth="150" TextTrimming="CharacterEllipsis"/>
+        </StackPanel>
+      </Border>
+    </DataTemplate>
     <DataTemplate x:Key="NewsRow">
       <StackPanel Margin="0,0,12,14">
         <TextBlock x:Name="title" FontWeight="SemiBold" TextWrapping="Wrap"/>
@@ -2088,6 +2266,11 @@ $xaml = @'
         <TextBlock Text="Owners: Roman &amp; Oskar" Foreground="#8C9198" FontSize="14" Margin="0,4,0,0"/>
         <TextBlock x:Name="LoginState" TextWrapping="Wrap" FontSize="14" Margin="0,22,0,0"/>
         <TextBlock x:Name="LoginHelp" TextWrapping="Wrap" Margin="0,4,0,0" FontSize="14" LineHeight="20" Foreground="#8C9198" MaxWidth="400" HorizontalAlignment="Left"/>
+        <TextBlock x:Name="PlayTimeRow" FontSize="14" Margin="0,14,0,0"><Hyperlink x:Name="PlayTime" Foreground="#B4BAC1" TextDecorations="{x:Null}" ToolTip="Pokaż czas gry na każdym profilu"><Run x:Name="PlayTimeText"/></Hyperlink></TextBlock>
+        <StackPanel x:Name="Friends" Margin="0,14,0,0" Visibility="Collapsed">
+          <TextBlock x:Name="FriendsTitle" FontSize="14" Foreground="#8C9198" TextWrapping="Wrap"/>
+          <WrapPanel x:Name="FriendsList" Margin="0,2,0,0"/>
+        </StackPanel>
         <TextBlock x:Name="News" TextWrapping="Wrap" Margin="0,12,0,0" FontSize="14" Foreground="#C6D478" Visibility="Collapsed"/>
       </StackPanel>
 
@@ -2925,6 +3108,7 @@ $ui.Explain.Add_Click({ Invoke-Safe {
     $info.text = "$($info.crash.time.ToString('dd.MM.yyyy, HH:mm')). $($info.text)"
     Show-Crash $info
 } })
+$ui.PlayTime.Add_Click({ Invoke-Safe { Show-PlayTime } })
 $ui.ShowNews.Add_Click({ Invoke-Safe {
     $all = @(Get-News)
     if (-not $all) { throw 'Nie ma jeszcze listy zmian.' }
@@ -2983,6 +3167,7 @@ $slotTimer.Add_Tick({
     if ($slots.Count -and -not $script:busy) { Update-Slots }
     # launcher otwarty w trakcie gry sam zauważy jej awarię
     if ($script:ready -and -not $script:busy -and -not $script:asking) { Invoke-Safe { Show-LastCrash } }
+    if ($script:ready -and -not $script:closed) { Update-Friends }
 })
 $slotTimer.Start()
 
@@ -2994,12 +3179,14 @@ $win.Add_ContentRendered({
     Invoke-Safe { Show-News }
     if ($script:closed) { return }
     $script:ready = $true
+    Update-Friends
     Start-ModCheck
 })
 # ostatnio wybrany profil; usunięty ręcznie z dysku zastępuje główny
 $list = @(Get-Profiles)
 Select-Profile @(@($list | Where-Object { $_.id -eq $settings.profile }) + $list)[0]
 Update-ProfileUi
+Update-PlayTime
 # po tej nazwie discord.ps1 poznaje, że launcher jest już otwarty
 $mark = New-Object Threading.Mutex $false, ('BlackPanther.' + ($root.ToLowerInvariant() -replace '[^a-z0-9]', '_'))
 [void]$win.ShowDialog()
