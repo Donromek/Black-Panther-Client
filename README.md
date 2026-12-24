@@ -81,7 +81,7 @@ Wbudowany profil **Multikonta** pozwala włączyć tę samą grę kilka razy nar
 - Przytrzymaj **C**, żeby przybliżyć obraz. Najedź na shulkera z wciśniętym **Shift**, żeby zobaczyć, co ma w środku.
 - W paczce są też mody dające więcej FPS: Sodium, Lithium, FerriteCore, ImmediatelyFast, EntityCulling, BadOptimizations, MoreCulling, ModernFix i Ixeris. Jeśli masz już własną wersję któregoś z nich, launcher jej nie rusza.
 - Paczki zasobów, także te z serwerów, wczytują się w tle. Nie musisz czekać na czerwonym ekranie.
-- **Wygląd** zmienia rozmiar menu, HUD i interfejsu gry, kolor akcentu, krycie oraz animacje.
+- **Wygląd** zmienia styl HUD (Nowy albo Klasyczny), rozmiar menu, HUD i interfejsu gry, kolor akcentu, krycie oraz animacje.
 - Animowane tło ekranu głównego, listy światów i listy serwerów zmienisz przyciskiem **Zmień tło**. Własne obrazy wrzuć do `game/tla`, a ich ostrość ustawisz suwakiem.
 - Black Panther Miner i autosprint mogą łamać regulamin niektórych serwerów. Sprawdź go, zanim ich użyjesz.
 
@@ -106,7 +106,7 @@ Po aktualizacji launcher raz pokazuje, co się zmieniło. Listę bierze z `zmian
 
 ## Skąd są tła i czcionka
 
-Pantera i nocne ulice to zdjęcie i filmy z [Pexels](https://www.pexels.com/license/), przerobione na potrzeby launchera. Czcionka to [Chakra Petch](https://fonts.google.com/specimen/Chakra+Petch) na licencji OFL, jej treść leży w folderze `tlo`.
+Pantera i nocne ulice to zdjęcie i filmy z [Pexels](https://www.pexels.com/license/), przerobione na potrzeby launchera. Czcionki to [Inter](https://rsms.me/inter/) w grze i [Chakra Petch](https://fonts.google.com/specimen/Chakra+Petch), obie na licencji OFL, jej treść leży w folderze `tlo`. Część ikon w grze pochodzi z [Lucide](https://lucide.dev/license) (licencja ISC).
 
 ## Licencja
 

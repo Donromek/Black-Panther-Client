@@ -1,5 +1,16 @@
 [
   {
+    "wersja": "2.25",
+    "data": "2026-12-24",
+    "zmiany": [
+      { "tytul": "Nowy wygląd HUD", "opis": "Moduły to ciemne, zaokrąglone paski z ikonami. Zbroja, efekty i cooldowny mają nagłówek i osobny pasek na każdą rzecz." },
+      { "tytul": "Dwa style do wyboru", "opis": "W zakładce Wygląd przełączysz styl HUD: Nowy albo Klasyczny, z czcionką z gry. Moduły, które sam przesunąłeś, zostają na swoim miejscu." },
+      { "tytul": "Nowa czcionka i menu", "opis": "Menu pod prawym Shiftem i Black Panther Miner mają nową, czytelną czcionkę, więcej ikon i prostszy wygląd." },
+      { "tytul": "Ładniejsza karta muzyki", "opis": "Większa okładka, a pasek utworu bierze z niej kolor." },
+      { "tytul": "Motywy w Minerze", "opis": "Kolorowe kropki nie wychodzą już poza kafelki motywów." }
+    ]
+  },
+  {
     "wersja": "2.24",
     "data": "2026-12-24",
     "zmiany": [
