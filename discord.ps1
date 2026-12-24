@@ -1,8 +1,24 @@
-﻿# Towarzysz gry: pilnuje nazwy i ikony jej okna i pokazuje ją na Discordzie. Kończy się razem z grą.
+﻿# Towarzysz gry: pilnuje nazwy i ikony jej okna i pokazuje ją na Discordzie. Kończy się razem z grą, a gdy się wywaliła, otwiera launcher.
 param([int]$gameId, [string]$client, [string]$details, [string]$state, [string]$title, [string]$icon)
 $ErrorActionPreference = 'Stop'
 $game = Get-Process -Id $gameId -ErrorAction SilentlyContinue
 if (-not $game) { exit }
+
+# Po awarii otwiera launcher, który wyjaśni jej przyczynę. Po zwykłym wyjściu z gry nic się nie dzieje.
+function Close-Companion {
+    try {
+        $last = [IO.File]::ReadAllText("$PSScriptRoot\runtime\sesja.json") | ConvertFrom-Json
+        if ($last.id -eq $gameId) {
+            . "$PSScriptRoot\awarie.ps1"
+            $open = $null
+            $name = 'BlackPanther.' + ($PSScriptRoot.ToLowerInvariant() -replace '[^a-z0-9]', '_')
+            # otwarty launcher sam zauważy awarię
+            if ([Threading.Mutex]::TryOpenExisting($name, [ref]$open)) { $open.Dispose() }
+            elseif (Find-Crash $last.dir ([datetime]$last.since) $gameId) { Start-Process "$PSScriptRoot\Black Panther.exe" -WorkingDirectory $PSScriptRoot }
+        }
+    } catch { }
+    exit
+}
 
 # Gra sama zmienia nazwę okna (np. po wejściu na serwer), więc osobny wątek co chwilę ją poprawia
 if ($title) {
@@ -42,7 +58,7 @@ public static class BpWindow {
 "@
     [BpWindow]::Watch($gameId, $title, $icon)
 }
-if ($client -notmatch '^\d+$') { $game.WaitForExit(); exit }
+if ($client -notmatch '^\d+$') { $game.WaitForExit(); Close-Companion }
 $began = [long]($game.StartTime.ToUniversalTime() - [DateTime]'1970-01-01').TotalSeconds
 
 function Send-Frame($pipe, [int]$kind, $data) {
@@ -50,7 +66,7 @@ function Send-Frame($pipe, [int]$kind, $data) {
     $frame = [BitConverter]::GetBytes($kind) + [BitConverter]::GetBytes($body.Length) + $body
     $task = $pipe.WriteAsync($frame, 0, $frame.Length)
     # zawieszony Discord nie może nas zatrzymać po zamknięciu gry
-    while (-not $task.Wait(2000)) { if ($game.HasExited) { exit } }
+    while (-not $task.Wait(2000)) { if ($game.HasExited) { Close-Companion } }
 }
 # Czyta dokładnie $count bajtów; $null, gdy Discord się rozłączył albo gra się skończyła
 function Read-Bytes($pipe, [int]$count) {
@@ -85,8 +101,9 @@ while (-not $game.HasExited) {
                 }
             }
         } catch { } finally { $pipe.Dispose() }
-        if ($game.HasExited) { exit }
+        if ($game.HasExited) { Close-Companion }
     }
     # Discord jest wyłączony: sprawdzamy co jakiś czas, czy się włączył
     [void]$game.WaitForExit(20000)
 }
+Close-Companion

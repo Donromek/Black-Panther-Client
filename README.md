@@ -55,9 +55,15 @@ Wbudowany profil **Multikonta** pozwala włączyć tę samą grę kilka razy nar
 - Animowane tło ekranu głównego, listy światów i listy serwerów zmienisz przyciskiem **Zmień tło**. W zakładce **Tła** włączysz je też w menu pauzy i ekwipunku, z wybranym kryciem. Własne obrazy wrzuć do `game/tla`, a ich ostrość ustawisz suwakiem.
 - Black Panther Miner i autosprint mogą łamać regulamin niektórych serwerów. Sprawdź go, zanim ich użyjesz.
 
+## Gdy gra się wywali
+
+Launcher otworzy się sam i napisze, co się stało i co z tym zrobić. **Kopiuj raport** kopiuje opis awarii bez nicków, czatu, adresów serwerów i koordynatów. Ostatnią awarię obejrzysz też w zakładce **Naprawa**, przycisk **Wyjaśnij ostatni crash**.
+
 ## Aktualizacje
 
 Launcher przy każdym włączeniu porównuje swoje pliki z tym repo i pobiera tylko zmienione. Nasze mody to pliki `.jar` w folderze `mods`. Pozostałe są wypisane w `mods.json` i launcher pobiera je prosto od autorów z Modrinth.
+
+Po aktualizacji launcher raz pokazuje, co się zmieniło. Listę bierze z `zmiany.json`: przy każdej nowej wersji dopisz ją na początku pliku, z numerem, datą i zmianami.
 
 ## Skąd są tła i czcionka
 

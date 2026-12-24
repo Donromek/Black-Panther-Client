@@ -1,0 +1,11 @@
+[
+  {
+    "wersja": "2.8",
+    "data": "2026-12-24",
+    "zmiany": [
+      { "tytul": "Launcher wyjaśnia, dlaczego gra się wywaliła", "opis": "Po awarii launcher sam się otworzy, powie po polsku, co się stało, i podpowie, co zrobić. Raport skopiujesz jednym kliknięciem, bez nicków, czatu, serwerów i koordynatów." },
+      { "tytul": "Lista zmian po aktualizacji", "opis": "To okienko pojawi się raz po każdej nowej wersji. Wrócisz do niego w zakładce Naprawa." },
+      { "tytul": "Mniej laga przy zmianie texture packów", "opis": "Czcionki klienta nie spowalniają już włączania i wyłączania paczek zasobów." }
+    ]
+  }
+]

@@ -38,6 +38,13 @@ function Set-Dialog($text, $title, $list) {
     $ui.DialogText.Visibility = if ($ui.DialogText.Text) { 'Visible' } else { 'Collapsed' }
     $ui.DialogList.Children.Clear()
     foreach ($item in $list) {
+        if ($item.text) {
+            $row = New-Row 'NewsRow'
+            $row.FindName('title').Text = $item.title
+            $row.FindName('text').Text = $item.text
+            [void]$ui.DialogList.Children.Add($row)
+            continue
+        }
         $row = New-Row 'ChangeRow'
         Set-RowIcon $row $item.icon $item.title
         $row.FindName('title').Text = $item.title
@@ -117,7 +124,8 @@ function Assert-CanPlay {
 }
 # ---------------------------------------------------------------- ustawienia
 $settingsFile = "$root\settings.json"
-$settings = @{ ram = 4096; altRam = 2048; oneWindow = $false; gridSlots = @(1, 2, 3, 4); width = 1280; height = 720; jvm = ''; prelaunch = ''; gpu = $false; discord = $true; profile = '' }
+$firstRun = -not (Test-Path -LiteralPath $settingsFile)
+$settings = @{ ram = 4096; altRam = 2048; oneWindow = $false; gridSlots = @(1, 2, 3, 4); width = 1280; height = 720; jvm = ''; prelaunch = ''; gpu = $false; discord = $true; profile = ''; seen = '' }
 if (Test-Path -LiteralPath "$root\ram.txt") { $settings.ram = [int](Get-Content -LiteralPath "$root\ram.txt") }
 if (Test-Path -LiteralPath $settingsFile) {
     try {
@@ -788,6 +796,7 @@ function Start-Slot($info) {
     if ($free -lt 1500 -and -not (Confirm-Action "Zostało $([int]$free) MB wolnej pamięci. Następne konto może spowolnić komputer." 'Włącz mimo to' 'Anuluj' 'Mało wolnej pamięci RAM')) { return }
     $dir = Initialize-Slot $n
     Set-Status "Włączam konto $n..."
+    $since = Get-Date
     $process = Start-Game $info $dir $n
     # gra, w którą grasz na głównym profilu, ma pierwszeństwo do procesora
     try { $process.PriorityClass = 'BelowNormal' } catch { }
@@ -796,7 +805,11 @@ function Start-Slot($info) {
     Set-GridNote "Włączam konto $n..."
     $limit = (Get-Date).AddMinutes(5)
     Wait-Until { $process.Refresh(); $process.HasExited -or $process.MainWindowHandle -ne 0 -or (Get-Date) -gt $limit }
-    if ($process.HasExited) { throw "Konto $n zamknęło się podczas startu (kod $($process.ExitCode)). Przyczynę znajdziesz w zakładce Naprawa, pod przyciskiem Kopiuj logi." }
+    if ($process.HasExited) {
+        $crash = Get-Crash $dir $since $process.Id (Get-About)
+        if ($crash) { Show-Crash $crash "Konto ${n}: $($crash.title)"; return }
+        throw "Konto $n zamknęło się podczas startu (kod $($process.ExitCode)). Przyczynę znajdziesz w zakładce Naprawa, pod przyciskiem Kopiuj logi."
+    }
     if (-not (Test-GridSlot $n)) { Move-Slot $process $n }
     Set-Status "Konto $n jest włączone."
 }
@@ -1129,7 +1142,7 @@ function Set-GpuPreference {
 # ---------------------------------------------------------------- automatyczna aktualizacja z GitHuba
 # Repo jest źródłem prawdy: launcher porównuje sumy plików i pobiera tylko te, które się zmieniły.
 $updateFile = "$runtime\update.json"
-$updatable = '^(BlackPanther\.ps1|Black Panther\.exe|tlo/[\w\.\-]+\.(mp4|jpg|png|ico|ttf|txt)|discord\.ps1|opisy\.json|config\.json|mods\.json|mods/[\w\.\+\- ]+\.jar)$'
+$updatable = '^(BlackPanther\.ps1|Black Panther\.exe|tlo/[\w\.\-]+\.(mp4|jpg|png|ico|ttf|txt)|discord\.ps1|awarie\.ps1|zmiany\.json|opisy\.json|config\.json|mods\.json|mods/[\w\.\+\- ]+\.jar)$'
 
 function Invoke-GitHub($path, $accept = 'application/vnd.github+json') {
     $client = New-Object Net.Http.HttpClient
@@ -1195,8 +1208,8 @@ function Update-Launcher {
         Where-Object { $files.path -notcontains "mods/$($_.Name)" } | Remove-Item
     New-Item -ItemType Directory -Force $runtime | Out-Null
     [IO.File]::WriteAllText($updateFile, (@{ commit = $commit; rule = $updatable; files = @($files.path) } | ConvertTo-Json), $utf8)
-    # same mody (i ich lista) nie wymagają włączania launchera od nowa
-    return @($changed | Where-Object { $_.path -notmatch '^mods(/|\.json$)' }).Count -gt 0
+    # mody, ich lista, nowości i opis awarii są czytane dopiero wtedy, gdy są potrzebne, więc nie wymagają włączania launchera od nowa
+    return @($changed | Where-Object { $_.path -notmatch '^(mods(/|\.json$)|zmiany\.json$|awarie\.ps1$)' }).Count -gt 0
 }
 
 function Invoke-Update {
@@ -1217,6 +1230,74 @@ function Invoke-Update {
         $script:busy = $false
         $ui.Play.IsEnabled = $true
     }
+}
+
+# ---------------------------------------------------------------- co nowego
+# zmiany.json: lista wersji od najnowszej, każda z polami wersja, data i zmiany (tytul, opis)
+function Get-News {
+    if (-not (Test-Path -LiteralPath "$root\zmiany.json")) { return }
+    # osobne przypisanie, bo ConvertFrom-Json oddaje całą listę jako jeden element
+    $all = [IO.File]::ReadAllText("$root\zmiany.json") | ConvertFrom-Json
+    $all | Where-Object { $_.wersja -and $_.zmiany }
+}
+function Show-NewsList($entries) {
+    $many = @($entries).Count -gt 1
+    $rows = foreach ($entry in $entries) { foreach ($change in $entry.zmiany) {
+        @{ title = $(if ($many) { "$($entry.wersja)  $($change.tytul)" } else { [string]$change.tytul }); text = [string]$change.opis }
+    } }
+    [void](Show-Dialog '' "Co nowego w wersji $(@($entries)[0].wersja)" @($rows) 'Super' '')
+}
+# Po aktualizacji pokazuje raz to, czego gracz jeszcze nie widział. Uszkodzona lista zmian nie może przeszkodzić w graniu.
+function Show-News {
+    try {
+        $all = @(Get-News)
+        if (-not $all -or $settings.seen -eq $all[0].wersja) { return }
+        $seen = @($all | ForEach-Object { [string]$_.wersja }).IndexOf([string]$settings.seen)
+        $new = if ($settings.seen -and $seen -gt 0) { @($all[0..([Math]::Min($seen, 3) - 1)]) } else { @($all[0]) }
+        $settings.seen = [string]$all[0].wersja
+        Write-Settings
+        # ktoś, kto dopiero pobrał launcher, nie ma poprzedniej wersji do porównania
+        if (-not $firstRun) { Show-NewsList $new }
+    } catch { if ($script:closed) { throw } }
+}
+
+# ---------------------------------------------------------------- awarie gry
+# Launcher zamyka się po starcie gry, więc zapisuje, co włączył. Gdy gra się wywali, discord.ps1 otwiera go z powrotem.
+$sessionFile = "$runtime\sesja.json"
+function Save-Session($process, [datetime]$since) {
+    $data = @{ id = $process.Id; dir = $game; since = $since.ToString('o'); ram = (Get-Ram); profile = $current.name; minecraft = $current.minecraft; loader = $current.loader }
+    [IO.File]::WriteAllText($sessionFile, ($data | ConvertTo-Json), $utf8)
+}
+# Zwraca opis awarii albo $null. Bez pliku awarie.ps1 (np. brak internetu przy aktualizacji) launcher działa jak dawniej.
+function Get-Crash($dir, [datetime]$since, [int]$process, $about) {
+    if (-not (Test-Path -LiteralPath "$root\awarie.ps1")) { return }
+    . "$root\awarie.ps1"
+    $crash = Find-Crash $dir $since $process
+    if (-not $crash) { return }
+    # multikonta mają wspólny folder modów
+    $info = Get-CrashInfo $crash $about.ram $(if (Test-Path -LiteralPath "$dir\mods") { "$dir\mods" } else { "$game\mods" })
+    $info | Add-Member report (Get-CrashReport $info "Profil: $($about.profile), Minecraft $($about.minecraft) ($($about.loader)), RAM $($about.ram) MB") -PassThru
+}
+function Get-About { @{ ram = (Get-Ram); profile = $current.name; minecraft = $current.minecraft; loader = $current.loader } }
+function Show-Crash($info, $title = $info.title) {
+    Set-Status "$title."
+    if (Show-Dialog $info.text $title $null 'Kopiuj raport' 'Zamknij') {
+        [Windows.Clipboard]::SetText($info.report)
+        Set-Done 'Skopiowano raport. Nie ma w nim nicków, czatu, serwerów ani koordynatów.'
+    }
+}
+# Sprawdza grę włączoną poprzednio, gdy już nie działa
+function Show-LastCrash {
+    if (-not (Test-Path -LiteralPath $sessionFile)) { return }
+    try {
+        $last = [IO.File]::ReadAllText($sessionFile) | ConvertFrom-Json
+        $alive = Get-Process -Id $last.id -ErrorAction SilentlyContinue
+        if ($alive -and $alive.ProcessName -eq 'javaw') { return }
+        # najpierw znika plik: ta sama awaria nie może wracać przy każdym włączeniu
+        Remove-Item -LiteralPath $sessionFile
+        $info = Get-Crash $last.dir ([datetime]$last.since) $last.id $last
+    } catch { return }
+    if ($info) { Show-Crash $info }
 }
 
 # ---------------------------------------------------------------- jednorazowe przeniesienie danych z MultiMC
@@ -1935,6 +2016,12 @@ $xaml = @'
         </StackPanel>
       </DockPanel>
     </DataTemplate>
+    <DataTemplate x:Key="NewsRow">
+      <StackPanel Margin="0,0,12,14">
+        <TextBlock x:Name="title" FontWeight="SemiBold" TextWrapping="Wrap"/>
+        <TextBlock x:Name="text" FontSize="14" Foreground="#8C9198" LineHeight="19" TextWrapping="Wrap" Margin="0,2,0,0"/>
+      </StackPanel>
+    </DataTemplate>
     <DataTemplate x:Key="ProfileRow">
       <Border x:Name="frame" CornerRadius="5" BorderThickness="1" BorderBrush="#26FFFFFF" Background="#14FFFFFF" Margin="0,0,8,8" Padding="16,13">
         <DockPanel>
@@ -2121,6 +2208,8 @@ $xaml = @'
             <StackPanel Orientation="Horizontal" Margin="0,24,0,0">
               <Button x:Name="Repair" Style="{StaticResource Primary}" Content="Napraw"/>
               <Button x:Name="Logs" Content="Kopiuj logi" Margin="10,0,0,0"/>
+              <Button x:Name="Explain" Content="Wyjaśnij ostatni crash" Margin="10,0,0,0"/>
+              <Button x:Name="ShowNews" Content="Co nowego" Margin="10,0,0,0"/>
             </StackPanel>
           </StackPanel>
         </Grid>
@@ -2828,6 +2917,20 @@ $ui.Logs.Add_Click({ Invoke-Safe {
     Set-Done 'Skopiowano logi do schowka.'
 } })
 
+# Najnowsza awaria z ostatnich 30 dni, także taka, której okienko gracz zamknął
+$ui.Explain.Add_Click({ Invoke-Safe {
+    if (-not (Test-Path -LiteralPath "$root\awarie.ps1")) { throw 'Brakuje pliku awarie.ps1. Włącz launcher ponownie z internetem, a sam go pobierze.' }
+    $info = Get-GameDirs | ForEach-Object { Get-Crash $_ (Get-Date).AddDays(-30) 0 (Get-About) } | Sort-Object { $_.crash.time } -Descending | Select-Object -First 1
+    if (-not $info) { Show-Info "W profilu $($current.name) nie ma śladu po awarii z ostatnich 30 dni." 'Nic się nie wywaliło'; return }
+    $info.text = "$($info.crash.time.ToString('dd.MM.yyyy, HH:mm')). $($info.text)"
+    Show-Crash $info
+} })
+$ui.ShowNews.Add_Click({ Invoke-Safe {
+    $all = @(Get-News)
+    if (-not $all) { throw 'Nie ma jeszcze listy zmian.' }
+    Show-NewsList @($all | Select-Object -First 3)
+} })
+
 $ui.Play.Add_Click({
     Invoke-Safe {
         Assert-CanPlay
@@ -2854,11 +2957,17 @@ $ui.Play.Add_Click({
             Invoke-PreLaunch
             if ($current.multi) { Start-Slot $info; return }
             Set-Status 'Uruchamiam grę...'
+            $since = Get-Date
             $process = Start-Game $info
             # launcher czeka na okno gry, żeby pokazać błąd, jeśli start się nie uda
             $limit = (Get-Date).AddMinutes(5)
             Wait-Until { $process.Refresh(); $process.HasExited -or $process.MainWindowHandle -ne 0 -or (Get-Date) -gt $limit }
-            if ($process.HasExited) { throw "Gra zamknęła się podczas startu (kod $($process.ExitCode)). Przyczynę znajdziesz w zakładce Naprawa, pod przyciskiem Kopiuj logi." }
+            if ($process.HasExited) {
+                $crash = Get-Crash $game $since $process.Id (Get-About)
+                if ($crash) { Show-Crash $crash; return }
+                throw "Gra zamknęła się podczas startu (kod $($process.ExitCode)). Przyczynę znajdziesz w zakładce Naprawa, pod przyciskiem Kopiuj logi."
+            }
+            Save-Session $process $since
             Start-Companion $process
             $win.Close()  # po starcie gry launcher nie musi działać
         } finally {
@@ -2870,19 +2979,30 @@ $ui.Play.Add_Click({
     }
 })
 $slotTimer = New-Object Windows.Threading.DispatcherTimer -Property @{ Interval = [TimeSpan]::FromSeconds(3) }
-$slotTimer.Add_Tick({ if ($slots.Count -and -not $script:busy) { Update-Slots } })
+$slotTimer.Add_Tick({
+    if ($slots.Count -and -not $script:busy) { Update-Slots }
+    # launcher otwarty w trakcie gry sam zauważy jej awarię
+    if ($script:ready -and -not $script:busy -and -not $script:asking) { Invoke-Safe { Show-LastCrash } }
+})
 $slotTimer.Start()
 
 $win.Add_ContentRendered({
     Invoke-Update
     if ($script:closed) { return }
     Repair-Shortcuts
+    Invoke-Safe { Show-LastCrash }
+    Invoke-Safe { Show-News }
+    if ($script:closed) { return }
+    $script:ready = $true
     Start-ModCheck
 })
 # ostatnio wybrany profil; usunięty ręcznie z dysku zastępuje główny
 $list = @(Get-Profiles)
 Select-Profile @(@($list | Where-Object { $_.id -eq $settings.profile }) + $list)[0]
 Update-ProfileUi
+# po tej nazwie discord.ps1 poznaje, że launcher jest już otwarty
+$mark = New-Object Threading.Mutex $false, ('BlackPanther.' + ($root.ToLowerInvariant() -replace '[^a-z0-9]', '_'))
 [void]$win.ShowDialog()
+$mark.Dispose()
 # okno z kontami działa dalej bez launchera
 if ($script:grid) { [BpGrid]::Leave() }
