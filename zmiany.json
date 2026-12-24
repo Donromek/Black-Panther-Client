@@ -1,5 +1,12 @@
 [
   {
+    "wersja": "2.10.1",
+    "data": "2026-12-24",
+    "zmiany": [
+      { "tytul": "Launcher nie staje przy podpowiedziach", "opis": "Na komputerach bez karty graficznej pobieranie i uruchamianie gry mogło się zatrzymać, dopóki widać było dymek z opisem przycisku." }
+    ]
+  },
+  {
     "wersja": "2.10",
     "data": "2026-12-24",
     "zmiany": [
