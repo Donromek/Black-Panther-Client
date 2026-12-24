@@ -252,9 +252,12 @@ function Select-Arguments($list) {
 function Wait-Fetch($fetch, $label) {
     $task = $fetch.Start()
     $ui.Progress.Visibility = 'Visible'
+    # pobierania jest kilka, więc każde zajmuje część drogi do 80%, a resztę dopełnia start gry
+    $from = $script:load
     try {
         Wait-Until { $task.IsCompleted } {
             $ui.Progress.Value = 100 * $fetch.Done / [Math]::Max(1, $fetch.Total)
+            Set-Eyes ($from + (0.8 - $from) * 0.7 * $ui.Progress.Value / 100)
             $ui.Status.Text = "${label}: {0:N1} z {1:N1} MB" -f ($fetch.Done / 1MB), ($fetch.Total / 1MB)
         }
     } catch { $fetch.Cancel(); throw } finally { $ui.Progress.Visibility = 'Collapsed' }
@@ -779,6 +782,8 @@ function Update-Slots {
     foreach ($n in @($slots.Keys)) { if ($slots[$n].HasExited) { $slots.Remove($n) } }
     $free = Get-FreeSlot
     $ui.Play.Content = if (-not $current.multi) { 'Graj' } elseif ($free) { "Włącz konto $free" } else { 'Włączone' }
+    # numer konta potrzebuje miejsca, które zajmują pazury
+    $ui.Play.Tag = if ($current.multi) { $null } else { 'claws' }
     if ($current.multi) {
         $ui.LoginState.Text = if ($slots.Count) { "Włączone konta: $(($slots.Keys | Sort-Object) -join ', ')" } else { 'Żadne konto nie jest włączone.' }
         $ui.LoginState.Foreground = if ($slots.Count) { '#A9CDB0' } else { '#8C9198' }
@@ -2002,12 +2007,26 @@ $xaml = @'
               <Rectangle.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="1,0.15"><GradientStop Color="#00FFFFFF" Offset="0"/><GradientStop Color="#FFFFFFFF" Offset="0.5"/><GradientStop Color="#00FFFFFF" Offset="1"/></LinearGradientBrush></Rectangle.Fill>
               <Rectangle.RenderTransform><TranslateTransform X="-100"/></Rectangle.RenderTransform>
             </Rectangle>
+            <!-- ślad pazurów, tylko na przycisku z Tag="claws" -->
+            <Canvas x:Name="claws" Width="230" HorizontalAlignment="Right" IsHitTestVisible="False" Visibility="Collapsed">
+              <Path x:Name="claw1" Data="M186.1,-4.0 L180.6,3.2 L175.4,10.4 L169.1,17.6 L165.3,24.8 L160.7,32.0 L158.8,39.2 L157.9,46.4 L156.0,53.6 L156.6,60.8 L155.8,68.0 L162.0,68.0 L163.6,60.8 L166.4,53.6 L168.3,46.4 L171.5,39.2 L175.0,32.0 L177.8,24.8 L181.8,17.6 L185.0,10.4 L189.3,3.2 L193.6,-4.0 Z" Fill="#08090A" Stroke="#B3FFFFFF" StrokeThickness="0.8"><Path.RenderTransform><ScaleTransform ScaleY="0"/></Path.RenderTransform></Path>
+              <Path x:Name="claw2" Data="M203.8,-4.0 L198.3,3.2 L191.3,10.4 L186.8,17.6 L181.3,24.8 L178.4,32.0 L176.5,39.2 L173.8,46.4 L173.7,53.6 L172.5,60.8 L173.5,68.0 L178.6,68.0 L181.2,60.8 L183.0,53.6 L185.9,46.4 L188.1,39.2 L191.6,32.0 L195.4,24.8 L198.4,17.6 L202.6,10.4 L205.9,3.2 L210.2,-4.0 Z" Fill="#08090A" Stroke="#B3FFFFFF" StrokeThickness="0.8"><Path.RenderTransform><ScaleTransform ScaleY="0"/></Path.RenderTransform></Path>
+              <Path x:Name="claw3" Data="M221.5,-4.0 L214.2,3.2 L209.0,10.4 L202.7,17.6 L199.0,24.8 L196.1,32.0 L192.5,39.2 L191.5,46.4 L189.7,53.6 L190.2,60.8 L191.2,68.0 L195.1,68.0 L197.8,60.8 L200.6,53.6 L202.5,46.4 L205.7,39.2 L208.2,32.0 L212.0,24.8 L216.0,17.6 L219.2,10.4 L223.5,3.2 L226.8,-4.0 Z" Fill="#08090A" Stroke="#B3FFFFFF" StrokeThickness="0.8"><Path.RenderTransform><ScaleTransform ScaleY="0"/></Path.RenderTransform></Path>
+            </Canvas>
             <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
           </Grid>
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True"><Trigger.EnterActions><BeginStoryboard><Storyboard>
               <DoubleAnimation Storyboard.TargetName="shine" Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)" From="-100" To="320" Duration="0:0:0.65"/>
-            </Storyboard></BeginStoryboard></Trigger.EnterActions></Trigger>
+              <DoubleAnimation Storyboard.TargetName="claw1" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="1" BeginTime="0:0:0.0" Duration="0:0:0.22"/>
+              <DoubleAnimation Storyboard.TargetName="claw2" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="1" BeginTime="0:0:0.07" Duration="0:0:0.22"/>
+              <DoubleAnimation Storyboard.TargetName="claw3" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="1" BeginTime="0:0:0.14" Duration="0:0:0.22"/>
+            </Storyboard></BeginStoryboard></Trigger.EnterActions><Trigger.ExitActions><BeginStoryboard><Storyboard>
+              <DoubleAnimation Storyboard.TargetName="claw1" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="0" BeginTime="0:0:0" Duration="0:0:0.15"/>
+              <DoubleAnimation Storyboard.TargetName="claw2" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="0" BeginTime="0:0:0" Duration="0:0:0.15"/>
+              <DoubleAnimation Storyboard.TargetName="claw3" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="0" BeginTime="0:0:0" Duration="0:0:0.15"/>
+            </Storyboard></BeginStoryboard></Trigger.ExitActions></Trigger>
+            <Trigger Property="Tag" Value="claws"><Setter TargetName="claws" Property="Visibility" Value="Visible"/></Trigger>
             <Trigger Property="IsPressed" Value="True"><Setter TargetName="g" Property="Opacity" Value="0.75"/></Trigger>
             <Trigger Property="IsEnabled" Value="False"><Setter TargetName="g" Property="Opacity" Value="0.35"/></Trigger>
           </ControlTemplate.Triggers>
@@ -2226,6 +2245,30 @@ $xaml = @'
     <!-- pantera na całe okno: zdjęcie od razu, film po chwili -->
     <Border x:Name="Hero"/>
     <MediaElement x:Name="Film" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center" LoadedBehavior="Manual" UnloadedBehavior="Close" IsMuted="True" Opacity="0" IsHitTestVisible="False"/>
+    <!-- oczy na zdjęciu, we współrzędnych pantera.jpg (1920x1080); skala i przesunięcie jak UniformToFill w oknie 1120x660 -->
+    <Canvas x:Name="Eyes" IsHitTestVisible="False" Visibility="Collapsed">
+      <Canvas RenderTransform="0.611111,0,0,0.611111,-26.6667,0">
+        <Image x:Name="EyesShut" Canvas.Left="1000" Canvas.Top="400" Width="490" Height="170"/>
+        <Rectangle x:Name="EyesDark" Width="1920" Height="1080" Fill="#030404" Opacity="0"/>
+        <Canvas>
+          <Canvas.Clip><GeometryGroup>
+            <GeometryGroup.Transform><ScaleTransform x:Name="EyesLids" CenterY="485.5"/></GeometryGroup.Transform>
+            <PathGeometry Figures="M1023,490 Q1091,372 1159,478 Q1091,596 1023,490 Z"/>
+            <PathGeometry Figures="M1329,481 Q1397,375 1465,493 Q1397,599 1329,481 Z"/>
+          </GeometryGroup></Canvas.Clip>
+          <Image x:Name="EyesDull" Canvas.Left="1000" Canvas.Top="400" Width="490" Height="170"/>
+          <Canvas>
+            <Canvas.Clip><RectangleGeometry Rect="1000,432,490,160"><RectangleGeometry.Transform><TranslateTransform x:Name="EyesLevel"/></RectangleGeometry.Transform></RectangleGeometry></Canvas.Clip>
+            <Image x:Name="EyesLit" Canvas.Left="1000" Canvas.Top="400" Width="490" Height="170"/>
+          </Canvas>
+        </Canvas>
+        <Canvas x:Name="EyesGlow">
+          <Canvas.Resources><RadialGradientBrush x:Key="glow"><GradientStop Color="#A0C6D478" Offset="0"/><GradientStop Color="#40C6D478" Offset="0.35"/><GradientStop Color="#00C6D478" Offset="1"/></RadialGradientBrush></Canvas.Resources>
+          <Ellipse Canvas.Left="901" Canvas.Top="294" Width="380" Height="380" Fill="{StaticResource glow}"/>
+          <Ellipse Canvas.Left="1207" Canvas.Top="297" Width="380" Height="380" Fill="{StaticResource glow}"/>
+        </Canvas>
+      </Canvas>
+    </Canvas>
     <Rectangle Width="640" HorizontalAlignment="Left" IsHitTestVisible="False">
       <Rectangle.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
         <GradientStop Color="#F2050607" Offset="0"/><GradientStop Color="#B8050607" Offset="0.45"/><GradientStop Color="#00050607" Offset="1"/>
@@ -2254,7 +2297,7 @@ $xaml = @'
       </DockPanel>
     </Border>
 
-    <Grid Margin="36,88,36,118">
+    <Grid x:Name="Body" Margin="36,88,36,118">
       <StackPanel x:Name="PagePlay" VerticalAlignment="Bottom" HorizontalAlignment="Left" Width="450">
         <TextBlock Text="Black&#x0a;Panther" FontWeight="SemiBold" FontSize="86" LineHeight="78" LineStackingStrategy="BlockLineHeight" Margin="-4,0,0,0">
           <TextBlock.Foreground><LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
@@ -2399,8 +2442,8 @@ $xaml = @'
       </Border>
     </Grid>
 
-    <DockPanel VerticalAlignment="Bottom" Margin="36,0,36,30">
-      <Button x:Name="Play" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Graj" Width="230" Height="64" FontSize="27">
+    <DockPanel x:Name="Bottom" VerticalAlignment="Bottom" Margin="36,0,36,30">
+      <Button x:Name="Play" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Graj" Tag="claws" Width="230" Height="64" FontSize="27">
         <Button.Effect><DropShadowEffect Color="#D5DAE0" BlurRadius="38" ShadowDepth="0" Opacity="0.28"/></Button.Effect>
       </Button>
       <Button x:Name="PickProfile" DockPanel.Dock="Right" Width="230" Height="64" Margin="0,0,14,0" Padding="16,0" ToolTip="Zmień profil">
@@ -2471,9 +2514,75 @@ if (Test-Path -LiteralPath "$art\logo.png") { $ui.Logo.Source = $ui.DialogLogo.S
 if (Test-Path -LiteralPath "$art\pantera.jpg") {
     $ui.Hero.Background = New-Object Windows.Media.ImageBrush (Get-Picture "$art\pantera.jpg") -Property @{ Stretch = 'UniformToFill' }
 }
+# Oczy pantery: na starcie otwierają się w ciemności, a po kliknięciu Graj napełniają się światłem.
+# $script:load to postęp od 0 do 1 albo $null, gdy nic się nie ładuje.
+$script:load = $null
+$script:eyes = (Test-Path -LiteralPath "$art\oczy.png") -and (Test-Path -LiteralPath "$art\pantera.jpg") -and [Windows.SystemParameters]::ClientAreaAnimation
+if ($script:eyes) {
+    $sheet = Get-Picture "$art\oczy.png"
+    $y = 0
+    foreach ($part in 'EyesShut', 'EyesDull', 'EyesLit') {
+        $ui[$part].Source = New-Object Windows.Media.Imaging.CroppedBitmap $sheet, (New-Object Windows.Int32Rect 0, $y, 490, 170)
+        $y += 170
+    }
+}
+# $steps: pary czas w sekundach, wartość. Z $release właściwość wraca na końcu do wartości z okna.
+function Start-Motion($target, $property, [double[]]$steps, [switch]$release) {
+    $motion = New-Object Windows.Media.Animation.DoubleAnimationUsingKeyFrames
+    if ($release) { $motion.FillBehavior = 'Stop' }
+    for ($i = 0; $i -lt $steps.Count; $i += 2) {
+        $frame = New-Object Windows.Media.Animation.EasingDoubleKeyFrame
+        $frame.KeyTime = [Windows.Media.Animation.KeyTime]::FromTimeSpan([TimeSpan]::FromSeconds($steps[$i]))
+        $frame.Value = $steps[$i + 1]
+        $frame.EasingFunction = New-Object Windows.Media.Animation.SineEase -Property @{ EasingMode = 'EaseInOut' }
+        [void]$motion.KeyFrames.Add($frame)
+    }
+    $target.BeginAnimation($property, $motion)
+}
+$fade = [Windows.UIElement]::OpacityProperty
+$lids = [Windows.Media.ScaleTransform]::ScaleYProperty
+$level = [Windows.Media.TranslateTransform]::YProperty
+function Start-Intro {
+    if (-not $script:eyes) { return }
+    $ui.Eyes.Visibility = 'Visible'
+    Start-Motion $ui.EyesLids $lids (0, 0, 0.3, 0, 1, 1, 1.25, 1, 1.38, 0.05, 1.55, 1)
+    Start-Motion $ui.EyesGlow $fade (0, 0, 0.3, 0, 1, 0.55, 1.25, 0.55, 1.38, 0, 1.55, 0.55)
+    Start-Motion $ui.EyesDark $fade (0, 1, 1.4, 1, 2.3, 0) -release
+    foreach ($part in 'TitleBar', 'Body', 'Bottom') { Start-Motion $ui[$part] $fade (0, 0, 1.7, 0, 2.3, 1) -release }
+    Start-Motion $ui.Eyes $fade (0, 1, 2.4, 1, 3.2, 0)
+}
+function Start-Eyes {
+    if (-not $script:eyes -or $current.multi) { return }
+    $script:load = 0.0
+    $ui.Eyes.Visibility = 'Visible'
+    # film rusza głową pantery, więc na czas ładowania zostaje zdjęcie
+    Start-Motion $ui.Film $fade (0.4, 0)
+    Start-Motion $ui.Eyes $fade (0.4, 1)
+    Start-Motion $ui.EyesLids $lids (0.35, 0.38)
+    Start-Motion $ui.EyesLevel $level (0.35, 104)
+    Start-Motion $ui.EyesGlow $fade (0.35, 0.1)
+}
+function Set-Eyes([double]$value, $seconds = 0.4) {
+    if ($null -eq $script:load) { return }
+    $value = [Math]::Min(1, $value)
+    if ($value -lt 1 -and $value - $script:load -lt 0.01) { return }
+    $script:load = $value
+    Start-Motion $ui.EyesLids $lids ($seconds, (0.38 + 0.62 * $value))
+    Start-Motion $ui.EyesLevel $level ($seconds, (104 * (1 - $value)))
+    Start-Motion $ui.EyesGlow $fade ($seconds, $(if ($value -eq 1) { 1 } else { 0.1 + 0.55 * $value }))
+}
+function Stop-Eyes {
+    if ($null -eq $script:load) { return }
+    $script:load = $null
+    if ($script:closed) { return }
+    Start-Motion $ui.Eyes $fade (0.6, 0)
+    if ($script:film) { Start-Motion $ui.Film $fade (0.6, 1) }
+    Update-Film
+}
 # Film tylko przy włączonych animacjach w Windows; gdy karta albo system go nie odtworzy, zostaje zdjęcie.
 if ((Test-Path -LiteralPath "$art\pantera.mp4") -and [Windows.SystemParameters]::ClientAreaAnimation) {
-    $ui.Film.Add_MediaOpened({ $ui.Film.BeginAnimation([Windows.UIElement]::OpacityProperty, (New-Object Windows.Media.Animation.DoubleAnimation 1, ([Windows.Duration][TimeSpan]::FromSeconds(0.8)))) })
+    # film pojawia się dopiero, gdy pantera otworzy oczy
+    $ui.Film.Add_MediaOpened({ if ($null -eq $script:load) { $wait = if ($script:eyes) { 2.4 } else { 0 }; Start-Motion $ui.Film $fade ($wait, 0, ($wait + 0.8), 1) } })
     $ui.Film.Add_MediaEnded({ $ui.Film.Position = [TimeSpan]::FromMilliseconds(1); $ui.Film.Play() })
     $ui.Film.Add_MediaFailed({ $ui.Film.Visibility = 'Collapsed' })
     $ui.Film.Source = [Uri]"$art\pantera.mp4"
@@ -2522,7 +2631,7 @@ function Invoke-Safe([scriptblock]$action) {
 
 function Update-Film {
     if (-not $script:film) { return }
-    if ($win.WindowState -eq 'Minimized' -or $slots.Count) { $ui.Film.Pause() } else { $ui.Film.Play() }
+    if ($win.WindowState -eq 'Minimized' -or $slots.Count -or $null -ne $script:load) { $ui.Film.Pause() } else { $ui.Film.Play() }
 }
 function Show-Page($name) {
     $ui.Shade.Visibility = $ui.Sheet.Visibility = if ($name -eq 'Play') { 'Collapsed' } else { 'Visible' }
@@ -3122,6 +3231,7 @@ $ui.Play.Add_Click({
         $ui.Play.IsEnabled = $false
         Set-GridNote 'Przygotowuję następne konto...'
         try {
+            Start-Eyes
             Save-Settings
             Initialize-GameDir
             $info = Get-LaunchInfo
@@ -3141,6 +3251,7 @@ $ui.Play.Add_Click({
             Invoke-PreLaunch
             if ($current.multi) { Start-Slot $info; return }
             Set-Status 'Uruchamiam grę...'
+            Set-Eyes 0.95 12
             $since = Get-Date
             $process = Start-Game $info
             # launcher czeka na okno gry, żeby pokazać błąd, jeśli start się nie uda
@@ -3153,8 +3264,10 @@ $ui.Play.Add_Click({
             }
             Save-Session $process $since
             Start-Companion $process
+            if ($null -ne $script:load) { Set-Eyes 1 0.25; [BpIcons]::Pause(500) }
             $win.Close()  # po starcie gry launcher nie musi działać
         } finally {
+            Stop-Eyes
             $script:busy = $false
             $ui.Play.IsEnabled = $true
             Set-GridNote ''
@@ -3171,6 +3284,7 @@ $slotTimer.Add_Tick({
 })
 $slotTimer.Start()
 
+$win.Add_Loaded({ Start-Intro })
 $win.Add_ContentRendered({
     Invoke-Update
     if ($script:closed) { return }

@@ -1,5 +1,13 @@
 [
   {
+    "wersja": "2.9.1",
+    "data": "2026-12-24",
+    "zmiany": [
+      { "tytul": "Oczy pantery", "opis": "Na starcie pantera otwiera oczy w ciemności, a po kliknięciu Graj napełniają się one światłem, aż gra się włączy." },
+      { "tytul": "Ślad pazurów", "opis": "Pojawia się na przycisku Graj, gdy najedziesz na niego myszką." }
+    ]
+  },
+  {
     "wersja": "2.9",
     "data": "2026-12-24",
     "zmiany": [
