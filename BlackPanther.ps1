@@ -1801,10 +1801,23 @@ function ConvertTo-Argument($a) {
     return '"' + ($a -replace '(\\*)"', '$1$1\"' -replace '(\\+)$', '$1$1') + '"'
 }
 
+# Gra dostaje język launchera raz i po każdej jego zmianie; język wybrany potem w samej grze zostaje
+$gameLanguages = @{ pl = 'pl_pl'; en = 'en_us'; de = 'de_de'; es = 'es_es'; fr = 'fr_fr'; uk = 'uk_ua'; cs = 'cs_cz' }
+function Sync-GameLanguage($folder, $minecraft) {
+    $mark = "$folder\config\bp-jezyk.txt"
+    if ((Test-Path -LiteralPath $mark) -and [IO.File]::ReadAllText($mark).Trim() -eq $settings.lang) { return }
+    $code = $gameLanguages[[string]$settings.lang]
+    # do wersji 1.10 druga część kodu była wielkimi literami
+    if ($minecraft -match '^1\.(\d+)' -and [int]$Matches[1] -lt 11) { $code = $code.Substring(0, 3) + $code.Substring(3).ToUpperInvariant() }
+    [void](Set-GameOptions @{ lang = $code } $folder)
+    [IO.File]::WriteAllText($mark, $settings.lang, $utf8)
+}
+
 # Gra startuje bez konta: użytkownik loguje się w menu przez In-Game Account Switcher
 function Start-Game($info, $folder = $game, $slot = 0) {
     # plik uszkodzony przy poprzednim starcie zatrzymywałby grę za każdym razem
     try { [void][BpMulti]::Repair($folder) } catch { }
+    try { Sync-GameLanguage $folder $info.minecraft } catch { }
     $values = @{
         auth_player_name = 'Player'; auth_uuid = '00000000000000000000000000000000'; auth_access_token = '0'; auth_session = '0'
         user_properties = '{}'; user_type = $(if ($info.legacy) { 'legacy' } else { '' })
@@ -2112,7 +2125,8 @@ function Show-PlayTime {
     $rows = foreach ($name in $names) {
         @{ title = "$name, łącznie $(Format-PlayTime (Measure-PlayTime $days '' $name))"; text = "Dziś $(Format-PlayTime (Measure-PlayTime $days $today $name)), w tym tygodniu $(Format-PlayTime (Measure-PlayTime $days $monday $name))" }
     }
-    $first = ($days.Keys | Sort-Object)[0]
+    # @(): przy jednym dniu [0] dałoby samą pierwszą cyfrę daty, czyli rok 0001
+    $first = @($days.Keys | Sort-Object)[0]
     [void](Show-Dialog "Razem $(Format-PlayTime (Measure-PlayTime $days '')) od $(([datetime]$first).ToString('dd.MM.yyyy')). Multikonta nie są liczone." 'Czas gry' @($rows) 'OK' '')
 }
 
@@ -2607,6 +2621,15 @@ function Install-Pack($old) {
         foreach ($name in $missing) { Move-Item -LiteralPath "$stage\$name" -Destination "$modsDir\$name" -Force }
         Remove-Item -LiteralPath $stage -Recurse -Force
     }
+    # "off": mod domyślnie wyłączony. Wyłączamy go tylko raz, a potem decyduje przełącznik gracza
+    $doneFile = "$game\config\bp-domyslnie-wylaczone.txt"
+    $done = @(if (Test-Path -LiteralPath $doneFile) { [IO.File]::ReadAllLines($doneFile) })
+    $off = @(Get-PackMods $pack | Where-Object { $_.off -and $names -contains $_.name -and $done -notcontains $_.id })
+    if ($off) {
+        foreach ($m in $off) { if (Test-Path -LiteralPath "$modsDir\$($m.name)") { Move-Item -LiteralPath "$modsDir\$($m.name)" -Destination "$modsDir\$($m.name).disabled" -Force } }
+        New-Item -ItemType Directory -Force "$game\config" | Out-Null
+        [IO.File]::WriteAllLines($doneFile, [string[]]($done + $off.id), $utf8)
+    }
     return $names
 }
 # Farmienie widać w zakładce Mody od razu po aktualizacji, a nie dopiero po kolejnym uruchomieniu gry
@@ -2728,8 +2751,8 @@ function Get-FpsPlan($pc) {
             "particles:$(if ($level) { 1 } else { 2 })", "entityDistanceScaling:$(if ($level) { '1.0' } else { '0.75' })" }
 }
 # Zmienia w options.txt tylko podane wiersze i zwraca ich poprzednie wartości; $null usuwa wiersz
-function Set-GameOptions($changes) {
-    $file = "$game\options.txt"
+function Set-GameOptions($changes, $folder = $game) {
+    $file = "$folder\options.txt"
     # bez numeru wersji (4671 to Minecraft 1.21.11) gra nie wczytałaby reszty
     $lines = New-Object Collections.Generic.List[string]
     if (Test-Path -LiteralPath $file) { $lines.AddRange([string[]][IO.File]::ReadAllLines($file)) } else { $lines.Add('version:4671') }
@@ -2740,7 +2763,7 @@ function Set-GameOptions($changes) {
         if ($null -eq $changes[$key]) { if ($i -ge 0) { $lines.RemoveAt($i) } }
         elseif ($i -ge 0) { $lines[$i] = "${key}:$($changes[$key])" } else { $lines.Add("${key}:$($changes[$key])") }
     }
-    New-Item -ItemType Directory -Force "$game\config" | Out-Null
+    New-Item -ItemType Directory -Force "$folder\config" | Out-Null
     [IO.File]::WriteAllLines($file, $lines.ToArray(), $utf8)
     return $before
 }
@@ -3443,7 +3466,7 @@ $dwm = Add-Type -Name Dwm -Namespace BlackPanther -PassThru -MemberDefinition '[
 # Kolory z futra pantery: czerń #060708, grafit #101214, dym #8C9198, srebro #D5DAE0, oczy #C6D478
 $xaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Black Panther" Width="1120" Height="660" WindowStyle="None" Background="#060708" UseLayoutRounding="True"
+        Title="Black Panther" Width="1260" Height="760" WindowStyle="None" Background="#060708" UseLayoutRounding="True"
         ResizeMode="CanMinimize" WindowStartupLocation="CenterScreen" FontWeight="Medium" FontSize="15" Foreground="#ECEEF1">
   <Window.Resources>
     <Style x:Key="Focus"><Setter Property="Control.Template"><Setter.Value><ControlTemplate>
@@ -3679,21 +3702,21 @@ $xaml = @'
     </Style>
 
     <DataTemplate x:Key="ModRow">
-      <Border Background="#14FFFFFF" CornerRadius="4" Padding="12,9" Margin="0,0,8,6">
+      <Border Background="#14FFFFFF" CornerRadius="4" Padding="12,5" Margin="0,0,8,4">
         <DockPanel>
           <CheckBox x:Name="toggle" VerticalAlignment="Center" Margin="0,0,2,0"/>
-          <Grid Width="40" Height="40" Margin="0,0,14,0" VerticalAlignment="Center">
+          <Grid Width="32" Height="32" Margin="0,0,12,0" VerticalAlignment="Center">
             <Border CornerRadius="4" Background="#1FFFFFFF"/>
-            <TextBlock x:Name="letter" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="19" FontWeight="SemiBold" Foreground="#8C9198"/>
+            <TextBlock x:Name="letter" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" Foreground="#8C9198"/>
             <Image x:Name="icon" RenderOptions.BitmapScalingMode="HighQuality"/>
           </Grid>
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
-            <Button x:Name="main" Padding="13,6" FontSize="14"/>
-            <Button x:Name="remove" Padding="13,6" FontSize="14" Margin="8,0,0,0" Content="Usuń"/>
+            <Button x:Name="main" Padding="13,4" FontSize="14"/>
+            <Button x:Name="remove" Padding="13,4" FontSize="14" Margin="8,0,0,0" Content="Usuń"/>
           </StackPanel>
           <StackPanel VerticalAlignment="Center">
             <TextBlock TextTrimming="CharacterEllipsis"><Run x:Name="title" FontWeight="SemiBold"/><Run Text="   "/><Run x:Name="number" FontSize="13" Foreground="#8C9198"/></TextBlock>
-            <TextBlock x:Name="text" FontSize="13.5" LineHeight="17" Foreground="#A3A9B0" TextWrapping="Wrap" MaxHeight="36" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+            <TextBlock x:Name="text" FontSize="13" Foreground="#A3A9B0" TextTrimming="CharacterEllipsis"/>
           </StackPanel>
         </DockPanel>
       </Border>
@@ -3913,7 +3936,6 @@ $xaml = @'
             <TextBlock.Effect><DropShadowEffect Color="#000000" BlurRadius="30" ShadowDepth="4" Direction="270" Opacity="0.95"/></TextBlock.Effect>
           </TextBlock>
         </Border>
-        <TextBlock x:Name="Version" Foreground="#B4BAC1" FontSize="17" Margin="0,14,0,0"/>
         <TextBlock x:Name="LoginState" TextWrapping="Wrap" FontSize="14" Margin="0,22,0,0"/>
         <TextBlock x:Name="LoginHelp" TextWrapping="Wrap" Margin="0,4,0,0" FontSize="14" LineHeight="20" Foreground="#8C9198" MaxWidth="400" HorizontalAlignment="Left"/>
         <TextBlock x:Name="PlayTimeRow" FontSize="14" Margin="0,14,0,0"><Hyperlink x:Name="PlayTime" Foreground="#B4BAC1" TextDecorations="{x:Null}" ToolTip="Pokaż czas gry na każdym profilu"><Run x:Name="PlayTimeText"/></Hyperlink></TextBlock>
@@ -3955,7 +3977,7 @@ $xaml = @'
         </DockPanel>
       </StackPanel>
 
-      <Border x:Name="Sheet" HorizontalAlignment="Left" Width="720" Background="#D9060708" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="6" Padding="24,20" Visibility="Collapsed">
+      <Border x:Name="Sheet" HorizontalAlignment="Left" Width="860" Background="#D9060708" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="6" Padding="24,20" Visibility="Collapsed">
         <Grid>
           <DockPanel x:Name="PageProfiles" Visibility="Collapsed">
             <DockPanel DockPanel.Dock="Top" Margin="0,0,8,14" LastChildFill="False">
@@ -4063,7 +4085,7 @@ $xaml = @'
                 <Button x:Name="Shortcut" Content="Skrót na pulpicie i w menu Start" Padding="16,8"/>
               </StackPanel>
             </DockPanel>
-            <TextBlock Text="Język launchera" Margin="0,14,0,6"/>
+            <TextBlock Text="Język launchera i gry" Margin="0,14,0,6"/>
             <ComboBox x:Name="Lang" Width="230" HorizontalAlignment="Left"/>
             <TextBlock Text="Argumenty JVM" Margin="0,14,0,6"/>
             <TextBox x:Name="Jvm"/>
@@ -4572,7 +4594,6 @@ function Add-Message($list, $text) {
 
 # ---------------------------------------------------------------- wybór profilu
 function Update-ProfileUi {
-    $ui.Version.Text = "Minecraft $($current.minecraft) $(Get-LoaderText $current)"
     $ui.PickName.Text = $current.name
     $ui.PickText.Text = "Minecraft $($current.minecraft) $(Get-LoaderText $current)"
     $ram = Get-Ram
@@ -4977,7 +4998,8 @@ function Show-ModList {
         $row.FindName('title').Text = $item.title
         $row.FindName('text').Text = if ($item.text) { $item.text } else { 'Autor nie dodał opisu.' }
         $row.FindName('number').Text = if ($item.new) { "$($item.number) → $($item.new.version_number)" } else { [string]$item.number }
-        $row.ToolTip = $item.file.Name
+        # w wierszu mieści się początek opisu, reszta jest w dymku
+        $row.ToolTip = New-Object Windows.Controls.TextBlock -Property @{ Text = "$($row.FindName('text').Text)`n$($item.file.Name)"; TextWrapping = 'Wrap'; MaxWidth = 420 }
         if ($builtIn -and -not $item.icon) { $row.FindName('icon').Source = $ui.Logo.Source } else { Set-RowIcon $row $item.icon $item.title }
         $main = $row.FindName('main'); $remove = $row.FindName('remove'); $toggle = $row.FindName('toggle')
         if ($item.new) {
@@ -5039,7 +5061,8 @@ function Show-PackList {
         $row.FindName('title').Text = if ($item.title) { $item.title } else { $item.file.Name }
         $row.FindName('text').Text = if ($item.info) { $item.info.text } else { 'Dodane z pliku, spoza Modrinth.' }
         $row.FindName('number').Text = if ($item.new) { "$($item.info.number) → $($item.new.version_number)" } else { [string]$item.info.number }
-        $row.ToolTip = $item.file.Name
+        # w wierszu mieści się początek opisu, reszta jest w dymku
+        $row.ToolTip = New-Object Windows.Controls.TextBlock -Property @{ Text = "$($row.FindName('text').Text)`n$($item.file.Name)"; TextWrapping = 'Wrap'; MaxWidth = 420 }
         Set-RowIcon $row $item.info.icon $item.title
         $main = $row.FindName('main'); $remove = $row.FindName('remove'); $toggle = $row.FindName('toggle')
         if ($item.new) {
@@ -5480,6 +5503,10 @@ Update-Risk
 Update-PlayTime
 # po tej nazwie discord.ps1 poznaje, że launcher jest już otwarty
 $mark = New-Object Threading.Mutex $false, ('BlackPanther.' + ($root.ToLowerInvariant() -replace '[^a-z0-9]', '_'))
+# na małym ekranie okno ma się zmieścić nad paskiem zadań
+$area = [Windows.SystemParameters]::WorkArea
+if ($win.Width -gt $area.Width) { $win.Width = $area.Width }
+if ($win.Height -gt $area.Height) { $win.Height = $area.Height }
 [void]$win.ShowDialog()
 $mark.Dispose()
 # okno z kontami działa dalej bez launchera

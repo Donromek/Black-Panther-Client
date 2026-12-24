@@ -1,5 +1,17 @@
 [
   {
+    "wersja": "2.23",
+    "data": "2026-12-24",
+    "zmiany": [
+      { "tytul": "Pantera w grze", "opis": "Menu pod prawym Shiftem i Black Panther Miner mają panterę w tle i kolor jej oczu. Znikły też szare cienie po bokach przycisków. Inny kolor wybierzesz w zakładce Wygląd." },
+      { "tytul": "Gra w języku launchera", "opis": "Zmiana języka w Ustawieniach zmienia teraz też język gry. Menu Black Panther jest w siedmiu językach, a Miner po polsku i angielsku." },
+      { "tytul": "Cztery nowe mody do FPS", "opis": "BadOptimizations, MoreCulling, ModernFix i Ixeris dodają się same. Mod do tabliczek bez okna jest teraz domyślnie wyłączony, włączysz go w zakładce Mody." },
+      { "tytul": "Hud Scale naprawiony", "opis": "Suwak paska zmienia razem z nim serca, zbroję, głód, powietrze i doświadczenie. Tablicę wyników skalujesz w edytorze HUD." },
+      { "tytul": "Większe okno launchera", "opis": "Lista modów pokazuje ich dużo więcej naraz, a pełny opis widać po najechaniu." },
+      { "tytul": "Twój nick od razu w menu", "opis": "Gra od startu pokazuje konto, na które się loguje, a nie nick Player. Czas gry ma też poprawną datę początku." }
+    ]
+  },
+  {
     "wersja": "2.22",
     "data": "2026-12-24",
     "zmiany": [

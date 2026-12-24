@@ -8,6 +8,7 @@
   "heartistica": "Pokazuje życie innych graczy w sercach, z obsługą paczek zasobów.",
   "target_vitals": "Pokazuje serca, nick i zbroję gracza, w którego celujesz.",
 
+  "nosigngui": "Wyłącza okienko do pisania po postawieniu tabliczki.",
   "disablesigngui": "Wyłącza okienko do pisania po postawieniu tabliczki.",
   "morechathistory": "Czat pamięta dużo więcej wiadomości wstecz.",
   "gnetum": "Rozkłada rysowanie HUD-u na kilka klatek. Więcej FPS.",

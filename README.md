@@ -12,7 +12,7 @@ W zakładce **Ustawienia** przycisk **Skrót na pulpicie i w menu Start** pozwal
 
 ## Język i FPS
 
-- **Język launchera** zmienisz w **Ustawieniach**: polski, angielski, niemiecki, hiszpański, francuski, ukraiński i czeski. Rzadsze komunikaty w językach innych niż polski są po angielsku. Menu Black Panther w grze jest po polsku, gdy gra jest po polsku, a w pozostałych językach po angielsku. Tłumaczenia leżą w plikach `tlo/jezyk-*.txt`.
+- **Język launchera i gry** zmienisz w **Ustawieniach**: polski, angielski, niemiecki, hiszpański, francuski, ukraiński i czeski. Rzadsze komunikaty w językach innych niż polski są po angielsku. Gra dostaje ten język przy najbliższym uruchomieniu; jeśli potem wybierzesz inny w samej grze, zostanie. Menu Black Panther w grze jest w tych samych siedmiu językach, a Black Panther Miner po polsku i angielsku. Tłumaczenia leżą w plikach `tlo/jezyk-*.txt`.
 - **Zwiększ FPS** w **Ustawieniach** sprawdza procesor, pamięć i kartę graficzną, a potem dobiera ustawienia gry, zawsze pod jak najwięcej klatek. Mocniejszy komputer dostaje tylko większy zasięg widzenia. Po paru minutach grania launcher pokazuje średni FPS przed zmianą i po niej. **Cofnij** przywraca poprzednie ustawienia. Pomiar zostaje na Twoim komputerze.
 
 ## Profile i modpacki
@@ -77,7 +77,7 @@ Wbudowany profil **Multikonta** pozwala włączyć tę samą grę kilka razy nar
 - **Alarm zbroi** ostrzega, gdy część zbroi ma mało wytrzymałości. Próg i dźwięk ustawisz w jego ustawieniach.
 - **Fullbright** i **Cooldowny** są na początku wyłączone. Pierwszy włączysz w zakładce Mody albo własnym klawiszem ze sterowania, drugie w zakładce Moduły.
 - Przytrzymaj **C**, żeby przybliżyć obraz. Najedź na shulkera z wciśniętym **Shift**, żeby zobaczyć, co ma w środku.
-- W paczce są też mody dające więcej FPS: Sodium, Lithium, FerriteCore, ImmediatelyFast i EntityCulling. Jeśli masz już własną wersję któregoś z nich, launcher jej nie rusza.
+- W paczce są też mody dające więcej FPS: Sodium, Lithium, FerriteCore, ImmediatelyFast, EntityCulling, BadOptimizations, MoreCulling, ModernFix i Ixeris. Jeśli masz już własną wersję któregoś z nich, launcher jej nie rusza.
 - Paczki zasobów, także te z serwerów, wczytują się w tle. Nie musisz czekać na czerwonym ekranie.
 - **Wygląd** zmienia rozmiar menu, HUD i interfejsu gry, kolor akcentu, krycie oraz animacje.
 - Animowane tło ekranu głównego, listy światów i listy serwerów zmienisz przyciskiem **Zmień tło**. Własne obrazy wrzuć do `game/tla`, a ich ostrość ustawisz suwakiem.
