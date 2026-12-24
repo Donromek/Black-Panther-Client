@@ -1,5 +1,14 @@
 [
   {
+    "wersja": "2.15.1",
+    "data": "2026-12-24",
+    "zmiany": [
+      { "tytul": "Zakładka Konsola", "opis": "Konsola kont ma własną zakładkę na górze launchera, z historią tego, co wysyłasz. Kliknij wpis, żeby użyć go ponownie. Hasła z /login i /register są w niej ukryte." },
+      { "tytul": "Wejdź na serwer działa na każdym koncie", "opis": "Konsola pomijała konta offline, a pytanie o paczkę zasobów zatrzymywało wejście. Teraz konta same przyjmują paczkę, a konsola pisze, które weszły, a które nie i dlaczego. Zamknij wszystkie konta i włącz je ponownie, żeby zadziałało." },
+      { "tytul": "Pisanie w konsoli od razu", "opis": "We wspólnym oknie wystarczy kliknąć pole na dole." }
+    ]
+  },
+  {
     "wersja": "2.15",
     "data": "2026-12-24",
     "zmiany": [
