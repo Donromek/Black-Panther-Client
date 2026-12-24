@@ -1,5 +1,13 @@
 [
   {
+    "wersja": "2.14",
+    "data": "2026-12-24",
+    "zmiany": [
+      { "tytul": "Waypointy po Twojemu", "opis": "Kliknij Opcje w zakładce Waypointy i ustaw rozmiar pinezki i napisów, przezroczystość oraz to, z jak daleka je widać. Każdy waypoint może mieć swój kolor i słup światła." },
+      { "tytul": "Szybki waypoint i miejsce śmierci", "opis": "Wciśnij U, żeby dodać waypoint tam, gdzie stoisz. Gdy zginiesz, gra sama zaznaczy to miejsce." }
+    ]
+  },
+  {
     "wersja": "2.13",
     "data": "2026-12-24",
     "zmiany": [
