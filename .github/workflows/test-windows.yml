@@ -20,7 +20,8 @@ jobs:
           gh release download -R pal1000/mesa-dist-win -p '*release-msvc.7z' && 7z x -y *.7z > /dev/null && ls x64 | head -40
       - shell: powershell
         timeout-minutes: 22
-        run: powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File test-okna.ps1
+        run: |
+          foreach ($w in 'profil-1', 'profil-2', 'profil-3', 'profil-4', 'profil-5', 'profil-6', 'profil-7', 'profil-8', 'profil-9', 'profil-10') { $env:WARIANT = $w; Start-Process powershell.exe -Wait -ArgumentList '-NoProfile -STA -ExecutionPolicy Bypass -File test-okna.ps1' }
         continue-on-error: true
       - if: always()
         shell: bash
