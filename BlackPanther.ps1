@@ -63,7 +63,7 @@ function Set-Dialog($text, $title, $list) {
 function Show-Dialog($text, $title, $list, $yes, $no) {
     if (-not $win.IsVisible) {
         $buttons = if ($no) { 'YesNo' } else { 'OK' }
-        return [Windows.MessageBox]::Show($text, 'Black Panther', $buttons) -in 'Yes', 'OK'
+        return [Windows.MessageBox]::Show([BpLang]::T($text), 'Black Panther', $buttons) -in 'Yes', 'OK'
     }
     # pytanie nie może się schować za oknem z kontami
     if ($script:grid -and [BpGrid]::Active) { $win.WindowState = 'Normal'; [void]$win.Activate() }
@@ -126,7 +126,7 @@ function Assert-CanPlay {
 # ---------------------------------------------------------------- ustawienia
 $settingsFile = "$root\settings.json"
 $firstRun = -not (Test-Path -LiteralPath $settingsFile)
-$settings = @{ ram = 4096; altRam = 2048; oneWindow = $false; gridSlots = @(1, 2, 3, 4); width = 1280; height = 720; jvm = ''; prelaunch = ''; gpu = $false; discord = $true; profile = ''; seen = ''; servers = @() }
+$settings = @{ ram = 4096; altRam = 2048; oneWindow = $false; gridSlots = @(1, 2, 3, 4); width = 1280; height = 720; jvm = ''; prelaunch = ''; gpu = $false; discord = $true; console = $false; farm = $false; lang = ''; profile = ''; seen = ''; servers = @() }
 if (Test-Path -LiteralPath "$root\ram.txt") { $settings.ram = [int](Get-Content -LiteralPath "$root\ram.txt") }
 if (Test-Path -LiteralPath $settingsFile) {
     try {
@@ -137,6 +137,117 @@ if (Test-Path -LiteralPath $settingsFile) {
 
 # 2.6 zapisywała limit 512 MB, za mały na serwery z wieloma graczami
 if ($settings.altRam -lt 1024) { $settings.altRam = 2048 }
+
+# ---------------------------------------------------------------- język
+$languages = [ordered]@{ pl = 'Polski'; en = 'English'; de = 'Deutsch'; es = 'Español'; fr = 'Français'; uk = 'Українська'; cs = 'Čeština' }
+Add-Type -ReferencedAssemblies PresentationCore, PresentationFramework, WindowsBase, System.Xaml, System.Core -TypeDefinition @'
+using System; using System.Collections.Generic; using System.IO; using System.Text; using System.Text.RegularExpressions;
+using System.Windows; using System.Windows.Controls; using System.Windows.Documents; using System.Windows.Media;
+// Tłumaczy napisy okna tuż przed ich narysowaniem, więc reszta launchera może zostać po polsku.
+// Plik języka: wiersze "polski => obcy", \n to nowy wiersz, a {0}, {1} to wartości wstawiane przez launcher.
+public static class BpLang {
+    class Form { public Regex Find; public string Text; }
+    static readonly Dictionary<string, string> words = new Dictionary<string, string>();
+    static readonly Dictionary<string, Form> forms = new Dictionary<string, Form>();
+    static readonly Dictionary<string, string> done = new Dictionary<string, string>();
+    static readonly object gate = new object();
+    static bool on, walking;
+    // Późniejszy plik uzupełnia i zastępuje wcześniejszy
+    public static void Load(string path) {
+        foreach (var line in File.ReadAllLines(path, Encoding.UTF8)) {
+            int i = line.IndexOf(" => ", StringComparison.Ordinal);
+            if (i < 1) continue;
+            string from = line.Substring(0, i).Replace("\\n", "\n"), to = line.Substring(i + 4).Replace("\\n", "\n");
+            if (!Regex.IsMatch(from, @"\{\d\}")) { words[from] = to; continue; }
+            forms[from] = new Form { Find = new Regex("^" + Regex.Replace(Regex.Escape(from), @"\\\{(\d)}", "(?<v$1>.+?)") + "$", RegexOptions.Singleline | RegexOptions.CultureInvariant), Text = to };
+        }
+        on = true;
+    }
+    public static Func<string, string> Get() { return T; }
+    public static string T(string s) {
+        if (!on || string.IsNullOrEmpty(s)) return s;
+        lock (gate) {
+            string t;
+            if (done.TryGetValue(s, out t)) return t;
+            t = Find(s, 0);
+            if (done.Count > 4000) done.Clear();
+            done[s] = t; done[t] = t;
+            return t;
+        }
+    }
+    static string Find(string s, int depth) {
+        string t;
+        if (words.TryGetValue(s, out t)) return t;
+        if (depth > 3) return s;
+        if (s.IndexOf('\r') >= 0) s = s.Replace("\r\n", "\n");
+        foreach (var f in forms.Values) {
+            var m = f.Find.Match(s);
+            if (m.Success) return Regex.Replace(f.Text, @"\{(\d)\}", x => Find(m.Groups["v" + x.Groups[1].Value].Value, depth + 1));
+        }
+        // kilka akapitów albo zdań sklejonych w jeden napis
+        foreach (var gap in new[] { "\n\n", "\n", ". " }) {
+            if (s.IndexOf(gap, StringComparison.Ordinal) < 0) continue;
+            var parts = s.Split(new[] { gap }, StringSplitOptions.None); bool any = false;
+            for (int i = 0; i < parts.Length; i++) {
+                bool dot = gap == ". " && i < parts.Length - 1;
+                string part = dot ? parts[i] + "." : parts[i], now = Find(part, depth + 1);
+                if (now == part && dot) { now = Find(parts[i], depth + 1); if (now == parts[i]) now = part; else now += "."; }
+                if (now != part) any = true;
+                parts[i] = now;
+            }
+            if (any) return string.Join(gap == ". " ? " " : gap, parts);
+        }
+        return s;
+    }
+    public static void Attach(Window win) {
+        if (!on) return;
+        win.LayoutUpdated += delegate {
+            if (walking) return;
+            walking = true;
+            try { Walk(win); } finally { walking = false; }
+        };
+    }
+    static void Walk(DependencyObject o) {
+        var e = o as FrameworkElement;
+        if (e != null) {
+            if (e.Visibility == Visibility.Collapsed || e.Name == "ConsoleHistory") return;
+            var tip = e.ToolTip as string;
+            if (tip != null) { var t = T(tip); if (t != tip) e.ToolTip = t; }
+        }
+        var block = o as TextBlock;
+        if (block != null) {
+            // napisy przycisków tworzy sam przycisk, więc tłumaczy się jego treść
+            if (block.TemplatedParent != null) return;
+            var text = block.ReadLocalValue(TextBlock.TextProperty) as string;
+            if (text != null) { var t = T(text); if (t != text) block.Text = t; } else Inlines(block.Inlines);
+            return;
+        }
+        var box = o as ContentControl;
+        if (box != null && !(box is ComboBoxItem)) {
+            var text = box.Content as string;
+            if (text != null) { var t = T(text); if (t != text) box.Content = t; }
+        }
+        for (int i = 0, n = VisualTreeHelper.GetChildrenCount(o); i < n; i++) Walk(VisualTreeHelper.GetChild(o, i));
+    }
+    static void Inlines(InlineCollection all) {
+        // kopia listy, bo zmiana tekstu unieważnia jej przeglądanie
+        foreach (var x in new List<Inline>(all)) {
+            var run = x as Run; var span = x as Span;
+            if (run != null) { var t = T(run.Text); if (t != run.Text) run.Text = t; }
+            if (span != null) Inlines(span.Inlines);
+        }
+    }
+}
+'@
+# nowy gracz dostaje język swojego Windowsa, a dotychczasowy zostaje przy polskim
+if (-not $languages.Contains([string]$settings.lang)) {
+    $system = [Globalization.CultureInfo]::CurrentUICulture.TwoLetterISOLanguageName
+    $settings.lang = if (-not $firstRun) { 'pl' } elseif ($languages.Contains($system)) { $system } else { 'en' }
+}
+# angielski uzupełnia napisy, których w innym języku jeszcze nie ma
+if ($settings.lang -ne 'pl') {
+    foreach ($l in @('en', $settings.lang) | Select-Object -Unique) { if (Test-Path -LiteralPath "$root\tlo\jezyk-$l.txt") { [BpLang]::Load("$root\tlo\jezyk-$l.txt") } }
+}
 function Save-Settings {
     $w = 0; $h = 0
     if (-not [int]::TryParse($ui.Width.Text, [ref]$w) -or -not [int]::TryParse($ui.Height.Text, [ref]$h) -or $w -lt 320 -or $h -lt 240) {
@@ -584,7 +695,7 @@ public static class BpMulti {
     // Rozkaz dla wszystkich kont: nazwa rośliny albo "stop"
     public static string Farm(string multi, string plant) {
         var slots = Farmers(multi).Keys.OrderBy(n => n).ToArray();
-        if (slots.Length == 0) throw new ArgumentException("Żadne włączone konto nie ma moda Black Panther Farmienie. Włącz go w zakładce Mody i uruchom konta ponownie.");
+        if (slots.Length == 0) throw new ArgumentException("Żadne włączone konto nie ma moda Black Panther Farmienie. Włącz farmienie w Ustawieniach i uruchom konta ponownie.");
         foreach (int n in slots) {
             string file = Path.Combine(multi, "konto-" + n, "bp-konsola", "farma.rozkaz");
             File.WriteAllText(file + ".tmp", plant, new UTF8Encoding(false));
@@ -848,6 +959,7 @@ public static class BpGrid {
     internal static string Art, Title;
     internal static Func<bool, string, string> Send;
     internal static Func<string> Report;
+    public static Func<string, string> T = s => s;
     static Thread thread;
     static GridForm form;
 
@@ -864,7 +976,7 @@ public static class BpGrid {
     public static void Setup(string art, string title, System.Windows.Controls.Primitives.ButtonBase play) { Art = art; Title = title; Play = play; }
     // Wysyłanie z pola na dole okna: czy to adres serwera i tekst
     public static void Console(Func<bool, string, string> send, Func<string> report) { Report = report; Send = send; }
-    public static void Say(string text) { Note = text; }
+    public static void Say(string text) { Note = T(text); }
     public static void Allow(bool add) { CanAdd = add; }
     // Kliknięty kafelek w launcherze: wspólne okno na wierzch, z tym kontem jako aktywnym
     public static void Open(int number) { var f = form; if (f != null && f.Shown2) f.BeginInvoke(new Action(() => f.Open(number))); }
@@ -974,7 +1086,7 @@ class GridForm : Form {
         }
         if (DateTime.UtcNow < watch && DateTime.UtcNow > look) {
             look = DateTime.UtcNow.AddSeconds(1);
-            var now = BpGrid.Report(); if (now != "" && now != sent) { sent = now; change = true; }
+            var now = BpGrid.T(BpGrid.Report()); if (now != "" && now != sent) { sent = now; change = true; }
         }
         if (BpGrid.Note != shownNote || AddVisible() != shownAdd) change = true;
         bool first = !Visible;
@@ -1062,27 +1174,27 @@ class GridForm : Form {
         zones.Clear();
         int h = S(28), y = S(6), x = S(8), right = ClientSize.Width - S(8);
         shownNote = BpGrid.Note; shownAdd = AddVisible();
-        if (shownAdd) { int w = Wide("+ Włącz konto") + S(24); right -= w; zones.Add(new Zone { R = new Rectangle(right, y, w, h), Id = -1, Text = "+ Włącz konto" }); right -= S(8); }
+        if (shownAdd) { int w = Wide(BpGrid.T("+ Włącz konto")) + S(24); right -= w; zones.Add(new Zone { R = new Rectangle(right, y, w, h), Id = -1, Text = BpGrid.T("+ Włącz konto") }); right -= S(8); }
         else if (shownNote != "") { int w = Wide(shownNote) + S(16); right -= w; zones.Add(new Zone { R = new Rectangle(right, y, w, h), Id = -2, Text = shownNote }); right -= S(8); }
         var tabs = new List<Zone>();
-        if (n > 1) tabs.Add(new Zone { Id = 0, Text = "Wszystkie" });
+        if (n > 1) tabs.Add(new Zone { Id = 0, Text = BpGrid.T("Wszystkie") });
         foreach (var t in tiles) tabs.Add(new Zone { Id = t.N, Text = t.Name == "" ? "Konto " + t.N : t.N + "  " + t.Name });
         int most = Math.Max(S(24), (right - x) / tabs.Count - S(6));
         foreach (var z in tabs) { int w = Math.Min(most, Wide(z.Text) + S(24)); z.R = new Rectangle(x, y, w, h); x += w + S(6); zones.Add(z); }
         if (BpGrid.Send != null) {
             y = ClientSize.Height - S(34); right = ClientSize.Width - S(8);
-            foreach (var z in new[] { new Zone { Id = -4, Text = "Wejdź na serwer" }, new Zone { Id = -3, Text = "Wyślij" } }) { int w = Wide(z.Text) + S(24); right -= w; z.R = new Rectangle(right, y, w, h); zones.Add(z); right -= S(8); }
+            foreach (var z in new[] { new Zone { Id = -4, Text = BpGrid.T("Wejdź na serwer") }, new Zone { Id = -3, Text = BpGrid.T("Wyślij") } }) { int w = Wide(z.Text) + S(24); right -= w; z.R = new Rectangle(right, y, w, h); zones.Add(z); right -= S(8); }
             if (sent != "") { int w = Math.Min(Wide(sent) + S(16), ClientSize.Width / 2); right -= w; zones.Add(new Zone { R = new Rectangle(right, y, w, h), Id = -2, Text = sent }); right -= S(8); }
             line.Font = Face(); field = new Rectangle(S(8), y, Math.Max(S(80), right - S(8)), h);
             line.SetBounds(field.X + S(10), field.Y + (h - line.Height) / 2, field.Width - S(20), line.Height);
-            if (!line.Visible) { line.Visible = true; SendCue(line.Handle, 0x1501, (IntPtr)1, "Czat albo /komenda na wszystkie konta"); }
-        }
+            if (!line.Visible) { line.Visible = true; SendCue(line.Handle, 0x1501, (IntPtr)1, BpGrid.T("Czat albo /komenda na wszystkie konta")); }
+        } else if (line.Visible) line.Visible = false;
         Invalidate();
     }
     Rectangle field;
     DateTime watch, look;
     void Say(bool server) {
-        try { sent = BpGrid.Send(server, line.Text); line.Clear(); watch = server ? DateTime.UtcNow.AddMinutes(2) : DateTime.MinValue; look = DateTime.UtcNow.AddSeconds(1); } catch (Exception e) { sent = e.GetBaseException().Message; }
+        try { sent = BpGrid.T(BpGrid.Send(server, line.Text)); line.Clear(); watch = server ? DateTime.UtcNow.AddMinutes(2) : DateTime.MinValue; look = DateTime.UtcNow.AddSeconds(1); } catch (Exception e) { sent = BpGrid.T(e.GetBaseException().Message); }
         Arrange(); line.Focus();
     }
     static Rectangle Cell(Rectangle a, int c, int cols, int r, int rows, int gap) {
@@ -1192,7 +1304,7 @@ class GridForm : Form {
         e.Cancel = true; leaving = true;
         try {
             var text = tiles.Count == 1 ? "Zamknąć grę na tym koncie?" : "Zamknąć gry na wszystkich kontach (" + tiles.Count + ")?";
-            if (MessageBox.Show(this, text, "Black Panther", MessageBoxButtons.YesNo) == DialogResult.Yes) foreach (var t in tiles) PostMessage(t.H, 16, IntPtr.Zero, IntPtr.Zero);
+            if (MessageBox.Show(this, BpGrid.T(text), "Black Panther", MessageBoxButtons.YesNo) == DialogResult.Yes) foreach (var t in tiles) PostMessage(t.H, 16, IntPtr.Zero, IntPtr.Zero);
         } finally { leaving = false; }
     }
     protected override void Dispose(bool all) { if (all) { timer.Dispose(); UnhookWinEvent(hookId); fonts.Dispose(); } base.Dispose(all); }
@@ -1232,7 +1344,8 @@ function Update-Grid {
         if (-not $on) { return }
         Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing, System.Core, PresentationFramework, PresentationCore, WindowsBase, System.Xaml -TypeDefinition $gridCode
         [BpGrid]::Setup("$root\tlo", "Minecraft $($current.minecraft) | Black Panther Client | Multikonta", $ui.Play)
-        [BpGrid]::Console([BpMulti]::Sender($multiDir), [BpMulti]::Reporter($multiDir))
+        [BpGrid]::T = [BpLang]::Get()
+        if ($settings.console) { [BpGrid]::Console([BpMulti]::Sender($multiDir), [BpMulti]::Reporter($multiDir)) }
         $script:grid = $true
     }
     [BpGrid]::Set([int[]]$on, [int[]]@($on | ForEach-Object { $slots[$_].Id }), [bool](Get-FreeSlot))
@@ -1273,7 +1386,7 @@ function Show-History {
 function Show-Farm {
     $on = [bool](Get-ChildItem -Path "$multiDir\game\mods" -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'BlackPanther-Farmienie-*.jar' })
     $ui.FarmBox.Visibility = $ui.FarmNote.Visibility = if ($on) { 'Visible' } else { 'Collapsed' }
-    $ui.FarmHint.Text = if ($on) { 'Wpisz roślinę po angielsku, np. wheat albo sugar_cane. Konta ją zbiorą i posadzą nową.' } else { 'Wybierz profil Multikonta i włącz mod Black Panther Farmienie w zakładce Mody.' }
+    $ui.FarmHint.Text = if ($on) { 'Wpisz roślinę po angielsku, np. wheat albo sugar_cane. Konta ją zbiorą i posadzą nową.' } else { 'Farmienie zadziała, gdy uruchomisz konta ponownie.' }
     $note = [BpMulti]::FarmReport($multiDir)
     if ($note) { $ui.FarmNote.Text = $note }
 }
@@ -2496,16 +2609,42 @@ function Install-Pack($old) {
     }
     return $names
 }
-function Test-FarmMod { [bool](Get-ModFiles | Where-Object { $_.Name -like 'BlackPanther-Farmienie-*.jar' }) }
 # Farmienie widać w zakładce Mody od razu po aktualizacji, a nie dopiero po kolejnym uruchomieniu gry
 function Add-FarmMod {
     $list = "$game\blackpanther-mods.txt"
     if (-not $current.multi -or -not (Test-Path -LiteralPath $list) -or (Get-ModFiles | Where-Object { $_.Name -like 'BlackPanther-Farmienie-*' })) { return }
     $jar = Get-OwnJars | Where-Object { $_.Name -like 'BlackPanther-Farmienie-*' } | Select-Object -First 1
     if (-not $jar) { return }
-    Copy-Item -LiteralPath $jar.FullName -Destination "$game\mods\$($jar.Name).disabled"
+    Copy-Item -LiteralPath $jar.FullName -Destination "$game\mods\$($jar.Name)$(if (-not $settings.farm) { '.disabled' })"
     [IO.File]::WriteAllLines($list, [string[]]@(@(Get-ClientMods) + $jar.Name | Select-Object -Unique), $utf8)
 }
+# Konsola i farmienie: gracz włącza je sam i na własną odpowiedzialność. Zwraca, czy przełącznik zmienił stan.
+function Switch-Risk($key, [bool]$on) {
+    $what = @{ console = 'Konsola wszystkich kont'; farm = 'Farmienie' }[$key]
+    if ($on -and -not (Confirm-Action "Wiele serwerów zabrania takich funkcji i może za nie zbanować. Sprawdź regulamin serwera, na którym grasz.`n`nWłączasz to na własną odpowiedzialność." 'Biorę to na siebie' 'Anuluj' $what)) { return $false }
+    if ($key -eq 'farm') {
+        foreach ($f in @(Get-ChildItem -Path "$multiDir\game\mods" -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'BlackPanther-Farmienie-*' })) {
+            $name = ($f.Name -replace '\.disabled$', '') + $(if (-not $on) { '.disabled' })
+            if ($f.Name -eq $name) { continue }
+            try { Move-Item -LiteralPath $f.FullName -Destination "$multiDir\game\mods\$name" -Force -ErrorAction Stop } catch { throw 'Zamknij wszystkie konta i spróbuj ponownie.' }
+        }
+    }
+    $settings[$key] = $on
+    Write-Settings
+    Update-Risk
+    return $true
+}
+function Update-Risk {
+    $show = { param($yes) if ($yes) { 'Visible' } else { 'Collapsed' } }
+    $ui.RiskConsole.IsChecked = [bool]$settings.console; $ui.RiskFarm.IsChecked = [bool]$settings.farm
+    $ui.NavConsole.Visibility = & $show ($settings.console -or $settings.farm)
+    $ui.ConsolePart.Visibility = $ui.HistoryPart.Visibility = $ui.HistoryScroll.Visibility = & $show $settings.console
+    $ui.FarmPart.Visibility = & $show $settings.farm
+    if ($script:grid) { if ($settings.console) { [BpGrid]::Console([BpMulti]::Sender($multiDir), [BpMulti]::Reporter($multiDir)) } else { [BpGrid]::Console($null, $null) } }
+    $win.UpdateLayout()
+    foreach ($q in 'Play', 'Profiles', 'Mods', 'Console', 'Settings', 'Repair') { if ($ui["Nav$q"].IsChecked) { Move-Lamp $ui["Nav$q"] } }
+}
+
 # Instaluje mody z manifestu (URL) albo z folderu "mods" obok launchera i z mods.json.
 # Usuwa tylko te pliki, które sam wcześniej zainstalował.
 function Update-Mods {
@@ -2540,8 +2679,13 @@ function Update-Mods {
         $new = @($new | Where-Object { $_ -and ($jars.Name -contains $_ -or -not (Test-Path -LiteralPath "$modsDir\$_") -or $ids -notcontains (Get-ModId "$modsDir\$_")) })
         foreach ($jar in $jars) {
             $new += $jar.Name
-            # farmienie jest wyłączone, dopóki gracz go sam nie włączy
-            if ($jar.Name -like 'BlackPanther-Farmienie-*' -and -not (Test-FarmMod)) { Copy-Item -LiteralPath $jar.FullName -Destination "$modsDir\$($jar.Name).disabled" -Force; continue }
+            # o farmieniu decyduje przełącznik w Ustawieniach
+            if ($jar.Name -like 'BlackPanther-Farmienie-*') {
+                $off = if ($settings.farm) { '', '.disabled' } else { '.disabled', '' }
+                Copy-Item -LiteralPath $jar.FullName -Destination "$modsDir\$($jar.Name)$($off[0])" -Force
+                if (Test-Path -LiteralPath "$modsDir\$($jar.Name)$($off[1])") { Remove-Item -LiteralPath "$modsDir\$($jar.Name)$($off[1])" }
+                continue
+            }
             # mod wyłączony przez gracza zostaje wyłączony
             if (-not (Test-Path -LiteralPath "$modsDir\$($jar.Name).disabled")) { Copy-Item -LiteralPath $jar.FullName -Destination $modsDir -Force }
         }
@@ -2552,6 +2696,110 @@ function Update-Mods {
         foreach ($path in "$modsDir\$name", "$modsDir\$name.disabled") { if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path } }
     }
     [IO.File]::WriteAllLines($listFile, [string[]]$new, $utf8)
+}
+
+# ---------------------------------------------------------------- więcej FPS
+# Mod BlackPanther-Moduly mierzy średni FPS w grze i zapisuje go w folderze config. Nic nie wychodzi poza komputer.
+function Read-Fps {
+    try { $n = [IO.File]::ReadAllText("$game\config\bp-fps.txt").Trim().Split(';'); if ([int]$n[1] -ge 30) { return [int][Math]::Round([long]$n[0] / [int]$n[1]) } } catch { }
+    return 0
+}
+function Read-FpsBackup { try { return [IO.File]::ReadAllText("$game\config\bp-fps-przed.json") | ConvertFrom-Json } catch { return $null } }
+function Get-Machine {
+    $names = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.Name -and $_.Name -notmatch 'Virtual|Remote|Parsec|Basic|Meta|DisplayLink' } | ForEach-Object { [string]$_.Name })
+    # Windows podaje w tej klasie najwyżej 4 GB pamięci karty, prawdziwa wartość jest w rejestrze
+    $memory = @{}
+    foreach ($key in @(Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}' -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -match '^\d+$' })) {
+        try { $size = $key.GetValue('HardwareInformation.qwMemorySize'); if ($size -is [long]) { $memory[[string]$key.GetValue('DriverDesc')] = $size / 1GB } } catch { }
+    }
+    $strong = @($names | Where-Object { $_ -match 'NVIDIA|GeForce|Quadro|Radeon (\(TM\) )?(RX|Pro|R9|VII)|Arc(\(TM\))? [AB]\d' })
+    $card = @($strong + $names)[0]
+    [pscustomobject]@{ threads = [Environment]::ProcessorCount; ram = [int][Math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)
+        card = $(if ($card) { $card } else { '?' }); video = [double]$memory[[string]$card]; dedicated = [bool]$strong; more = $strong.Count -and $names.Count -gt $strong.Count }
+}
+# Zawsze pod FPS. Mocniejszy komputer dostaje najwyżej większy zasięg widzenia, nigdy ładniejszą grafikę.
+function Get-FpsPlan($pc) {
+    $level = if (-not $pc.dedicated -or $pc.ram -lt 8 -or $pc.threads -le 4) { 0 } elseif ($pc.ram -ge 15 -and $pc.threads -ge 8 -and $pc.video -ge 5.5) { 2 } else { 1 }
+    $ram = if ($pc.ram -ge 15) { 4096 } elseif ($pc.ram -ge 7) { 3072 } else { 2048 }
+    # więcej pamięci ustawionej przez gracza zostaje, o ile nie zabiera systemowi ponad połowy
+    [pscustomobject]@{ distance = (6, 8, 10)[$level]; ram = [int][Math]::Max(2048, [Math]::Min([Math]::Max($settings.ram, $ram), [Math]::Floor($pc.ram / 2) * 1024))
+        options = 'simulationDistance:5', 'enableVsync:false', 'maxFps:260', 'graphicsPreset:"custom"', 'ao:false', 'biomeBlendRadius:0', 'chunkSectionFadeInTime:0.0', 'cutoutLeaves:false',
+            'entityShadows:false', 'maxAnisotropyBit:1', 'textureFiltering:0', 'improvedTransparency:false', 'renderClouds:"false"', 'vignette:false', 'weatherRadius:3', 'menuBackgroundBlurriness:0', 'prioritizeChunkUpdates:0',
+            "particles:$(if ($level) { 1 } else { 2 })", "entityDistanceScaling:$(if ($level) { '1.0' } else { '0.75' })" }
+}
+# Zmienia w options.txt tylko podane wiersze i zwraca ich poprzednie wartości; $null usuwa wiersz
+function Set-GameOptions($changes) {
+    $file = "$game\options.txt"
+    # bez numeru wersji (4671 to Minecraft 1.21.11) gra nie wczytałaby reszty
+    $lines = New-Object Collections.Generic.List[string]
+    if (Test-Path -LiteralPath $file) { $lines.AddRange([string[]][IO.File]::ReadAllLines($file)) } else { $lines.Add('version:4671') }
+    $before = [ordered]@{}
+    foreach ($key in $changes.Keys) {
+        $i = $lines.FindIndex([Predicate[string]]{ param($l) $l.StartsWith("${key}:") })
+        $before[$key] = if ($i -ge 0) { $lines[$i].Substring($key.Length + 1) } else { $null }
+        if ($null -eq $changes[$key]) { if ($i -ge 0) { $lines.RemoveAt($i) } }
+        elseif ($i -ge 0) { $lines[$i] = "${key}:$($changes[$key])" } else { $lines.Add("${key}:$($changes[$key])") }
+    }
+    New-Item -ItemType Directory -Force "$game\config" | Out-Null
+    [IO.File]::WriteAllLines($file, $lines.ToArray(), $utf8)
+    return $before
+}
+function Assert-GameClosed { if ($script:busy -or (Get-Running | Where-Object { -not (Get-SlotNumber $_) })) { throw 'Najpierw zamknij grę.' } }
+function Start-FpsBoost {
+    Assert-GameClosed
+    Set-Status 'Sprawdzam komputer...'
+    $pc = Get-Machine; $plan = Get-FpsPlan $pc
+    Set-Status 'Gotowe do startu'
+    $changes = [ordered]@{}
+    foreach ($o in $plan.options) { $k, $v = $o -split ':', 2; $changes[$k] = $v }
+    # krótszy zasięg wybrany przez gracza zostaje
+    $now = 0
+    if (Test-Path -LiteralPath "$game\options.txt") { foreach ($l in [IO.File]::ReadAllLines("$game\options.txt")) { if ($l -match '^renderDistance:(\d+)$') { $now = [int]$Matches[1] } } }
+    $distance = if ($now -ge 2 -and $now -lt $plan.distance) { $now } else { $plan.distance }
+    $changes['renderDistance'] = "$distance"
+    $fps = Read-Fps
+    $text = "Twój komputer: $($pc.card), $($pc.ram) GB RAM, $($pc.threads) wątków procesora.`n`nZasięg widzenia: $distance, pamięć gry: $($plan.ram) MB. Chmury, cienie, rozmycia i limit klatek będą wyłączone. Poprzednie ustawienia wrócą po kliknięciu Cofnij."
+    if (-not $fps) { $text += "`n`nNie znam jeszcze Twojego FPS. Żeby zobaczyć różnicę, zagraj najpierw parę minut i dopiero wtedy to włącz." }
+    if (-not (Show-Dialog $text 'Zwiększyć FPS?' $null 'Zwiększ FPS' 'Anuluj')) { return }
+    $old = @{ fps = $fps; ram = $settings.ram; gpu = $settings.gpu; options = (Set-GameOptions $changes) }
+    [IO.File]::WriteAllText("$game\config\bp-fps-przed.json", ($old | ConvertTo-Json -Depth 4), $utf8)
+    if (Test-Path -LiteralPath "$game\config\bp-fps.txt") { Remove-Item -LiteralPath "$game\config\bp-fps.txt" }
+    $settings.ram = $plan.ram
+    if ($pc.more) { $settings.gpu = $true }
+    Complete-Fps 'Gotowe. Zagraj parę minut, a launcher pokaże FPS po zmianie.'
+}
+function Undo-FpsBoost {
+    Assert-GameClosed
+    $old = Read-FpsBackup
+    if (-not $old) { return }
+    $changes = [ordered]@{}
+    foreach ($o in $old.options.PSObject.Properties) { $changes[$o.Name] = $o.Value }
+    [void](Set-GameOptions $changes)
+    $script:gpuBefore = $settings.gpu
+    $settings.ram = [int]$old.ram; $settings.gpu = [bool]$old.gpu
+    try { Set-GpuPreference } catch { }
+    foreach ($f in 'bp-fps-przed.json', 'bp-fps.txt') { if (Test-Path -LiteralPath "$game\config\$f") { Remove-Item -LiteralPath "$game\config\$f" } }
+    Complete-Fps 'Poprzednie ustawienia wróciły.'
+}
+function Complete-Fps($text) {
+    Write-Settings
+    $ui.Gpu.IsChecked = [bool]$settings.gpu
+    Update-ProfileUi
+    Set-Done $text
+}
+function Show-Fps {
+    # pomiar robi nasz mod, a nazwy ustawień dotyczą wersji gry klienta
+    $ui.FpsPart.Visibility = if ($current.client -and -not $current.multi -and $current.builtIn) { 'Visible' } else { 'Collapsed' }
+    if ($ui.FpsPart.Visibility -ne 'Visible') { return }
+    $old = Read-FpsBackup; $fps = Read-Fps
+    $ui.FpsBoost.Visibility = if ($old) { 'Collapsed' } else { 'Visible' }
+    $ui.FpsUndo.Visibility = if ($old) { 'Visible' } else { 'Collapsed' }
+    $ui.FpsText.Text = if (-not $old -and $fps) { "Średnio masz teraz $fps FPS. Launcher dobierze ustawienia do komputera, zawsze pod jak najwięcej klatek." }
+        elseif (-not $old) { 'Launcher dobierze ustawienia do komputera, zawsze pod jak najwięcej klatek.' }
+        elseif ($fps -and $old.fps) { "FPS przed zmianą: $($old.fps), teraz: $fps ($(([Math]::Round(($fps - $old.fps) * 100 / $old.fps)).ToString('+0;-0;0'))%)" }
+        elseif ($fps) { "Po zmianie masz średnio $fps FPS." }
+        elseif ($old.fps) { "Przed zmianą: $($old.fps) FPS. Zagraj parę minut, a pokażę wynik po zmianie." }
+        else { 'Ustawienia pod FPS są włączone. Zagraj parę minut, a pokażę wynik.' }
 }
 
 # ---------------------------------------------------------------- Modrinth
@@ -2565,7 +2813,7 @@ if (Test-Path -LiteralPath $cacheFile) {
 }
 # polskie objaśnienia popularnych modów; reszta ma opis autora z Modrinth
 $plain = @{}
-if (Test-Path -LiteralPath "$root\opisy.json") {
+if ($settings.lang -eq 'pl' -and (Test-Path -LiteralPath "$root\opisy.json")) {
     try { foreach ($d in ([IO.File]::ReadAllText("$root\opisy.json") | ConvertFrom-Json).PSObject.Properties) { $plain[$d.Name] = $d.Value } } catch { }
 }
 $hashes = @{}      # plik|rozmiar|data -> suma
@@ -3788,7 +4036,19 @@ $xaml = @'
             <ScrollViewer x:Name="ModScroll" VerticalScrollBarVisibility="Auto"><StackPanel x:Name="ModList"/></ScrollViewer>
           </DockPanel>
 
-          <StackPanel x:Name="PageSettings" Visibility="Collapsed">
+          <DockPanel x:Name="PageSettings" Visibility="Collapsed">
+            <DockPanel DockPanel.Dock="Bottom" Margin="0,14,0,0" LastChildFill="False">
+              <Button x:Name="Save" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Zapisz ustawienia"/>
+            </DockPanel>
+            <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="0,0,14,0">
+            <DockPanel x:Name="FpsPart" Margin="0,0,0,18">
+              <Button x:Name="FpsUndo" DockPanel.Dock="Right" Content="Cofnij" VerticalAlignment="Center" Margin="16,0,0,0"/>
+              <Button x:Name="FpsBoost" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Zwiększ FPS" VerticalAlignment="Center" Margin="16,0,0,0"/>
+              <StackPanel VerticalAlignment="Center">
+                <TextBlock Text="Więcej FPS" FontSize="17" FontWeight="SemiBold"/>
+                <TextBlock x:Name="FpsText" FontSize="14" Foreground="#8C9198" TextWrapping="Wrap"/>
+              </StackPanel>
+            </DockPanel>
             <TextBlock x:Name="RamText" Margin="0,0,0,4" TextTrimming="CharacterEllipsis"/>
             <Slider x:Name="Ram" Minimum="2048" Maximum="16384" TickFrequency="256" IsSnapToTickEnabled="True" SmallChange="256" LargeChange="1024"/>
             <DockPanel Margin="0,14,0,0" LastChildFill="False">
@@ -3803,26 +4063,29 @@ $xaml = @'
                 <Button x:Name="Shortcut" Content="Skrót na pulpicie i w menu Start" Padding="16,8"/>
               </StackPanel>
             </DockPanel>
+            <TextBlock Text="Język launchera" Margin="0,14,0,6"/>
+            <ComboBox x:Name="Lang" Width="230" HorizontalAlignment="Left"/>
             <TextBlock Text="Argumenty JVM" Margin="0,14,0,6"/>
             <TextBox x:Name="Jvm"/>
             <TextBlock Text="Komenda przed uruchomieniem" Margin="0,14,0,6"/>
             <TextBox x:Name="PreLaunch"/>
-            <StackPanel x:Name="GridBox" Margin="0,16,0,-14">
+            <StackPanel x:Name="GridBox" Margin="0,16,0,0">
               <CheckBox x:Name="OneWindow" Content="Łącz wybrane konta w jednym oknie"/>
               <WrapPanel x:Name="GridPick" Margin="0,8,-6,0"/>
             </StackPanel>
-            <DockPanel Margin="0,18,0,0" LastChildFill="False">
-              <StackPanel>
-                <CheckBox x:Name="Gpu" Content="Preferuj dedykowaną kartę graficzną"/>
-                <CheckBox x:Name="Discord" Content="Pokazuj na Discordzie, że grasz" Margin="0,12,0,0"/>
-              </StackPanel>
-              <Button x:Name="Save" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Zapisz ustawienia" VerticalAlignment="Center"/>
-            </DockPanel>
-          </StackPanel>
+            <CheckBox x:Name="Gpu" Content="Preferuj dedykowaną kartę graficzną" Margin="0,18,0,0"/>
+            <CheckBox x:Name="Discord" Content="Pokazuj na Discordzie, że grasz" Margin="0,12,0,0"/>
+            <TextBlock Text="Na własną odpowiedzialność" FontSize="17" FontWeight="SemiBold" Margin="0,22,0,0"/>
+            <TextBlock Text="Te funkcje multikont są na wielu serwerach zabronione. Włączasz je sam i sam odpowiadasz za skutki, np. bana." FontSize="14" Foreground="#8C9198" TextWrapping="Wrap" Margin="0,0,0,10"/>
+            <CheckBox x:Name="RiskConsole" Content="Konsola wszystkich kont"/>
+            <CheckBox x:Name="RiskFarm" Content="Farmienie" Margin="0,12,0,4"/>
+            </StackPanel></ScrollViewer>
+          </DockPanel>
 
           <DockPanel x:Name="PageConsole" Visibility="Collapsed">
             <StackPanel DockPanel.Dock="Top" Margin="0,0,8,0">
               <TextBlock Text="Konsola kont" FontWeight="SemiBold" FontSize="24"/>
+              <StackPanel x:Name="ConsolePart">
               <TextBlock Text="Czat, /komenda albo adres serwera trafi naraz na wszystkie włączone multikonta." FontSize="14" Foreground="#8C9198" TextWrapping="Wrap" Margin="0,0,0,14"/>
               <TextBox x:Name="ConsoleText" MaxLength="256"/>
               <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
@@ -3830,6 +4093,8 @@ $xaml = @'
                 <Button x:Name="ConsoleJoin" Content="Wejdź na serwer" Margin="10,0,0,0"/>
               </StackPanel>
               <TextBlock x:Name="ConsoleNote" FontSize="14" Foreground="#C6D478" TextWrapping="Wrap" Margin="0,6,0,0"/>
+              </StackPanel>
+              <StackPanel x:Name="FarmPart">
               <TextBlock Text="Farmienie" FontSize="17" FontWeight="SemiBold" Margin="0,8,0,0"/>
               <TextBlock x:Name="FarmHint" FontSize="14" Foreground="#8C9198" TextWrapping="Wrap" Margin="0,0,0,8"/>
               <StackPanel x:Name="FarmBox" Orientation="Horizontal">
@@ -3838,12 +4103,13 @@ $xaml = @'
                 <Button x:Name="FarmStop" Content="Zatrzymaj" Margin="10,0,0,0"/>
               </StackPanel>
               <TextBlock x:Name="FarmNote" FontSize="14" Foreground="#C6D478" TextWrapping="Wrap" Margin="0,8,0,0"/>
-              <DockPanel Margin="0,14,0,8">
+              </StackPanel>
+              <DockPanel x:Name="HistoryPart" Margin="0,14,0,8">
                 <TextBlock DockPanel.Dock="Right" FontSize="13" VerticalAlignment="Bottom"><Hyperlink x:Name="ConsoleClear" Foreground="#B4BAC1" TextDecorations="{x:Null}">Wyczyść</Hyperlink></TextBlock>
                 <TextBlock Text="Historia" FontSize="17" FontWeight="SemiBold"/>
               </DockPanel>
             </StackPanel>
-            <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="ConsoleHistory"/></ScrollViewer>
+            <ScrollViewer x:Name="HistoryScroll" VerticalScrollBarVisibility="Auto"><StackPanel x:Name="ConsoleHistory"/></ScrollViewer>
           </DockPanel>
 
           <StackPanel x:Name="PageRepair" Visibility="Collapsed">
@@ -3921,6 +4187,7 @@ $xaml = @'
 
 try { $win = [Windows.Markup.XamlReader]::Parse($xaml) }
 catch { [Windows.MessageBox]::Show($_.Exception.Message, 'Black Panther') | Out-Null; exit 1 }
+[BpLang]::Attach($win)
 $ui = @{}
 foreach ($m in [regex]::Matches($xaml, 'x:Name="([A-Z][a-z]\w*)"')) { $n = $m.Groups[1].Value; $ui[$n] = $win.FindName($n) }
 
@@ -4099,6 +4366,7 @@ $all.Add_Click({ param($sender) $sender.IsChecked = $false; $picks = @($ui.GridP
 $ui.OneWindow.Add_Click({ $ui.GridPick.Visibility = if ($ui.OneWindow.IsChecked) { 'Visible' } else { 'Collapsed' } })
 $ui.GridPick.Visibility = if ($settings.oneWindow) { 'Visible' } else { 'Collapsed' }
 $ui.Discord.IsChecked = [bool]$settings.discord
+foreach ($l in $languages.Keys) { [void]$ui.Lang.Items.Add((New-Object Windows.Controls.ComboBoxItem -Property @{ Content = $languages[$l]; Tag = $l; IsSelected = $l -eq $settings.lang })) }
 if ($cfg.discordId -notmatch '^\d{15,22}$') { $ui.Discord.Visibility = 'Collapsed' }
 
 # Uruchamia akcję i pokazuje błąd w okienku
@@ -4249,7 +4517,7 @@ function Show-Page($name) {
 
 # Podpowiedź w pustym polu wyszukiwania
 foreach ($box in $ui.PackQuery, $ui.ModQuery) {
-    $hint = New-Object Windows.Controls.TextBlock -Property @{ FontFamily = $win.FontFamily; FontSize = 15; Text = $box.Tag; Foreground = '#8C9198'; Margin = '2,0,0,0' }
+    $hint = New-Object Windows.Controls.TextBlock -Property @{ FontFamily = $win.FontFamily; FontSize = 15; Text = [BpLang]::T($box.Tag); Foreground = '#8C9198'; Margin = '2,0,0,0' }
     $brush = New-Object Windows.Media.VisualBrush $hint -Property @{ Stretch = 'None'; AlignmentX = 'Left' }
     $box.Tag = $brush
     $box.Background = $brush
@@ -4311,6 +4579,7 @@ function Update-ProfileUi {
     $ui.Ram.Minimum = if ($current.multi) { 1024 } else { 2048 }
     $ui.Ram.Value = $ram
     Update-RamText
+    Show-Fps
     # przy multikontach Discord nie pokazuje gry, więc przełącznik byłby mylący
     $ui.Discord.Visibility = if ($current.multi -or $cfg.discordId -notmatch '^\d{15,22}$') { 'Collapsed' } else { 'Visible' }
     $ui.GridBox.Visibility = if ($current.multi) { 'Visible' } else { 'Collapsed' }
@@ -4355,7 +4624,7 @@ function Update-ProfileList {
         $export.Add_Click({ param($sender) Invoke-Safe {
             if ($script:busy) { throw 'Poczekaj, aż launcher skończy.' }
             $p = $sender.Tag
-            $dialog = New-Object Windows.Forms.SaveFileDialog -Property @{ Title = 'Zapisz modpack'; Filter = 'Modpack (*.mrpack)|*.mrpack'; FileName = "$($p.name -replace '[\\/:*?"<>|]', '_').mrpack" }
+            $dialog = New-Object Windows.Forms.SaveFileDialog -Property @{ Title = [BpLang]::T('Zapisz modpack'); Filter = 'Modpack (*.mrpack)|*.mrpack'; FileName = "$($p.name -replace '[\\/:*?"<>|]', '_').mrpack" }
             if ($dialog.ShowDialog() -ne 'OK') { return }
             Show-Work 'Pakuję profil'
             try { $done = Export-Profile $p $dialog.FileName } finally { Hide-Work }
@@ -4423,7 +4692,7 @@ function Select-Launcher($found) {
         $script:movePick = $null
         if (-not (Show-Dialog $text 'Z którego launchera?' $rows 'Wskaż folder' 'Anuluj')) { return }
         if ($script:movePick) { return $script:movePick }
-        $dialog = New-Object Windows.Forms.FolderBrowserDialog -Property @{ Description = 'Wskaż folder gry (.minecraft), profil albo folder z profilami'; ShowNewFolderButton = $false }
+        $dialog = New-Object Windows.Forms.FolderBrowserDialog -Property @{ Description = [BpLang]::T('Wskaż folder gry (.minecraft), profil albo folder z profilami'); ShowNewFolderButton = $false }
         if ($dialog.ShowDialog() -ne 'OK') { continue }
         $more = Search-Games { Find-GamesIn $dialog.SelectedPath }
         if ($more) { return $more }
@@ -4727,6 +4996,11 @@ function Show-ModList {
             try {
                 Assert-Closed
                 $path = [string]$sender.Tag
+                if ($path -like '*\BlackPanther-Farmienie-*') {
+                    if (-not (Switch-Risk 'farm' $sender.IsChecked)) { $sender.IsChecked = -not $sender.IsChecked; return }
+                    Update-ModList
+                    return
+                }
                 $target = if ($sender.IsChecked) { $path -replace '\.disabled$', '' } else { "$path.disabled" }
                 Move-Item -LiteralPath $path -Destination $target -ErrorAction Stop
             } catch { $sender.IsChecked = -not $sender.IsChecked; throw }
@@ -4959,7 +5233,7 @@ $toastTimer = New-Object Windows.Threading.DispatcherTimer -Property @{ Interval
 $toastTimer.Add_Tick({ $toastTimer.Stop(); $ui.Toast.Visibility = 'Collapsed' })
 $ui.Toast.Add_MouseLeftButtonDown({ $toastTimer.Stop(); $ui.Toast.Visibility = 'Collapsed' })
 $ui.NavPlay.Add_Click({ Show-Page 'Play' })
-$ui.NavSettings.Add_Click({ Show-Page 'Settings' })
+$ui.NavSettings.Add_Click({ Show-Page 'Settings'; Show-Fps })
 $ui.NavRepair.Add_Click({ Show-Page 'Repair' })
 $ui.NavConsole.Add_Click({ Show-Page 'Console'; Invoke-Safe { Show-History; Show-Farm }; [void]$ui.ConsoleText.Focus() })
 $ui.NavProfiles.Add_Click({ Show-Page 'Profiles'; Invoke-Safe { Update-ProfileList } })
@@ -5006,7 +5280,7 @@ $ui.NewLoader.Add_SelectionChanged({
 })
 $ui.NewRam.Add_ValueChanged({ $ui.NewRamText.Text = "$([int]$ui.NewRam.Value) MB" })
 $ui.ChooseFile.Add_Click({ Invoke-Safe {
-    $dialog = New-Object Windows.Forms.OpenFileDialog -Property @{ Title = 'Wybierz modpack'; Filter = $(if ($curse) { 'Modpack (*.mrpack, *.zip)|*.mrpack;*.zip' } else { 'Modpack (*.mrpack)|*.mrpack' }) }
+    $dialog = New-Object Windows.Forms.OpenFileDialog -Property @{ Title = [BpLang]::T('Wybierz modpack'); Filter = $(if ($curse) { 'Modpack (*.mrpack, *.zip)|*.mrpack;*.zip' } else { 'Modpack (*.mrpack)|*.mrpack' }) }
     if ($dialog.ShowDialog() -ne 'OK') { return }
     $pack = Read-Pack $dialog.FileName
     Read-LoginSupport
@@ -5045,7 +5319,7 @@ $ui.OpenFolder.Add_Click({ Invoke-Safe {
 $ui.AddMods.Add_Click({ Invoke-Safe {
     Assert-Closed; Assert-Prepared
     if ($addKind -ne 'mod') {
-        $dialog = New-Object Windows.Forms.OpenFileDialog -Property @{ Title = "Wybierz $($kinds[$addKind].what.ToLower())"; Filter = 'Paczki (*.zip)|*.zip'; Multiselect = $true }
+        $dialog = New-Object Windows.Forms.OpenFileDialog -Property @{ Title = [BpLang]::T("Wybierz $($kinds[$addKind].what.ToLower())"); Filter = 'Paczki (*.zip)|*.zip'; Multiselect = $true }
         if ($dialog.ShowDialog() -ne 'OK') { return }
         $folder = "$game\$($kinds[$addKind].folder)"
         [void][IO.Directory]::CreateDirectory($folder)
@@ -5053,7 +5327,7 @@ $ui.AddMods.Add_Click({ Invoke-Safe {
         Update-ModList
         return
     }
-    $dialog = New-Object Windows.Forms.OpenFileDialog -Property @{ Title = 'Wybierz mody'; Filter = 'Mody (*.jar)|*.jar'; Multiselect = $true }
+    $dialog = New-Object Windows.Forms.OpenFileDialog -Property @{ Title = [BpLang]::T('Wybierz mody'); Filter = 'Mody (*.jar)|*.jar'; Multiselect = $true }
     if ($dialog.ShowDialog() -ne 'OK') { return }
     foreach ($f in $dialog.FileNames) { Copy-Item -LiteralPath $f -Destination "$game\mods" -Force }
     $ui.TabUser.IsChecked = $true
@@ -5083,6 +5357,20 @@ $ui.QueueStop.Add_Click({ $script:queueOn = $false; $ui.QueueText.Text = 'Kończ
 $ui.ConsoleClear.Add_Click({ Invoke-Safe { [BpMulti]::Forget($multiDir); Show-History } })
 $ui.ConsoleSend.Add_Click({ Invoke-Safe { Send-Console $false } })
 $ui.ConsoleJoin.Add_Click({ Invoke-Safe { Send-Console $true } })
+$ui.FpsBoost.Add_Click({ Invoke-Safe { Start-FpsBoost } })
+$ui.FpsUndo.Add_Click({ Invoke-Safe { Undo-FpsBoost } })
+$ui.RiskConsole.Add_Click({ param($sender) Invoke-Safe { try { [void](Switch-Risk 'console' $sender.IsChecked) } finally { Update-Risk } } })
+$ui.RiskFarm.Add_Click({ param($sender) Invoke-Safe { try { [void](Switch-Risk 'farm' $sender.IsChecked) } finally { Update-Risk } } })
+# napisy podmieniają się tylko w jedną stronę, więc nowy język wczytuje ponownie włączony launcher
+$ui.Lang.Add_SelectionChanged({ Invoke-Safe {
+    $new = [string]$ui.Lang.SelectedItem.Tag
+    if ($new -eq $settings.lang) { return }
+    if ($script:busy) { $ui.Lang.SelectedItem = @($ui.Lang.Items | Where-Object { $_.Tag -eq $settings.lang })[0]; throw 'Poczekaj, aż launcher skończy.' }
+    $settings.lang = $new
+    Write-Settings
+    Start-Process "$root\Black Panther.exe" -WorkingDirectory $root
+    $win.Close()
+} })
 $ui.FarmStart.Add_Click({ Invoke-Safe { Send-Farm $false } })
 $ui.FarmStop.Add_Click({ Invoke-Safe { Send-Farm $true } })
 $ui.FarmPlant.Add_KeyDown({ param($sender, $e) if ($e.Key -eq 'Return') { $e.Handled = $true; Invoke-Safe { Send-Farm $false } } })
@@ -5188,6 +5476,7 @@ $win.Add_ContentRendered({
 $list = @(Get-Profiles)
 Select-Profile @(@($list | Where-Object { $_.id -eq $settings.profile }) + $list)[0]
 Update-ProfileUi
+Update-Risk
 Update-PlayTime
 # po tej nazwie discord.ps1 poznaje, że launcher jest już otwarty
 $mark = New-Object Threading.Mutex $false, ('BlackPanther.' + ($root.ToLowerInvariant() -replace '[^a-z0-9]', '_'))

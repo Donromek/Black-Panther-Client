@@ -1,5 +1,17 @@
 [
   {
+    "wersja": "2.20",
+    "data": "2026-12-24",
+    "zmiany": [
+      { "tytul": "Koniec cofania w walce", "opis": "Autosprint trzymał sprint nawet wtedy, gdy gra go przerywała, np. przy głodzie albo na ścianie, i serwery z antycheatem cofały gracza. Teraz działa jak przytrzymany klawisz." },
+      { "tytul": "Zwiększ FPS", "opis": "Nowy przycisk w Ustawieniach dobiera ustawienia do komputera, zawsze pod jak najwięcej klatek. Po paru minutach grania zobaczysz FPS przed zmianą i po niej, a przycisk Cofnij przywraca poprzednie ustawienia." },
+      { "tytul": "Siedem języków", "opis": "W Ustawieniach wybierzesz polski, angielski, niemiecki, hiszpański, francuski, ukraiński albo czeski." },
+      { "tytul": "Moduły PvP", "opis": "Combo, zasięg trafienia, totemy, perły, złote jabłka i strzały w zakładce Moduły oraz Niski ogień w zakładce Mody. Włącz te, których używasz." },
+      { "tytul": "Konsola i farmienie w Ustawieniach", "opis": "Obie funkcje są teraz wyłączone, dopóki sam ich nie włączysz. Wiele serwerów ich zabrania, więc robisz to na własną odpowiedzialność." },
+      { "tytul": "Czcionka i tła", "opis": "Gra ma od razu zwykłą czcionkę Minecrafta, a zepsute tło menu pauzy i ekwipunku zniknęło." }
+    ]
+  },
+  {
     "wersja": "2.19",
     "data": "2026-12-24",
     "zmiany": [

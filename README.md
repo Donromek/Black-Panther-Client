@@ -10,6 +10,11 @@ Launcher Minecrafta. Główny profil to Minecraft 1.21.11 z Fabric i naszymi mod
 
 W zakładce **Ustawienia** przycisk **Skrót na pulpicie i w menu Start** pozwala włączać launcher bez otwierania folderu. Do paska zadań przypniesz go tak: kliknij jego ikonę na pasku prawym przyciskiem i wybierz **Przypnij do paska zadań**. Folder z launcherem musi zostać na dysku, bo tam jest gra.
 
+## Język i FPS
+
+- **Język launchera** zmienisz w **Ustawieniach**: polski, angielski, niemiecki, hiszpański, francuski, ukraiński i czeski. Rzadsze komunikaty w językach innych niż polski są po angielsku. Menu Black Panther w grze jest po polsku, gdy gra jest po polsku, a w pozostałych językach po angielsku. Tłumaczenia leżą w plikach `tlo/jezyk-*.txt`.
+- **Zwiększ FPS** w **Ustawieniach** sprawdza procesor, pamięć i kartę graficzną, a potem dobiera ustawienia gry, zawsze pod jak najwięcej klatek. Mocniejszy komputer dostaje tylko większy zasięg widzenia. Po paru minutach grania launcher pokazuje średni FPS przed zmianą i po niej. **Cofnij** przywraca poprzednie ustawienia. Pomiar zostaje na Twoim komputerze.
+
 ## Profile i modpacki
 
 Zakładka **Profile**, przycisk **Nowy profil**:
@@ -46,11 +51,11 @@ Wbudowany profil **Multikonta** pozwala włączyć tę samą grę kilka razy nar
 - Okno, które jest w tle, po chwili oddaje niepotrzebną pamięć RAM. Zostaje jej wtedy zwykle kilkaset MB na konto. Reszta trafia do pliku wymiany Windows, więc na dużo kont zostaw kilkanaście GB wolnego dysku systemowego. Naraz możesz mieć do 16 kont. Każde konto może użyć do 2 GB pamięci na dane gry, ale zajmuje tyle tylko wtedy, gdy naprawdę potrzebuje. Limit zmienisz w **Ustawieniach**, gdy wybrany jest ten profil.
 - Każde konto ma **autosprint** i **fullbright**, oba od razu włączone. Klawisze do ich przełączania ustawisz w sterowaniu gry.
 - Każde konto ma też **Black Panther Miner**: **K** otwiera panel, a **L** włącza i zatrzymuje kopanie. Kopie również wtedy, gdy okno jest w tle.
-- **Black Panther Farmienie** włączysz w zakładce **Mody**, w **Mody Black Panther Client**, gdy wszystkie konta są zamknięte. Potem w zakładce **Konsola** wpisz roślinę po angielsku i kliknij **Zbieraj i sadź**. Wszystkie włączone konta szukają dojrzałych, niszczą je, podnoszą i sadzą nowe, aż klikniesz **Zatrzymaj**.
+- **Farmienie** włączysz w **Ustawieniach**, w części **Na własną odpowiedzialność**, gdy wszystkie konta są zamknięte. Potem w zakładce **Konsola** wpisz roślinę po angielsku i kliknij **Zbieraj i sadź**. Wszystkie włączone konta szukają dojrzałych, niszczą je, podnoszą i sadzą nowe, aż klikniesz **Zatrzymaj**.
   - Działa z `nether_wart`, `wheat`, `carrots`, `potatoes`, `beetroots`, `sweet_berries`, `sugar_cane`, `cactus`, `bamboo`, `melon` i `pumpkin`. Trzcina, kaktus, bambus, arbuzy i dynie odrastają same, więc konta ich nie sadzą.
   - Postaw konta blisko farmy. Omijają lawę i przepaście, ale nie otwierają drzwi, nie jedzą i nie opróżniają plecaka.
 - Obok multikont możesz mieć włączony główny profil. Ma pierwszeństwo do procesora.
-- **Konsola kont** w zakładce **Konsola** i na dole wspólnego okna wysyła ten sam czat, komendę (np. `/warp afk`) albo wejście na serwer na wszystkie włączone konta naraz. Jeśli serwer odrzuci kilka wejść jednocześnie, odrzucone konta spróbują jeszcze raz, co 5 sekund jedno. Konsola pisze, które konta weszły, a które nie i dlaczego. Paczkę zasobów serwera przyjmują same. W zakładce jest też historia wysłanych rzeczy, bez haseł z `/login` i `/register`.
+- **Konsolę kont** też włączysz w **Ustawieniach**, w części **Na własną odpowiedzialność**. W zakładce **Konsola** i na dole wspólnego okna wysyła ten sam czat, komendę (np. `/warp afk`) albo wejście na serwer na wszystkie włączone konta naraz. Jeśli serwer odrzuci kilka wejść jednocześnie, odrzucone konta spróbują jeszcze raz, co 5 sekund jedno. Konsola pisze, które konta weszły, a które nie i dlaczego. Paczkę zasobów serwera przyjmują same. W zakładce jest też historia wysłanych rzeczy, bez haseł z `/login` i `/register`.
 - Paczka zasobów pobrana z serwera na jednym koncie jest gotowa dla kolejnych, które potem włączysz.
 - Niektóre serwery zabraniają gry na kilku kontach naraz. Sprawdź regulamin.
 
@@ -68,13 +73,14 @@ Wbudowany profil **Multikonta** pozwala włączyć tę samą grę kilka razy nar
 - Rozmiar główek, strzałek, podpisów, listy znajomych i każdego modułu HUD zmienisz suwakami w ustawieniach radaru i modułów.
 - **Waypointy** (prawy Shift, zakładka Waypointy): wpisz nazwę i koordynaty albo kliknij **Tu stoję**. W świecie zobaczysz znacznik z nazwą i odległością. Kliknij waypoint na liście, żeby go zmienić, oko go chowa, a X usuwa. Każdy świat i serwer ma osobną listę, a znacznik widać tylko w wymiarze, w którym powstał.
 - W zakładce Waypointy przycisk **Opcje** zmienia rozmiar pinezki i napisów, widoczność, zasięg i słup światła. Klawisz **U** dodaje waypoint tam, gdzie stoisz (zmienisz go w sterowaniu gry).
+- **Moduły PvP** (zakładka Moduły, na początku wyłączone): combo, zasięg ostatniego trafienia, licznik totemów, pereł, złotych jabłek i strzał. **Niski ogień** w zakładce Mody obniża płomienie, które zasłaniają ekran.
 - **Alarm zbroi** ostrzega, gdy część zbroi ma mało wytrzymałości. Próg i dźwięk ustawisz w jego ustawieniach.
 - **Fullbright** i **Cooldowny** są na początku wyłączone. Pierwszy włączysz w zakładce Mody albo własnym klawiszem ze sterowania, drugie w zakładce Moduły.
 - Przytrzymaj **C**, żeby przybliżyć obraz. Najedź na shulkera z wciśniętym **Shift**, żeby zobaczyć, co ma w środku.
 - W paczce są też mody dające więcej FPS: Sodium, Lithium, FerriteCore, ImmediatelyFast i EntityCulling. Jeśli masz już własną wersję któregoś z nich, launcher jej nie rusza.
 - Paczki zasobów, także te z serwerów, wczytują się w tle. Nie musisz czekać na czerwonym ekranie.
 - **Wygląd** zmienia rozmiar menu, HUD i interfejsu gry, kolor akcentu, krycie oraz animacje.
-- Animowane tło ekranu głównego, listy światów i listy serwerów zmienisz przyciskiem **Zmień tło**. W zakładce **Tła** włączysz je też w menu pauzy i ekwipunku, z wybranym kryciem. Własne obrazy wrzuć do `game/tla`, a ich ostrość ustawisz suwakiem.
+- Animowane tło ekranu głównego, listy światów i listy serwerów zmienisz przyciskiem **Zmień tło**. Własne obrazy wrzuć do `game/tla`, a ich ostrość ustawisz suwakiem.
 - Black Panther Miner i autosprint mogą łamać regulamin niektórych serwerów. Sprawdź go, zanim ich użyjesz.
 
 ## Znajomi i czas gry

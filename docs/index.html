@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Black Panther Client</title>
+<meta name="description" content="Darmowy launcher i klient Minecrafta 1.21.11: więcej FPS, radar znajomych, HUD i moduły PvP.">
+<meta property="og:title" content="Black Panther Client">
+<meta property="og:description" content="Darmowy launcher i klient Minecrafta 1.21.11: więcej FPS, radar znajomych, HUD i moduły PvP.">
+<meta property="og:image" content="https://donromek.github.io/Black-Panther-Client/pantera.jpg">
+<link rel="icon" href="logo.png">
+<style>
+@font-face{font-family:Chakra;src:url(ChakraPetch-Medium.ttf);font-weight:500}
+@font-face{font-family:Chakra;src:url(ChakraPetch-SemiBold.ttf);font-weight:600}
+:root{color-scheme:dark;--noc:#05070a;--futro:#141d2e;--pyl:#aab4c6;--jasny:#eef1f6;--oko:#c6d478}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--noc);color:var(--jasny);font:500 17px/1.6 Chakra,system-ui,sans-serif}
+a{color:inherit;text-underline-offset:4px}
+:focus-visible{outline:3px solid var(--oko);outline-offset:3px}
+img{display:block;max-width:100%;height:auto}
+h1,h2{font-weight:600;line-height:1.05;margin:0;text-wrap:balance}
+h1{font-size:clamp(46px,6.8vw,96px);letter-spacing:-.02em}
+h2{font-size:clamp(30px,4vw,50px)}
+h3{font-size:20px;font-weight:600;margin:0 0 4px}
+p{margin:0;max-width:62ch}
+.w{width:min(1200px,100% - 40px);margin-inline:auto}
+.top{min-height:min(100svh,900px);display:flex;flex-direction:column;background:linear-gradient(0deg,var(--noc) 8%,transparent 50%),linear-gradient(90deg,rgba(5,7,10,.85),transparent 60%),url(pantera.jpg) 70% 30%/cover}
+nav{display:flex;align-items:center;gap:26px;padding:20px 0}
+nav img{width:46px}nav a{text-decoration:none;padding:10px 0}nav a:hover{text-decoration:underline}
+nav a:first-child{margin-right:auto}
+.top .tekst{margin:auto 0 clamp(40px,9vh,96px)}
+.top p{font-size:21px;line-height:1.45;margin:22px 0 30px;max-width:34ch}
+.b{display:inline-block;background:var(--jasny);color:#0b0f16;font-weight:600;font-size:20px;text-decoration:none;padding:15px 30px;border-radius:5px}
+.b:hover{background:var(--oko)}
+.top small{display:block;margin-top:14px;font-size:15px;color:var(--pyl)}
+section{padding:clamp(64px,9vw,120px) 0}
+.fps .w{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,8fr);gap:clamp(28px,5vw,72px);align-items:center}
+.fps p,.gra p,.start p,.faq p{color:var(--pyl);margin-top:16px}
+.fps img{width:100%;border-radius:8px}
+.gra{background:var(--futro)}
+.gra .menu{width:100%;margin:40px 0 44px;border-radius:8px}
+dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:30px 44px;margin:0}
+dt{font-weight:600;font-size:20px}dd{margin:4px 0 0;color:var(--pyl)}
+ol{list-style:none;counter-reset:k;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:44px;margin:44px 0 40px;padding:0}
+li{counter-increment:k}li::before{content:counter(k);display:block;font-size:64px;font-weight:600;line-height:1;color:var(--oko);margin-bottom:14px}
+li p{margin-top:0}
+.faq{background:var(--oko);color:#141806}
+.faq .w{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,8fr);gap:40px}
+.faq p{color:#2f3712;margin:4px 0 26px}.faq div p:last-child{margin-bottom:0}
+footer{padding:44px 0;color:var(--pyl);font-size:15px}
+@media(max-width:820px){.fps .w,.faq .w,dl,ol{grid-template-columns:minmax(0,1fr)}nav{gap:16px;font-size:15px;white-space:nowrap}.top{background-size:auto,auto,auto 66%;background-position:0 0,0 0,76% 0;background-repeat:no-repeat;background-color:var(--noc)}ol{gap:28px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<header class="top"><div class="w" style="display:flex;flex-direction:column;flex:1">
+  <nav><a href="#" aria-label="Black Panther Client, początek strony"><img src="logo.png" alt=""></a><a href="#gra">Co ma w środku</a><a href="#start">Jak zacząć</a><a href="https://github.com/Donromek/Black-Panther-Client">GitHub</a></nav>
+  <div class="tekst">
+    <h1>Black Panther<br>Client</h1>
+    <p>Darmowy launcher i klient Minecrafta 1.21.11, ustawiony pod jak najwięcej FPS.</p>
+    <a class="b" href="https://github.com/Donromek/Black-Panther-Client/archive/refs/heads/main.zip">Pobierz na Windows</a>
+    <small>Plik ZIP, Windows 64-bitowy. Potrzebujesz konta z Minecraftem Java.</small>
+  </div>
+</div></header>
+<main>
+<section class="fps"><div class="w">
+  <div><h2>Więcej FPS jednym kliknięciem</h2>
+  <p>Launcher sprawdza procesor, pamięć i kartę graficzną, a potem sam dobiera ustawienia gry. Na mocnym komputerze też stawia na klatki, nie na ładniejszą grafikę.</p>
+  <p>Po paru minutach grania pokazuje FPS przed zmianą i po niej. Jeśli coś Ci nie pasuje, jednym przyciskiem wracasz do swoich ustawień.</p></div>
+  <img src="launcher.jpg" width="2240" height="1320" alt="Ustawienia launchera z przyciskiem Zwiększ FPS">
+</div></section>
+<section class="gra" id="gra"><div class="w">
+  <h2>Wszystko pod prawym Shiftem</h2>
+  <p>W grze otwierasz jedno menu i włączasz tylko to, czego używasz.</p>
+  <img class="menu" src="menu.jpg" width="1280" height="720" loading="lazy" alt="Menu Black Panther w grze z listą modułów">
+  <dl>
+    <div><dt>Moduły PvP</dt><dd>Combo, zasięg ostatniego trafienia, licznik totemów, pereł, złotych jabłek i strzał, niski ogień.</dd></div>
+    <div><dt>Radar znajomych</dt><dd>Widzisz, gdzie są znajomi, którzy też Cię dodali.</dd></div>
+    <div><dt>HUD po Twojemu</dt><dd>FPS, ping, zbroja, efekty i inne. Każdy moduł przesuniesz i powiększysz.</dd></div>
+    <div><dt>Waypointy</dt><dd>Znaczniki z nazwą i odległością, osobne dla każdego świata i serwera.</dd></div>
+    <div><dt>Mody i modpacki</dt><dd>Wyszukasz je i dodasz z Modrinth prosto w launcherze, każdy profil osobno.</dd></div>
+    <div><dt>Przenosiny</dt><dd>Launcher skopiuje światy, mody i ustawienia z Twojego starego launchera.</dd></div>
+  </dl>
+</div></section>
+<section class="start" id="start"><div class="w">
+  <h2>Grasz po trzech krokach</h2>
+  <ol>
+    <li><h3>Pobierz i rozpakuj</h3><p>Rozpakuj cały folder, na przykład do Dokumentów.</p></li>
+    <li><h3>Kliknij Graj</h3><p>Uruchom Black Panther.exe. Grę, Javę i mody pobierze sam.</p></li>
+    <li><h3>Zaloguj się w grze</h3><p>Kontem Microsoft, w menu gry. Następnym razem zaloguje się samo.</p></li>
+  </ol>
+  <a class="b" href="https://github.com/Donromek/Black-Panther-Client/archive/refs/heads/main.zip">Pobierz na Windows</a>
+</div></section>
+<section class="faq"><div class="w">
+  <h2>Zanim pobierzesz</h2>
+  <div>
+    <h3>Czy to kosztuje?</h3><p>Nie. Potrzebujesz tylko własnego konta z Minecraftem Java.</p>
+    <h3>Czy mogę dostać bana?</h3><p>Niektóre funkcje, na przykład autosprint, kopanie albo kilka kont naraz, są na części serwerów zabronione. Sprawdź regulamin. Używasz ich na własną odpowiedzialność.</p>
+    <h3>W jakich językach działa launcher?</h3><p>Po polsku, angielsku, niemiecku, hiszpańsku, francusku, ukraińsku i czesku.</p>
+    <h3>Jak go aktualizować?</h3><p>Nie musisz. Launcher sam pobiera nową wersję, gdy go włączasz.</p>
+  </div>
+</div></section>
+</main>
+<footer><div class="w">Black Panther Client nie jest powiązany z Mojang ani Microsoftem. Kod launchera i licencja są na <a href="https://github.com/Donromek/Black-Panther-Client">GitHubie</a>. Zdjęcie pantery: Pexels.</div></footer>
+</body>
+</html>
