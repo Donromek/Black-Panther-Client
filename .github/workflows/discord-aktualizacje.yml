@@ -46,6 +46,9 @@ jobs:
               except (subprocess.CalledProcessError, ValueError):
                   print("Nie da się odczytać poprzedniej listy, wysyłam tylko najnowszą wersję.")
 
+          # "-#" to mała czcionka na Discordzie
+          download = f"\n\n-# [Tu pobierzesz client](https://github.com/{repo}/archive/refs/heads/main.zip)"
+
           def cut(text, limit):
               return text if len(text) <= limit else text[:limit - 1] + "…"
 
@@ -57,7 +60,7 @@ jobs:
                   "embeds": [{
                       "title": cut(f"Nowa wersja {entry['wersja']}", 256),
                       "url": f"https://github.com/{repo}",
-                      "description": cut(text, 4096),
+                      "description": cut(text, 4096 - len(download)) + download,
                       "color": 0x8B5CF6,
                       "thumbnail": {"url": f"https://raw.githubusercontent.com/{repo}/main/tlo/logo.png"},
                       "footer": {"text": entry.get("data") or "Black Panther Client"},
