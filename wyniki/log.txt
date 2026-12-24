@@ -1,0 +1,38 @@
+﻿14:26:29.221 Skladnia: bledow 0
+14:26:44.885 Launcher bez zmian: dziala=True okno='Black Panther'
+14:26:55.788 Zly adres: 'To nie jest poprawny adres. Wpisz np. mc.serwer.pl albo mc.serwer.pl:25566.'
+14:26:57.401 Zapisane: Nasz SMP=127.0.0.1:25599 Survival PL=127.0.0.1:25598 Kreatywny=kreatywny.example.com
+14:27:03.927 Nasz SMP: on=True gracze=4/20 ping=5
+14:27:03.933 Survival PL: on=True gracze=212/500 ping=1
+14:27:03.942 Kreatywny: on=False gracze=0/0 ping=0
+14:27:04.708 Kursor na serwerze: True
+14:27:05.764 Po usunieciu w okienku: 2
+14:27:05.768 Anuluj zostawia: 3
+14:27:06.321 Lista na innych stronach: Collapsed
+14:28:55.217 Gra pobrana
+14:28:55.655 Mody Black Panther sa
+14:28:56.596 Mod do logowania jest
+14:28:56.604 Mod serwerow w grze: True
+14:28:57.231 Eksport: linki=21 pliki=6 rozmiar=53561 KB
+14:28:57.240 W paczce: modrinth.index.json, overrides/mods/BlackPanther-Client-2.6.1.jar, overrides/mods/BlackPanther-Miner-2.0.0.jar, overrides/mods/BlackPanther-Serwery-1.0.0.jar, overrides/mods/BlackPanther-Tla-1.0.0.jar, overrides/mods/BlackPanther-Znajomi-1.0.0.jar, overrides/mods/HudScale-1.0.0+mc1.21.11.jar
+14:28:57.377 Wczytana: Black Panther / 1.21.11 / fabric 0.20.1 / plikow 21
+14:28:57.674 Po imporcie te same mody: True (27 i 27)
+14:28:57.834 Programowe OpenGL dodane
+14:29:41.196 Okno gry: 'Minecraft 1.21.11 | Black Panther Client' zamknieta=False
+14:31:23.057 Bez logowania wejsc na serwer: 0
+14:31:23.216 Klikam serwer
+14:31:39.023 Launcher zamkniety po starcie gry: True, status: Uruchamiam grę. Zaloguj się w niej, a sama wejdzie na Nasz SMP.
+14:31:39.027 Bledy PowerShella: 0
+14:31:49.106 Po zalogowaniu wejsc na serwer: 1
+14:31:49.114   14:26:57 protokol -1 127.0.0.1:25598 PING
+14:31:49.116   14:27:35 protokol -1 127.0.0.1:25598 PING
+14:31:49.125   14:27:36 protokol -1 127.0.0.1:25599 PING
+14:31:49.126   14:28:07 protokol -1 127.0.0.1:25599 PING
+14:31:49.127   14:28:08 protokol -1 127.0.0.1:25598 PING
+14:31:49.130   14:28:35 protokol -1 127.0.0.1:25599 PING
+14:31:49.131   14:28:35 protokol -1 127.0.0.1:25598 PING
+14:31:49.132   14:28:58 protokol -1 127.0.0.1:25599 PING
+14:31:49.132   14:28:58 protokol -1 127.0.0.1:25598 PING
+14:31:49.133   14:29:28 protokol -1 127.0.0.1:25599 PING
+14:31:49.133   14:29:28 protokol -1 127.0.0.1:25598 PING
+14:31:49.134   14:31:46 protokol 774 127.0.0.1:25599 WEJSCIE NA SERWER
