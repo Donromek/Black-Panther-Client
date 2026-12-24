@@ -1,5 +1,16 @@
 [
   {
+    "wersja": "2.24",
+    "data": "2026-12-24",
+    "zmiany": [
+      { "tytul": "Żywe tło launchera", "opis": "Tło powoli płynie i reaguje na mysz. Kamera w prawym górnym rogu wyłącza całą animację, a launcher pamięta wybór." },
+      { "tytul": "Prawdziwe oczy pantery", "opis": "Po kliknięciu Graj pantera mruży oczy, a potem powoli je otwiera i rozświetla, gdy gra się wczytuje. Przy starcie launchera budzi się i mruga." },
+      { "tytul": "Nick Pinger", "opis": "Gdy ktoś napisze na czacie Twój nick, usłyszysz ping, a nick zrobi się żółty. Twoje wiadomości się nie liczą. Wyłączysz to w zakładce Mody." },
+      { "tytul": "Moduł Muzyka", "opis": "Włącz go w zakładce Moduły, a zobaczysz okładkę, tytuł i pasek utworu ze Spotify, przeglądarki albo innego odtwarzacza na komputerze." },
+      { "tytul": "Black Panther Miner wyraźny i większy", "opis": "Litery są ostre przy każdej skali, a okno ma rozmiar menu Black Panther i rośnie razem z nim." }
+    ]
+  },
+  {
     "wersja": "2.23",
     "data": "2026-12-24",
     "zmiany": [

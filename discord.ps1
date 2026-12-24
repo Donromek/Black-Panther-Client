@@ -1,5 +1,5 @@
 ﻿# Towarzysz gry: pilnuje nazwy i ikony jej okna i pokazuje ją na Discordzie. Kończy się razem z grą, a gdy się wywaliła, otwiera launcher.
-param([int]$gameId, [string]$client, [string]$details, [string]$state, [string]$title, [string]$icon)
+param([int]$gameId, [string]$client, [string]$details, [string]$state, [string]$title, [string]$icon, [string]$music)
 $ErrorActionPreference = 'Stop'
 $game = Get-Process -Id $gameId -ErrorAction SilentlyContinue
 if (-not $game) { exit }
@@ -23,7 +23,7 @@ function Close-Companion {
 # Gra sama zmienia nazwę okna (np. po wejściu na serwer), więc osobny wątek co chwilę ją poprawia
 if ($title) {
     Add-Type -TypeDefinition @"
-using System; using System.Runtime.InteropServices; using System.Text; using System.Threading;
+using System; using System.Diagnostics; using System.IO; using System.Runtime.InteropServices; using System.Text; using System.Threading;
 public static class BpWindow {
     delegate bool Each(IntPtr window, IntPtr data);
     [DllImport("user32.dll")] static extern bool EnumWindows(Each each, IntPtr data);
@@ -35,7 +35,18 @@ public static class BpWindow {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr LoadImage(IntPtr module, string file, uint type, int w, int h, uint flags);
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
     static IntPtr small, big; static int ticks;
-    public static void Watch(int process, string title, string icon) {
+    // moduł Muzyka w grze zostawia plik "wlacz": dopiero wtedy startuje skrypt, który czyta, co gra na komputerze
+    static Process player; static DateTime started;
+    static void Music(string folder, string script, int process) {
+        try {
+            if (!File.Exists(folder + "\\wlacz") || !File.Exists(script) || (DateTime.UtcNow - started).TotalSeconds < 20 || (player != null && !player.HasExited)) return;
+            started = DateTime.UtcNow;
+            var start = new ProcessStartInfo(Environment.SystemDirectory + "\\WindowsPowerShell\\v1.0\\powershell.exe", "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + script + "\" " + process + " \"" + folder + "\"");
+            start.UseShellExecute = false; start.CreateNoWindow = true;
+            player = Process.Start(start);
+        } catch { }
+    }
+    public static void Watch(int process, string title, string icon, string folder, string script) {
         if (icon != "brak") { big = LoadImage(IntPtr.Zero, icon, 1, GetSystemMetrics(11), GetSystemMetrics(12), 16); small = LoadImage(IntPtr.Zero, icon, 1, GetSystemMetrics(49), GetSystemMetrics(50), 16); }
         Each each = (window, data) => {
             int owner; GetWindowThreadProcessId(window, out owner);
@@ -51,12 +62,12 @@ public static class BpWindow {
             if (ticks % 8 == 0 && small != IntPtr.Zero) { SendMessageTimeout(window, 0x0080, IntPtr.Zero, small, 2, 500, out done); SendMessageTimeout(window, 0x0080, (IntPtr)1, big, 2, 500, out done); }
             return true;
         };
-        var thread = new Thread(() => { while (true) { EnumWindows(each, IntPtr.Zero); ticks++; Thread.Sleep(250); } });
+        var thread = new Thread(() => { while (true) { EnumWindows(each, IntPtr.Zero); if (folder != "brak" && ticks % 4 == 0) Music(folder, script, process); ticks++; Thread.Sleep(250); } });
         thread.IsBackground = true; thread.Start();
     }
 }
 "@
-    [BpWindow]::Watch($gameId, $title, $icon)
+    [BpWindow]::Watch($gameId, $title, $icon, $(if ($music) { $music } else { 'brak' }), "$PSScriptRoot\muzyka.ps1")
 }
 if ($client -notmatch '^\d+$') { $game.WaitForExit(); Close-Companion }
 $began = [long]($game.StartTime.ToUniversalTime() - [DateTime]'1970-01-01').TotalSeconds

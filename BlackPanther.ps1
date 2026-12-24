@@ -126,7 +126,7 @@ function Assert-CanPlay {
 # ---------------------------------------------------------------- ustawienia
 $settingsFile = "$root\settings.json"
 $firstRun = -not (Test-Path -LiteralPath $settingsFile)
-$settings = @{ ram = 4096; altRam = 2048; oneWindow = $false; gridSlots = @(1, 2, 3, 4); width = 1280; height = 720; jvm = ''; prelaunch = ''; gpu = $false; discord = $true; console = $false; farm = $false; lang = ''; profile = ''; seen = ''; servers = @() }
+$settings = @{ ram = 4096; altRam = 2048; oneWindow = $false; gridSlots = @(1, 2, 3, 4); width = 1280; height = 720; jvm = ''; prelaunch = ''; gpu = $false; discord = $true; console = $false; farm = $false; animation = $null; lang = ''; profile = ''; seen = ''; servers = @() }
 if (Test-Path -LiteralPath "$root\ram.txt") { $settings.ram = [int](Get-Content -LiteralPath "$root\ram.txt") }
 if (Test-Path -LiteralPath $settingsFile) {
     try {
@@ -1855,7 +1855,7 @@ function Start-Companion($process) {
     $state = if ($current.modpack) { $current.modpack } elseif ($current.loader -eq 'vanilla') { 'Bez modów' } else { $loaderNames[$current.loader] }
     $discord = if ($settings.discord -and $cfg.discordId -match '^\d{15,22}$') { $cfg.discordId } else { 'brak' }
     # w profilu z klientem nazwę i ikonę ustawia sam klient, a tu są tylko na wszelki wypadek
-    $values = '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', "$root\discord.ps1", "$($process.Id)", $discord, "Minecraft $($current.minecraft)", $state, "Minecraft $($current.minecraft) | Black Panther Client", $(if ($current.client) { 'brak' } else { $iconFile })
+    $values = '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', "$root\discord.ps1", "$($process.Id)", $discord, "Minecraft $($current.minecraft)", $state, "Minecraft $($current.minecraft) | Black Panther Client", $(if ($current.client) { 'brak' } else { $iconFile }), $(if ($current.client -and -not $current.multi) { "$game\config\bp-muzyka" } else { 'brak' })
     $start = New-Object Diagnostics.ProcessStartInfo "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe", (($values | ForEach-Object { ConvertTo-Argument $_ }) -join ' ')
     $start.UseShellExecute = $false; $start.CreateNoWindow = $true
     [void][Diagnostics.Process]::Start($start)
@@ -1883,7 +1883,7 @@ function Set-GpuPreference {
 # ---------------------------------------------------------------- automatyczna aktualizacja z GitHuba
 # Repo jest źródłem prawdy: launcher porównuje sumy plików i pobiera tylko te, które się zmieniły.
 $updateFile = "$runtime\update.json"
-$updatable = '^(BlackPanther\.ps1|Black Panther\.exe|tlo/[\w\.\-]+\.(mp4|jpg|png|ico|ttf|txt)|discord\.ps1|awarie\.ps1|zmiany\.json|opisy\.json|config\.json|mods\.json|mods/[\w\.\+\- ]+\.jar)$'
+$updatable = '^(BlackPanther\.ps1|Black Panther\.exe|tlo/[\w\.\-]+\.(mp4|jpg|png|ico|ttf|txt)|discord\.ps1|muzyka\.ps1|awarie\.ps1|zmiany\.json|opisy\.json|config\.json|mods\.json|mods/[\w\.\+\- ]+\.jar)$'
 
 function Invoke-GitHub($path, $accept = 'application/vnd.github+json') {
     $client = New-Object Net.Http.HttpClient
@@ -3868,32 +3868,23 @@ $xaml = @'
 
   <Grid>
     <!-- pantera na całe okno: zdjęcie od razu, film po chwili -->
+    <Grid x:Name="Scene" RenderTransformOrigin="0.5,0.5" IsHitTestVisible="False">
+    <Grid.RenderTransform><TransformGroup><ScaleTransform x:Name="SceneZoom"/><TranslateTransform x:Name="SceneDrift"/><TranslateTransform x:Name="SceneLook"/></TransformGroup></Grid.RenderTransform>
     <Border x:Name="Hero"/>
     <MediaElement x:Name="Film" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center" LoadedBehavior="Manual" UnloadedBehavior="Close" IsMuted="True" Opacity="0" IsHitTestVisible="False"/>
     <!-- oczy na zdjęciu, we współrzędnych pantera.jpg (1920x1080); skalę ustawia kod, bo na małym ekranie okno jest węższe -->
     <Canvas x:Name="Eyes" IsHitTestVisible="False" Visibility="Collapsed">
       <Canvas x:Name="EyesPhoto">
-        <Image x:Name="EyesShut" Canvas.Left="1000" Canvas.Top="400" Width="490" Height="170"/>
-        <Rectangle x:Name="EyesDark" Width="1920" Height="1080" Fill="#030404" Opacity="0"/>
-        <Canvas>
-          <Canvas.Clip><GeometryGroup>
-            <GeometryGroup.Transform><ScaleTransform x:Name="EyesLids" CenterY="485.5"/></GeometryGroup.Transform>
-            <PathGeometry Figures="M1023,490 Q1091,372 1159,478 Q1091,596 1023,490 Z"/>
-            <PathGeometry Figures="M1329,481 Q1397,375 1465,493 Q1397,599 1329,481 Z"/>
-          </GeometryGroup></Canvas.Clip>
-          <Image x:Name="EyesDull" Canvas.Left="1000" Canvas.Top="400" Width="490" Height="170"/>
-          <Canvas>
-            <Canvas.Clip><RectangleGeometry Rect="1000,432,490,160"><RectangleGeometry.Transform><TranslateTransform x:Name="EyesLevel"/></RectangleGeometry.Transform></RectangleGeometry></Canvas.Clip>
-            <Image x:Name="EyesLit" Canvas.Left="1000" Canvas.Top="400" Width="490" Height="170"/>
-          </Canvas>
-        </Canvas>
+        <Canvas x:Name="EyesFrames"/>
+        <Image x:Name="EyesDark" Width="1920" Height="1080" Stretch="Fill" Opacity="0"/>
         <Canvas x:Name="EyesGlow">
-          <Canvas.Resources><RadialGradientBrush x:Key="glow"><GradientStop Color="#A0C6D478" Offset="0"/><GradientStop Color="#40C6D478" Offset="0.35"/><GradientStop Color="#00C6D478" Offset="1"/></RadialGradientBrush></Canvas.Resources>
+          <Canvas.Resources><RadialGradientBrush x:Key="glow"><GradientStop Color="#70C6D478" Offset="0"/><GradientStop Color="#2CC6D478" Offset="0.35"/><GradientStop Color="#00C6D478" Offset="1"/></RadialGradientBrush></Canvas.Resources>
           <Ellipse Canvas.Left="901" Canvas.Top="294" Width="380" Height="380" Fill="{StaticResource glow}"/>
           <Ellipse Canvas.Left="1207" Canvas.Top="297" Width="380" Height="380" Fill="{StaticResource glow}"/>
         </Canvas>
       </Canvas>
     </Canvas>
+    </Grid>
     <Rectangle Width="640" HorizontalAlignment="Left" IsHitTestVisible="False">
       <Rectangle.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
         <GradientStop Color="#F2050607" Offset="0"/><GradientStop Color="#B8050607" Offset="0.45"/><GradientStop Color="#00050607" Offset="1"/>
@@ -3908,6 +3899,12 @@ $xaml = @'
       <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#CC050607" Offset="0"/><GradientStop Color="#00050607" Offset="1"/></LinearGradientBrush></Border.Background>
       <DockPanel Margin="32,0,18,0">
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+          <Button x:Name="Camera" Style="{StaticResource Plain}" Margin="0,0,6,0" ToolTip="Wyłącz animację tła">
+            <Canvas Width="22" Height="16">
+              <Path Data="M1.5,4 Q1.5,2 3.5,2 L12.5,2 Q14.5,2 14.5,4 L14.5,12 Q14.5,14 12.5,14 L3.5,14 Q1.5,14 1.5,12 Z M14.5,7 L20.5,3.5 L20.5,12.5 L14.5,9" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5" StrokeLineJoin="Round"/>
+              <Path x:Name="CameraOff" Data="M2,16 L19,0" Stroke="#C6D478" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Visibility="Collapsed"/>
+            </Canvas>
+          </Button>
           <Button x:Name="Min" Style="{StaticResource Plain}" Content="&#x2013;" ToolTip="Minimalizuj"/>
           <Button x:Name="Close" Style="{StaticResource Plain}" Content="&#x2715;" ToolTip="Zamknij"/>
         </StackPanel>
@@ -4229,32 +4226,46 @@ if (Test-Path -LiteralPath "$art\logo.png") { $ui.Logo.Source = $ui.DialogLogo.S
 if (Test-Path -LiteralPath "$art\pantera.jpg") {
     $ui.Hero.Background = New-Object Windows.Media.ImageBrush (Get-Picture "$art\pantera.jpg") -Property @{ Stretch = 'UniformToFill' }
 }
-# Oczy pantery: na starcie otwierają się w ciemności, a po kliknięciu Graj napełniają się światłem.
+# Animowane tło wyłącza przycisk kamery; dopóki gracz go nie kliknie, decyduje ustawienie animacji w Windows
+$script:motion = if ($null -ne $settings.animation) { [bool]$settings.animation } else { [Windows.SystemParameters]::ClientAreaAnimation }
+# Oczy pantery: na starcie otwierają się w ciemności, a po kliknięciu Graj mruży je i powoli rozświetla.
+# oczy.jpg to 48 klatek w ośmiu kolumnach: 0-19 otwieranie, 20-47 od zmrużonych do pełnego blasku.
 # $script:load to postęp od 0 do 1 albo $null, gdy nic się nie ładuje.
 $script:load = $null
-$script:eyes = (Test-Path -LiteralPath "$art\oczy.png") -and (Test-Path -LiteralPath "$art\pantera.jpg") -and [Windows.SystemParameters]::ClientAreaAnimation
+$script:eyes = $false
+$eyeFrames = @()
 # to tylko ozdoba: gdy coś się w niej nie uda, launcher i gra mają działać bez niej
 function Disable-Eyes {
     $script:eyes = $false
     $script:load = $null
     $ui.Eyes.Visibility = 'Collapsed'
 }
-if ($script:eyes) {
+function Initialize-Eyes {
+    if ($script:eyeFrames.Count) { $script:eyes = $true; return }
+    foreach ($file in 'oczy.jpg', 'mrok.png', 'pantera.jpg') { if (-not (Test-Path -LiteralPath "$art\$file")) { return } }
     try {
-        $sheet = Get-Picture "$art\oczy.png"
-        $y = 0
-        foreach ($part in 'EyesShut', 'EyesDull', 'EyesLit') {
-            $ui[$part].Source = New-Object Windows.Media.Imaging.CroppedBitmap $sheet, (New-Object Windows.Int32Rect 0, $y, 490, 170)
-            $y += 170
+        $ui.EyesDark.Source = Get-Picture "$art\mrok.png"
+        $sheet = Get-Picture "$art\oczy.jpg"
+        $all = foreach ($k in 0..47) {
+            $image = New-Object Windows.Controls.Image -Property @{ Width = 510; Height = 220; Opacity = [int](-not $k) }
+            $image.Source = New-Object Windows.Media.Imaging.CroppedBitmap $sheet, (New-Object Windows.Int32Rect (510 * ($k % 8)), (220 * [Math]::Floor($k / 8)), 510, 220)
+            [Windows.Controls.Canvas]::SetLeft($image, 990); [Windows.Controls.Canvas]::SetTop($image, 370)
+            [void]$ui.EyesFrames.Children.Add($image)
+            $image
         }
         # to samo dopasowanie co UniformToFill zdjęcia
-        $ui.Hero.Add_SizeChanged({
+        $fit = {
             $w = $ui.Hero.ActualWidth; $h = $ui.Hero.ActualHeight
             $scale = [Math]::Max($w / 1920, $h / 1080)
             $ui.EyesPhoto.RenderTransform = New-Object Windows.Media.MatrixTransform $scale, 0, 0, $scale, (($w - 1920 * $scale) / 2), (($h - 1080 * $scale) / 2)
-        })
+        }
+        $ui.Hero.Add_SizeChanged($fit)
+        if ($ui.Hero.ActualWidth) { & $fit }
+        $script:eyeFrames = @($all)
+        $script:eyes = $true
     } catch { Disable-Eyes }
 }
+if ($script:motion) { Initialize-Eyes }
 # $steps: pary czas w sekundach, wartość. Z $release właściwość wraca na końcu do wartości z okna.
 function Start-Motion($target, $property, [double[]]$steps, [switch]$release) {
     $motion = New-Object Windows.Media.Animation.DoubleAnimationUsingKeyFrames
@@ -4310,27 +4321,44 @@ function Move-Lamp($nav) {
     Start-Glide $script:lamp.place ([Windows.Media.TranslateTransform]::XProperty) $null $x $seconds
 }
 $fade = [Windows.UIElement]::OpacityProperty
-$lids = [Windows.Media.ScaleTransform]::ScaleYProperty
-$level = [Windows.Media.TranslateTransform]::YProperty
+# Prowadzi oczy przez klatki: pary czas, numer klatki. Każda klatka przykrywa poprzednią, więc wystarczy ją łagodnie odsłonić albo schować.
+function Move-Frames([double[]]$path) {
+    foreach ($k in 1..($script:eyeFrames.Count - 1)) {
+        $steps = @()
+        for ($i = 0; $i + 3 -lt $path.Count; $i += 2) {
+            $t0, $a, $t1, $b = $path[$i..($i + 3)]
+            $before = [Math]::Max(0.0, [Math]::Min(1.0, $a - $k + 1)); $after = [Math]::Max(0.0, [Math]::Min(1.0, $b - $k + 1))
+            if ($before -eq $after) { continue }
+            $in, $out = if ($b -gt $a) { ($k - 1), $k } else { $k, ($k - 1) }
+            foreach ($point in @($in, $before), @($out, $after)) {
+                $part = [Math]::Max(0.0, [Math]::Min(1.0, ($point[0] - $a) / ($b - $a)))
+                $steps += ($t0 + ($t1 - $t0) * [Math]::Acos(1 - 2 * $part) / [Math]::PI), $point[1]
+            }
+        }
+        if ($steps) { Start-Motion $script:eyeFrames[$k] $fade $steps }
+    }
+    $script:frame = $path[-1]
+}
 function Start-Intro {
     if (-not $script:eyes) { return }
     $ui.Eyes.Visibility = 'Visible'
-    Start-Motion $ui.EyesLids $lids (0, 0, 0.3, 0, 1, 1, 1.25, 1, 1.38, 0.05, 1.55, 1)
-    Start-Motion $ui.EyesGlow $fade (0, 0, 0.3, 0, 1, 0.55, 1.25, 0.55, 1.38, 0, 1.55, 0.55)
-    Start-Motion $ui.EyesDark $fade (0, 1, 1.4, 1, 2.3, 0) -release
-    foreach ($part in 'TitleBar', 'Body', 'Bottom') { Start-Motion $ui[$part] $fade (0, 0, 1.7, 0, 2.3, 1) -release }
-    Start-Motion $ui.Eyes $fade (0, 1, 2.4, 1, 3.2, 0)
+    # powolne otwarcie, chwila spojrzenia, mrugnięcie; potem na futro pada światło
+    Move-Frames (0, 0, 0.4, 0, 1.5, 19, 1.9, 19, 1.99, 1, 2.05, 1, 2.3, 19)
+    Start-Motion $ui.EyesGlow $fade (0, 0, 0.5, 0, 1.5, 0.5, 1.9, 0.5, 1.99, 0, 2.05, 0, 2.3, 0.5)
+    Start-Motion $ui.EyesDark $fade (0, 1, 1.5, 1, 2.6, 0) -release
+    foreach ($part in 'TitleBar', 'Body', 'Bottom') { Start-Motion $ui[$part] $fade (0, 0, 1.9, 0, 2.5, 1) -release }
+    Start-Motion $ui.Eyes $fade (0, 1, 2.7, 1, 3.5, 0)
 }
 function Start-Eyes {
     if (-not $script:eyes -or $current.multi) { return }
     $script:load = 0.0
     $ui.Eyes.Visibility = 'Visible'
+    foreach ($k in 0..($script:eyeFrames.Count - 1)) { $script:eyeFrames[$k].BeginAnimation($fade, $null); $script:eyeFrames[$k].Opacity = [int]($k -le 19) }
     # film rusza głową pantery, więc na czas ładowania zostaje zdjęcie
     Start-Motion $ui.Film $fade (0.4, 0)
-    Start-Motion $ui.Eyes $fade (0.4, 1)
-    Start-Motion $ui.EyesLids $lids (0.35, 0.38)
-    Start-Motion $ui.EyesLevel $level (0.35, 104)
-    Start-Motion $ui.EyesGlow $fade (0.35, 0.1)
+    Start-Motion $ui.Eyes $fade (0.25, 1)
+    Move-Frames (0, 19, 0.25, 19, 0.7, 10, 0.7, 20)
+    Start-Motion $ui.EyesGlow $fade (0.7, 0.05)
 }
 function Set-Eyes([double]$value, $seconds = 0.4) {
     if ($null -eq $script:load) { return }
@@ -4338,9 +4366,8 @@ function Set-Eyes([double]$value, $seconds = 0.4) {
     if ($value -lt 1 -and $value - $script:load -lt 0.01) { return }
     $script:load = $value
     try {
-        Start-Motion $ui.EyesLids $lids ($seconds, (0.38 + 0.62 * $value))
-        Start-Motion $ui.EyesLevel $level ($seconds, (104 * (1 - $value)))
-        Start-Motion $ui.EyesGlow $fade ($seconds, $(if ($value -eq 1) { 1 } else { 0.1 + 0.55 * $value }))
+        Move-Frames (0, $script:frame, $seconds, (20 + 27 * $value))
+        Start-Motion $ui.EyesGlow $fade ($seconds, $(if ($value -eq 1) { 1 } else { 0.05 + 0.6 * $value }))
     } catch { Disable-Eyes }
 }
 function Stop-Eyes {
@@ -4351,18 +4378,75 @@ function Stop-Eyes {
     if ($script:film) { Start-Motion $ui.Film $fade (0.6, 1) }
     Update-Film
 }
-# Film tylko przy włączonych animacjach w Windows; gdy karta albo system go nie odtworzy, zostaje zdjęcie.
-if ((Test-Path -LiteralPath "$art\pantera.mp4") -and [Windows.SystemParameters]::ClientAreaAnimation) {
-    # film pojawia się dopiero, gdy pantera otworzy oczy
-    $ui.Film.Add_MediaOpened({ if ($null -eq $script:load) { $wait = if ($script:eyes) { 2.4 } else { 0 }; Start-Motion $ui.Film $fade ($wait, 0, ($wait + 0.8), 1) } })
-    $ui.Film.Add_MediaEnded({ $ui.Film.Position = [TimeSpan]::FromMilliseconds(1); $ui.Film.Play() })
-    $ui.Film.Add_MediaFailed({ $ui.Film.Visibility = 'Collapsed' })
-    $ui.Film.Source = [Uri]"$art\pantera.mp4"
-    $ui.Film.Play()
-    # zminimalizowane okno nie zużywa karty graficznej
-    $script:film = $true
-    $win.Add_StateChanged({ Update-Film })
+# Ruch kamery: tło powoli płynie i lekko odsuwa się od myszy. Powiększenie daje zapas na krawędziach.
+function Start-Sway($target, $property, [double]$size, [double]$seconds) {
+    $motion = New-Object Windows.Media.Animation.DoubleAnimationUsingKeyFrames
+    $motion.RepeatBehavior = [Windows.Media.Animation.RepeatBehavior]::Forever
+    foreach ($step in @(0.25, 1, 'EaseOut'), @(0.75, -1, 'EaseInOut'), @(1, 0, 'EaseIn')) {
+        $ease = New-Object Windows.Media.Animation.SineEase -Property @{ EasingMode = $step[2] }
+        [void]$motion.KeyFrames.Add((New-Object Windows.Media.Animation.EasingDoubleKeyFrame ($size * $step[1]), ([Windows.Media.Animation.KeyTime]::FromTimeSpan([TimeSpan]::FromSeconds($seconds * $step[0]))), $ease))
+    }
+    $target.BeginAnimation($property, $motion)
 }
+$moveX = [Windows.Media.TranslateTransform]::XProperty; $moveY = [Windows.Media.TranslateTransform]::YProperty
+$script:sway = $false
+function Set-Sway([bool]$on) {
+    if ($on -eq $script:sway) { return }
+    $script:sway = $on
+    foreach ($p in [Windows.Media.ScaleTransform]::ScaleXProperty, [Windows.Media.ScaleTransform]::ScaleYProperty) { Start-Glide $ui.SceneZoom $p $null $(if ($on) { 1.065 } else { 1 }) 1.6 }
+    if ($on) { Start-Sway $ui.SceneDrift $moveX 11 19; Start-Sway $ui.SceneDrift $moveY 6 13; return }
+    foreach ($part in $ui.SceneDrift, $ui.SceneLook) { Start-Glide $part $moveX $null 0 0.9; Start-Glide $part $moveY $null 0 0.9 }
+}
+$script:looked = [Diagnostics.Stopwatch]::StartNew()
+$win.Add_MouseMove({ param($sender, $e)
+    if (-not $script:sway -or $script:looked.ElapsedMilliseconds -lt 60) { return }
+    $script:looked.Restart()
+    $at = $e.GetPosition($win)
+    Start-Glide $ui.SceneLook $moveX $null (-26 * ($at.X / $win.ActualWidth - 0.5)) 1.3
+    Start-Glide $ui.SceneLook $moveY $null (-16 * ($at.Y / $win.ActualHeight - 0.5)) 1.3
+})
+# Gdy karta albo system nie odtworzy filmu, zostaje zdjęcie.
+$script:film = $script:filmOpen = $false
+$ui.Film.Add_MediaOpened({
+    $script:filmOpen = $true
+    # film pojawia się dopiero, gdy pantera otworzy oczy
+    if ($script:film -and $null -eq $script:load) { $wait = if ($script:eyes -and -not $script:ready) { 2.7 } else { 0 }; Start-Motion $ui.Film $fade ($wait, 0, ($wait + 0.8), 1) }
+})
+$ui.Film.Add_MediaEnded({ $ui.Film.Position = [TimeSpan]::FromMilliseconds(1); $ui.Film.Play() })
+$ui.Film.Add_MediaFailed({ $ui.Film.Visibility = 'Collapsed' })
+function Start-Film {
+    if (-not (Test-Path -LiteralPath "$art\pantera.mp4")) { return }
+    $script:film = $true
+    if (-not $ui.Film.Source) { $ui.Film.Source = [Uri]"$art\pantera.mp4" }
+    $ui.Film.Play()
+    if ($script:filmOpen) { Start-Motion $ui.Film $fade (0.8, 1) }
+}
+if ($script:motion) { Start-Film }
+# zminimalizowane okno nie zużywa karty graficznej
+$win.Add_StateChanged({ Update-Film })
+function Update-Camera {
+    $ui.CameraOff.Visibility = if ($script:motion) { 'Collapsed' } else { 'Visible' }
+    $ui.Camera.ToolTip = if ($script:motion) { 'Wyłącz animację tła' } else { 'Włącz animację tła' }
+}
+function Set-Animation([bool]$on) {
+    $settings.animation = $script:motion = $on
+    if ($on) {
+        Initialize-Eyes
+        Start-Film
+    } else {
+        # zostaje nieruchome zdjęcie pantery, także podczas włączania gry
+        $script:eyes = $script:film = $false
+        $script:load = $null
+        Start-Motion $ui.Film $fade (0.4, 0)
+        Start-Motion $ui.Eyes $fade (0.4, 0)
+        $ui.Film.Pause()
+    }
+    Update-Film
+    Update-Camera
+    Write-Settings
+}
+$ui.Camera.Add_Click({ Invoke-Safe { Set-Animation (-not $script:motion) } })
+Update-Camera
 $win.Add_SourceInitialized({
     $round = 2
     $handle = (New-Object Windows.Interop.WindowInteropHelper $win).Handle
@@ -4403,8 +4487,10 @@ function Invoke-Safe([scriptblock]$action) {
 }
 
 function Update-Film {
+    $still = $win.WindowState -eq 'Minimized' -or $slots.Count
+    Set-Sway ($script:motion -and -not $still)
     if (-not $script:film) { return }
-    if ($win.WindowState -eq 'Minimized' -or $slots.Count -or $null -ne $script:load) { $ui.Film.Pause() } else { $ui.Film.Play() }
+    if ($still -or $null -ne $script:load) { $ui.Film.Pause() } else { $ui.Film.Play() }
 }
 # ---------------------------------------------------------------- serwery na stronie startowej
 $serverRule = '^[A-Za-z0-9._\-]{1,253}(:\d{1,5})?\z'
@@ -5483,6 +5569,7 @@ $win.Add_Loaded({
         if ($ui["Nav$p"].IsChecked) { Move-Lamp $ui["Nav$p"] }
     }
     try { Start-Intro } catch { Disable-Eyes }
+    Update-Film
 })
 $win.Add_ContentRendered({
     Invoke-Update

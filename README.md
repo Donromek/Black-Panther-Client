@@ -74,6 +74,8 @@ Wbudowany profil **Multikonta** pozwala włączyć tę samą grę kilka razy nar
 - **Waypointy** (prawy Shift, zakładka Waypointy): wpisz nazwę i koordynaty albo kliknij **Tu stoję**. W świecie zobaczysz znacznik z nazwą i odległością. Kliknij waypoint na liście, żeby go zmienić, oko go chowa, a X usuwa. Każdy świat i serwer ma osobną listę, a znacznik widać tylko w wymiarze, w którym powstał.
 - W zakładce Waypointy przycisk **Opcje** zmienia rozmiar pinezki i napisów, widoczność, zasięg i słup światła. Klawisz **U** dodaje waypoint tam, gdzie stoisz (zmienisz go w sterowaniu gry).
 - **Moduły PvP** (zakładka Moduły, na początku wyłączone): combo, zasięg ostatniego trafienia, licznik totemów, pereł, złotych jabłek i strzał. **Niski ogień** w zakładce Mody obniża płomienie, które zasłaniają ekran.
+- **Muzyka** (zakładka Moduły, na początku wyłączona): okładka, tytuł, wykonawca i pasek utworu, który gra na komputerze, np. w Spotify albo przeglądarce. Czyta to z Windowsa 10 lub 11 skrypt `muzyka.ps1`, tylko przy włączonym module i grze uruchomionej z launchera. Nic nie wysyła do internetu.
+- **Nick Pinger** (zakładka Mody): ping i żółty nick, gdy ktoś napisze Twój nick na czacie.
 - **Alarm zbroi** ostrzega, gdy część zbroi ma mało wytrzymałości. Próg i dźwięk ustawisz w jego ustawieniach.
 - **Fullbright** i **Cooldowny** są na początku wyłączone. Pierwszy włączysz w zakładce Mody albo własnym klawiszem ze sterowania, drugie w zakładce Moduły.
 - Przytrzymaj **C**, żeby przybliżyć obraz. Najedź na shulkera z wciśniętym **Shift**, żeby zobaczyć, co ma w środku.
@@ -108,6 +110,6 @@ Pantera i nocne ulice to zdjęcie i filmy z [Pexels](https://www.pexels.com/lice
 
 ## Licencja
 
-Skrypty launchera (`BlackPanther.ps1`, `awarie.ps1` i `discord.ps1`) są na licencji GNU GPL w wersji 3, jej treść leży w pliku [LICENSE](LICENSE).
+Skrypty launchera (`BlackPanther.ps1`, `awarie.ps1`, `discord.ps1` i `muzyka.ps1`) są na licencji GNU GPL w wersji 3, jej treść leży w pliku [LICENSE](LICENSE).
 
 Licencja nie obejmuje pozostałych plików, w tym Black Panther Miner (wszelkie prawa zastrzeżone), innych plików `.jar` w folderze `mods`, `Black Panther.exe` oraz teł i czcionki z folderu `tlo`, które mają własne licencje.
