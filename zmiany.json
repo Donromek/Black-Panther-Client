@@ -1,5 +1,12 @@
 [
   {
+    "wersja": "2.10.1",
+    "data": "2026-12-24",
+    "zmiany": [
+      { "tytul": "Koniec zawieszania przy podpowiedziach", "opis": "Na słabszych komputerach launcher mógł się zawiesić, gdy przy przycisku pojawiał się dymek z opisem. Film w tle zatrzymuje się teraz na ten moment." }
+    ]
+  },
+  {
     "wersja": "2.10",
     "data": "2026-12-24",
     "zmiany": [
