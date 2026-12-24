@@ -1,5 +1,13 @@
 [
   {
+    "wersja": "2.10",
+    "data": "2026-12-24",
+    "zmiany": [
+      { "tytul": "Ulubione serwery", "opis": "Nad przyciskiem Graj widzisz, czy serwer działa i ile osób gra. Kliknij go, zaloguj się w grze, a ona sama na niego wejdzie. Działa w profilach z modami Black Panther." },
+      { "tytul": "Eksport profilu", "opis": "W zakładce Profile zapiszesz swoje mody jako plik .mrpack i wyślesz go kumplowi. W środku nie ma kont, światów ani ustawień." }
+    ]
+  },
+  {
     "wersja": "2.9.1",
     "data": "2026-12-24",
     "zmiany": [

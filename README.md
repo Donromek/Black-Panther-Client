@@ -20,6 +20,8 @@ Zakładka **Profile**, przycisk **Nowy profil**:
 - **Modpack z Modrinth**: wyszukaj paczkę i wybierz jej wersję.
 - **Z pliku .mrpack**: paczka zapisana na dysku.
 
+Przycisk **Eksport** przy profilu zapisuje jego włączone mody jako plik `.mrpack` do wysłania innym. W środku nie ma kont, światów ani ustawień.
+
 Każdy profil ma osobne mody, światy, ustawienia i logowanie. Radar, HUD i tła Black Panther działają tylko na Minecrafcie 1.21.11 z Fabric. Czysty Minecraft (Vanilla) oraz wersje bez moda do logowania pozwalają grać tylko w trybie jednoosobowym.
 
 ## Multikonta
@@ -59,6 +61,10 @@ Wbudowany profil **Multikonta** pozwala włączyć tę samą grę kilka razy nar
 
 - Strona startowa pokazuje, którzy znajomi z radaru teraz grają. Widać tylko osoby, które też Cię dodały, bez ich pozycji i serwera. Żeby to działało, wejdź raz na serwer na swoim koncie z włączonym radarem. Launcher pamięta to przez 30 dni od ostatniego grania.
 - **Czas gry** liczy się osobno dla każdego profilu, bez multikont. Kliknij go na stronie startowej, żeby zobaczyć szczegóły. Dane są tylko na Twoim komputerze, w pliku `czas-gry.json`.
+
+## Serwery
+
+Nad przyciskiem **Graj** dodasz ulubione serwery. Launcher co 30 sekund sprawdza, czy działają i ile osób gra. Kliknij serwer, a gra się włączy. Zaloguj się w niej na konto, a sama wejdzie na serwer. Lista jest w profilach z modami Black Panther, bez Multikont.
 
 ## Gdy gra się wywali
 
