@@ -2997,11 +2997,10 @@ public static class BpIcons {
         if (task.IsCompleted) { Put(task, picture, letter); return; }
         task.ContinueWith(t => picture.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => Put(t, picture, letter))));
     }
+    // zegar spoza okna: na komputerach bez karty graficznej DispatcherTimer potrafi stanąć, gdy widać dymek i film w tle
     public static void Pause(int time) {
         var frame = new DispatcherFrame();
-        var timer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(time) };
-        timer.Tick += (a, b) => { timer.Stop(); frame.Continue = false; };
-        timer.Start(); Dispatcher.PushFrame(frame);
+        using (new System.Threading.Timer(a => { frame.Continue = false; }, null, time, System.Threading.Timeout.Infinite)) Dispatcher.PushFrame(frame);
     }
     static void Put(Task<BitmapSource> task, Image picture, TextBlock letter) {
         if (task.Result == null) return;
