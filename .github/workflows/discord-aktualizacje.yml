@@ -1,11 +1,11 @@
-# Wysyła na Discorda nowe wersje z zmiany.json. Wymaga sekretu DISCORD_WEBHOOK.
+# Co 5 nowych wersji w zmiany.json wysyła na Discorda ich podsumowanie. Wymaga sekretu DISCORD_WEBHOOK.
 name: Aktualizacje na Discordzie
 
 on:
   push:
     branches: [main]
     paths: [zmiany.json]
-  # ręczne uruchomienie wysyła najnowszą wersję, np. na próbę
+  # ręczne uruchomienie wysyła podsumowanie 5 najnowszych wersji, np. na próbę
   workflow_dispatch:
 
 permissions:
@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Wyślij nowe wersje
+      - name: Wyślij podsumowanie
         env:
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
           BEFORE: ${{ github.event.before }}
@@ -35,16 +35,27 @@ jobs:
           with open("zmiany.json", encoding="utf-8-sig") as f:
               entries = json.load(f)
 
-          # nowe są te wersje, których nie było przed tym pushem
-          new = entries[:1]
+          size = 5
+          last_single = "2.19"  # ostatnia wersja wysłana osobno; od następnej liczymy piątki
+          versions = [e["wersja"] for e in entries]
+          if last_single not in versions:
+              sys.exit(f"W zmiany.json brakuje wersji {last_single}, od której liczone są piątki.")
+
           if before:
+              fresh = entries[:versions.index(last_single)][::-1]  # od najstarszej
+              count = len(fresh) - 1
               try:
                   subprocess.run(["git", "fetch", "-q", "--depth=1", "origin", before], check=True)
                   old = subprocess.run(["git", "show", before + ":zmiany.json"], check=True, capture_output=True).stdout
                   known = {e["wersja"] for e in json.loads(old.decode("utf-8-sig"))}
-                  new = [e for e in entries if e["wersja"] not in known]
+                  count = sum(e["wersja"] in known for e in fresh)
               except (subprocess.CalledProcessError, ValueError):
-                  print("Nie da się odczytać poprzedniej listy, wysyłam tylko najnowszą wersję.")
+                  print("Nie da się odczytać poprzedniej listy, zakładam jedną nową wersję.")
+              # tylko piątki, które dopełnił ten push
+              groups = [fresh[i:i + size] for i in range(0, len(fresh) - size + 1, size) if i + size > count]
+              print(f"Do następnego podsumowania brakuje wersji: {size - len(fresh) % size}")
+          else:
+              groups = [entries[:size][::-1]]
 
           def cut(text, limit):
               return text if len(text) <= limit else text[:limit - 1] + "…"
@@ -55,13 +66,14 @@ jobs:
           def text(content):
               return {"type": 10, "content": content}
 
-          def send(entry):
+          def send(group):
               # "-#" to mała czcionka na Discordzie
-              head = f"## Nowa wersja {entry['wersja']}"
-              if entry.get("data"):
-                  year, month, day = map(int, entry["data"].split("-"))
-                  head += f"\n-# {day} {months[month - 1]} {year}"
-              changes = "\n".join(f"### {z['tytul']}\n{z['opis']}" for z in entry["zmiany"])
+              head = f"## Podsumowanie {len(group)} aktualizacji\n-# Wersje {group[0]['wersja']} – {group[-1]['wersja']}"
+              if group[-1].get("data"):
+                  year, month, day = map(int, group[-1]["data"].split("-"))
+                  head += f" · {day} {months[month - 1]} {year}"
+              # najnowsza wersja na górze
+              changes = "\n".join("\n".join([f"### {e['wersja']}"] + [f"- {z['tytul']}" for z in e["zmiany"]]) for e in reversed(group))
               link = f"-# [Tu pobierzesz client](https://github.com/{repo})"
               line = {"type": 14, "spacing": 2}
               body = json.dumps({
@@ -95,9 +107,8 @@ jobs:
                       time.sleep(float(error.headers.get("Retry-After") or 5))
               sys.exit("Discord wciąż ogranicza liczbę wiadomości.")
 
-          # od najstarszej, żeby najnowsza była na dole kanału
-          for entry in reversed(new):
-              send(entry)
-              print("Wysłano", entry["wersja"])
-          if not new:
-              print("Brak nowych wersji.")
+          for group in groups:
+              send(group)
+              print("Wysłano podsumowanie", group[0]["wersja"], "-", group[-1]["wersja"])
+          if not groups:
+              print("Nie ma jeszcze pełnej piątki, nic nie wysyłam.")
