@@ -1837,7 +1837,7 @@ function Start-Game($info, $folder = $game, $slot = 0) {
     # Multikonta: Java oddaje systemowi wolną pamięć i sprząta krótkimi porcjami (bez zacięć), najwyżej dwa rdzenie na okno i prostsza kompilacja kodu
     $memory = if ($slot) { "-Xms256M", '-XX:TieredStopAtLevel=1', '-XX:ReservedCodeCacheSize=96M', '-Xss512k', "-Xmx$(Get-Ram)M", '-XX:+UseG1GC', '-XX:MaxGCPauseMillis=50', '-XX:MinHeapFreeRatio=15', '-XX:MaxHeapFreeRatio=35', '-XX:+UseStringDeduplication', '-XX:ActiveProcessorCount=2', "-Dbp.konto=$slot", "-Dfabric.modsFolder=$game\mods" } else { "-Xms1024M", "-Xmx$(Get-Ram)M" }
     $size = if ($slot) { 854, 480 } else { $settings.width, $settings.height }
-    # moda BlackPanther-Serwery: po zalogowaniu wejdź na ten serwer
+    # moda BlackPanther-Client: po zalogowaniu wejdź na ten serwer
     if ($script:join -and -not $slot) { $memory = @($memory) + "-Dbp.serwer=$($script:join.address)" }
     $before = @($memory) + @($info.jvm) + @($info.log | Where-Object { $_ })
     $after = @($info.mainClass) + $gameArgs + @('--width', "$($size[0])", '--height', "$($size[1])")
@@ -2385,7 +2385,7 @@ function Get-ModPlan($folder) {
     if ($current.client -and (Test-Path -LiteralPath "$root\mods.json")) {
         $pack = [IO.File]::ReadAllText("$root\mods.json") | ConvertFrom-Json
         foreach ($m in Get-PackMods $pack) { $have["id:$($m.id)"] = $true; if ($m.url -match '/data/(\w+)/versions/') { $have[$Matches[1]] = $true } }
-        foreach ($id in @($pack.replaced) + @(Get-OwnJars | ForEach-Object { Get-ModId $_.FullName })) { if ($id) { $have["id:$id"] = $true } }
+        foreach ($id in @($pack.replaced) + @(Get-OwnJars | ForEach-Object { Get-ModIds $_.FullName })) { if ($id) { $have["id:$id"] = $true } }
     }
     $loaders = @(Get-ModLoaders)
     $here = 0; $missing = New-Object Collections.ArrayList; $pick = [ordered]@{}; $old = @{}; $other = @(); $same = 0; $all = 0
@@ -2579,8 +2579,21 @@ function Get-ModId($path) {
     return ''
 }
 
-# Multikonta dostają mody zmniejszające zużycie komputera, kopanie oraz konsolę i farmienie, które są tylko dla nich
-function Get-OwnJars { @(Get-ChildItem -LiteralPath "$root\mods" -Filter *.jar | Where-Object { if ($current.multi) { $_.Name -match '^BlackPanther-(Multi|Miner|Farmienie)-' } else { $_.Name -notmatch '^BlackPanther-(Multi|Farmienie)-' } }) }
+# Nasz mod zastępuje też mody, które wcześniej były osobnymi plikami; wymienia je w polu "provides"
+function Get-ModIds($path) {
+    $id = Get-ModId $path
+    if (-not $id) { return }
+    $id
+    try {
+        $zip = [IO.Compression.ZipFile]::OpenRead($path)
+        try { $reader = New-Object IO.StreamReader $zip.GetEntry('fabric.mod.json').Open(); try { $text = $reader.ReadToEnd() } finally { $reader.Dispose() } } finally { $zip.Dispose() }
+        if ($text -match '"provides"\s*:\s*\[([^\]]*)\]') { [regex]::Matches($Matches[1], '"([^"]+)"') | ForEach-Object { $_.Groups[1].Value } }
+    } catch {}
+}
+
+# Multikonta dostają mody zmniejszające zużycie komputera, kopanie oraz konsolę i farmienie, które są tylko dla nich.
+# W głównym profilu kopanie jest już w środku Black Panther Client.
+function Get-OwnJars { @(Get-ChildItem -LiteralPath "$root\mods" -Filter *.jar | Where-Object { if ($current.multi) { $_.Name -match '^BlackPanther-(Multi|Miner|Farmienie)-' } else { $_.Name -notmatch '^BlackPanther-(Multi|Miner|Farmienie)-' } }) }
 function Get-PackMods($pack) { if ($current.multi) { @($pack.mods | Where-Object { $pack.multi.use -contains $_.id }) + @($pack.multi.mods | Where-Object { $_ }) } else { $pack.mods } }
 
 # Dokłada mody z mods.json (pobierane od ich autorów z Modrinth, w sprawdzonych wersjach).
@@ -2591,7 +2604,7 @@ function Install-Pack($old) {
     $modsDir = "$game\mods"
     $own = @{}
     $ours = @(Get-OwnJars)
-    $replaced = @($pack.replaced) + @($ours | ForEach-Object { Get-ModId $_.FullName })
+    $replaced = @($pack.replaced) + @($ours | ForEach-Object { Get-ModIds $_.FullName })
     foreach ($f in @(Get-ChildItem -LiteralPath $modsDir -File | Where-Object { $_.Name -match '\.jar(\.disabled)?$' })) {
         $name = $f.Name -replace '\.disabled$', ''
         if ($old -contains $name -or $ours.Name -contains $name) { continue }
@@ -2698,7 +2711,7 @@ function Update-Mods {
         }
         $jars = @(Get-OwnJars)
         # przy błędzie pobierania stare pliki paczki zostają, ale nie obok swoich nowszych wersji
-        $ids = @($jars | ForEach-Object { Get-ModId $_.FullName })
+        $ids = @($jars | ForEach-Object { Get-ModIds $_.FullName })
         $new = @($new | Where-Object { $_ -and ($jars.Name -contains $_ -or -not (Test-Path -LiteralPath "$modsDir\$_") -or $ids -notcontains (Get-ModId "$modsDir\$_")) })
         foreach ($jar in $jars) {
             $new += $jar.Name
@@ -2722,7 +2735,7 @@ function Update-Mods {
 }
 
 # ---------------------------------------------------------------- więcej FPS
-# Mod BlackPanther-Moduly mierzy średni FPS w grze i zapisuje go w folderze config. Nic nie wychodzi poza komputer.
+# Mod BlackPanther-Client mierzy średni FPS w grze i zapisuje go w folderze config. Nic nie wychodzi poza komputer.
 function Read-Fps {
     try { $n = [IO.File]::ReadAllText("$game\config\bp-fps.txt").Trim().Split(';'); if ([int]$n[1] -ge 30) { return [int][Math]::Round([long]$n[0] / [int]$n[1]) } } catch { }
     return 0

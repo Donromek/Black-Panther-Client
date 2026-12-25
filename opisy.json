@@ -1,10 +1,7 @@
 {
-  "friendradar": "Menu pod prawym Shiftem, HUD, radar znajomych, czarny motyw i autosprint. Serce Black Panther Client.",
-  "blackpanther-serwery": "Po zalogowaniu wchodzi na serwer wybrany w launcherze.",
-  "blackpanther-znajomi": "Dzięki niemu launcher pokazuje, którzy znajomi z Friend Radaru teraz grają.",
+  "friendradar": "Menu pod prawym Shiftem, HUD, radar znajomych, waypointy, moduły PvP, muzyka, Black Panther Miner i skala interfejsu.",
   "kopaczlol": "Automat do kopania z komendami i statystykami.",
   "blackpanther-tla": "Animowane tła Full HD do menu gry.",
-  "hudscale": "Zmienia rozmiar paska przedmiotów, serc i reszty interfejsu gry.",
   "heartistica": "Pokazuje życie innych graczy w sercach, z obsługą paczek zasobów.",
   "target_vitals": "Pokazuje serca, nick i zbroję gracza, w którego celujesz.",
 

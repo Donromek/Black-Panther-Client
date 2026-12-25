@@ -1,5 +1,13 @@
 [
   {
+    "wersja": "2.26",
+    "data": "2026-12-25",
+    "zmiany": [
+      { "tytul": "Jeden mod zamiast wielu", "opis": "Moduły, Waypointy, Znajomi, Miner, HudScale i reszta są teraz w jednym Black Panther Client. Stare pliki launcher usunie sam, a ustawienia zostają." },
+      { "tytul": "Karta muzyki w obu stylach", "opis": "Styl Klasyczny ma teraz tę samą kartę muzyki co Nowy: z okładką i paskiem w jej kolorze." }
+    ]
+  },
+  {
     "wersja": "2.25",
     "data": "2026-12-24",
     "zmiany": [
