@@ -4035,8 +4035,8 @@ $xaml = @'
         <Image x:Name="EyesDark" Width="1920" Height="1080" Stretch="Fill" Opacity="0"/>
         <Canvas x:Name="EyesGlow">
           <Canvas.Resources><RadialGradientBrush x:Key="glow"><GradientStop Color="#70C6D478" Offset="0"/><GradientStop Color="#2CC6D478" Offset="0.35"/><GradientStop Color="#00C6D478" Offset="1"/></RadialGradientBrush></Canvas.Resources>
-          <Ellipse Canvas.Left="901" Canvas.Top="294" Width="380" Height="380" Fill="{StaticResource glow}"/>
-          <Ellipse Canvas.Left="1207" Canvas.Top="297" Width="380" Height="380" Fill="{StaticResource glow}"/>
+          <Ellipse Canvas.Left="891" Canvas.Top="296" Width="380" Height="380" Fill="{StaticResource glow}"/>
+          <Ellipse Canvas.Left="1213" Canvas.Top="302" Width="380" Height="380" Fill="{StaticResource glow}"/>
         </Canvas>
       </Canvas>
     </Canvas>

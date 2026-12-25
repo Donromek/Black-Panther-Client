@@ -1,5 +1,14 @@
 [
   {
+    "wersja": "2.30",
+    "data": "2026-12-25",
+    "zmiany": [
+      { "tytul": "Układanie HUD prosto z czatu", "opis": "Otwórz czat i kliknij prawym przyciskiem gdziekolwiek na ekranie: wybierasz moduł i pojawia się w tym miejscu. Lewym go przeciągasz, kółkiem zmieniasz rozmiar, a prawy przycisk na module otwiera ustawienia i usuwanie." },
+      { "tytul": "Nowa pantera", "opis": "Groźniejsza i ostrzejsza, w launcherze, w menu gry, w Minerze i na stronie. Mruga, oddycha i otwiera oczy." },
+      { "tytul": "Kierunek świata: N, NE, NW", "opis": "Duże litery po angielsku z kreską nad i pod spodem, w każdym języku." }
+    ]
+  },
+  {
     "wersja": "2.29",
     "data": "2026-12-25",
     "zmiany": [

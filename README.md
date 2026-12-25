@@ -72,6 +72,7 @@ Wbudowany profil **Multikonta** pozwala włączyć tę samą grę kilka razy nar
 ## W grze
 
 - **Prawy Shift** otwiera menu Black Panther: moduły HUD (FPS, TPS, ping, zbroja, efekty mikstur z czasem, tablica wyników, cooldowny i inne), przełączniki modów, tła i wygląd.
+- **Układanie HUD:** otwórz czat i kliknij prawym przyciskiem w dowolne miejsce, żeby dodać tam moduł. Moduł przeciągniesz lewym przyciskiem, kółkiem zmienisz jego rozmiar, a prawy przycisk na module otwiera ustawienia i usuwanie.
 - **Radar** pokazuje znajomych, którzy są online, na ekranie i na liście po lewej. W zakładce Radar włączysz koordynaty przy znacznikach i na liście oraz ustawisz ich rozmiar. Cały radar włączysz i wyłączysz też klawiszem: ustaw go w zakładce Radar, pozycja **Klawisz radaru**.
 - Rozmiar główek, strzałek, podpisów, listy znajomych i każdego modułu HUD zmienisz suwakami w ustawieniach radaru i modułów.
 - **Autoclicker** włączysz w launcherze, w **Ustawieniach**, w części **Na własną odpowiedzialność**, gdy gra jest zamknięta. W grze naciśnij **R** i trzymaj lewy (12-14 kliknięć na sekundę) albo prawy przycisk myszy (50). **R** drugi raz go usypia, a **F8** całkiem wyłącza. Klawisze, tempo i kopanie bez trzymania myszy zmienisz pod prawym Shiftem, **Mody**, **Autoclicker**. Nie klika w ekwipunku i innych oknach. Wiele serwerów go zabrania. Tam, gdzie broń ma czas odnowienia (Minecraft 1.9 i nowsze), szybkie klikanie osłabia ciosy.
@@ -110,7 +111,7 @@ Po aktualizacji launcher raz pokazuje, co się zmieniło. Listę bierze z `zmian
 
 ## Skąd są tła i czcionka
 
-Pantera i nocne ulice to zdjęcie i filmy z [Pexels](https://www.pexels.com/license/), przerobione na potrzeby launchera. Czcionki to [Inter](https://rsms.me/inter/) w grze i [Chakra Petch](https://fonts.google.com/specimen/Chakra+Petch), obie na licencji OFL, jej treść leży w folderze `tlo`. Część ikon w grze pochodzi z [Lucide](https://lucide.dev/license) (licencja ISC).
+Pantera to zdjęcie [Black Panther](https://commons.wikimedia.org/wiki/File:Black_Panther.JPG), autor: Rute Martins, [Leoa's Photography](https://www.leoa.co.za), licencja [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). Wycięliśmy ją z tła, przyciemniliśmy i ożywiliśmy, a przerobione obrazy i film (`tlo/pantera.*`, `tlo/oczy.jpg`, `docs/pantera.webp`, `docs/oczy.webp`, `docs/launcher.webp`, `docs/podglad.jpg` oraz tło w modach) są na tej samej licencji. Nocne ulice to filmy z [Pexels](https://www.pexels.com/license/). Czcionki to [Inter](https://rsms.me/inter/) w grze i [Chakra Petch](https://fonts.google.com/specimen/Chakra+Petch), obie na licencji OFL, jej treść leży w folderze `tlo`. Część ikon w grze pochodzi z [Lucide](https://lucide.dev/license) (licencja ISC).
 
 ## Licencja
 
