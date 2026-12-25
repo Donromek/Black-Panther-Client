@@ -3,7 +3,16 @@
     "wersja": "2.37",
     "data": "2026-12-25",
     "zmiany": [
-      { "tytul": "Nowe logo", "opis": "Nowa pantera w launcherze, w grze i na stronie. Jest prostsza i wyraźna także na małych ikonach." }
+      { "tytul": "Logo jak z filmu", "opis": "Nowa pantera w masce, w launcherze, w grze i na stronie." },
+      { "tytul": "Radar lżejszy i dokładniejszy", "opis": "Radar rzadziej pyta serwer, gdy nikogo z Twoich znajomych nie ma w pobliżu, a szybciej, gdy ktoś jest obok." },
+      { "tytul": "Pinezki dla znajomych", "opis": "Klawisz G zaznacza miejsce, na które patrzysz. Znajomi z radaru na tym samym serwerze widzą je przez 12 sekund." },
+      { "tytul": "Lepszy czat", "opis": "Powtórzone wiadomości łączą się w jedną. Ctrl+F szuka w czacie, a Ctrl i kliknięcie kopiuje wiadomość. Wyłączysz to w zakładce Moduły." },
+      { "tytul": "Szukanie modułów", "opis": "Otwórz menu prawym Shiftem i zacznij pisać nazwę." },
+      { "tytul": "Mody na FPS dla innych wersji", "opis": "Przy nowym profilu, na przykład 26.4.1 z Fabric, launcher sam doda Sodium, Lithium i inne mody na więcej FPS." },
+      { "tytul": "Profil jednym kodem", "opis": "Przycisk Kod przy profilu kopiuje tekst, z którego znajomy zrobi taki sam profil." },
+      { "tytul": "Mody, które się gryzą", "opis": "Przed startem launcher sprawdza, czy jakieś mody się wykluczają albo czegoś im brakuje, i mówi, co zrobić." },
+      { "tytul": "Wykresy", "opis": "Zobaczysz czas gry z tygodnia i miesiąca oraz to, o której godzinie na Twoich serwerach gra najwięcej osób." },
+      { "tytul": "Coś nie działa?", "opis": "Nowy przycisk w zakładce Naprawa kopiuje raport do wysłania nam, bez nicków, czatu i adresów serwerów." }
     ]
   },
   {

@@ -66,6 +66,7 @@ small{display:block;margin-top:16px;font-size:15px;color:var(--pyl)}
 .fps .w{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,8fr);gap:clamp(28px,5vw,72px);align-items:center}
 .fps p{color:var(--pyl);margin-top:16px}
 .fps img{width:100%;border-radius:8px}
+.film .w{padding-bottom:clamp(56px,9vw,120px)}.film video{display:block;width:100%;height:auto;border-radius:8px;margin-top:28px}
 
 /* świat z działającym HUD */
 .gra{padding-top:0}
@@ -162,6 +163,11 @@ nav .gh{display:none}dl{grid-template-columns:minmax(0,1fr)}
   <img src="launcher.webp" width="1600" height="965" loading="lazy" alt="Ustawienia launchera z przyciskiem Zwiększ FPS">
 </div></section>
 
+<section class="film"><div class="w">
+  <h2 data-en="See it in the game">Zobacz go w grze</h2>
+  <video src="film.mp4" poster="film.webp" width="960" height="540" muted loop playsinline controls preload="none" aria-label="Black Panther Client w grze: HUD, radar znajomych i menu modułów"></video>
+</div></section>
+
 <section class="gra" id="gra">
   <div class="w opis">
     <div><h2 data-en="Try it right here">Wypróbuj go tutaj</h2>
@@ -241,6 +247,20 @@ function setLang(on, save) {
   if (save) try { localStorage.setItem('lang', en ? 'en' : 'pl'); } catch (e) { }
 }
 $('#jezyk').onclick = () => setLang(!en, true);
+
+/* Pobieranie z wydań na GitHubie, bo tylko one mają licznik. Bez wydania zostaje zwykły ZIP. */
+fetch('https://api.github.com/repos/Donromek/Black-Panther-Client/releases?per_page=100').then(r => r.ok ? r.json() : Promise.reject()).then(all => {
+  const zip = r => r.assets.find(a => a.name === 'Black-Panther-Client.zip'), last = all.map(zip).find(Boolean);
+  if (!last) return;
+  $$('.pobierz').forEach(a => { a.href = last.browser_download_url; });
+  const n = all.reduce((sum, r) => sum + (zip(r) || { download_count: 0 }).download_count, 0), e = document.createElement('span');
+  if (!n) return;
+  e.textContent = ` Pobrania: ${n}.`; e.dataset.en = ` Downloads: ${n}.`; pl.set(e, e.textContent); if (en) e.textContent = e.dataset.en;
+  $('.pod').append(e);
+}).catch(() => { });
+
+/* Film gra sam tylko wtedy, gdy go widać */
+if (!still) new IntersectionObserver(([v]) => { if (v.isIntersecting) v.target.play().catch(() => { }); else v.target.pause(); }, { threshold: .4 }).observe($('.film video'));
 
 /* Lista zmian prosto z pliku, z którego korzysta launcher */
 fetch('https://raw.githubusercontent.com/Donromek/Black-Panther-Client/main/zmiany.json').then(r => r.ok ? r.json() : Promise.reject()).then(all => {

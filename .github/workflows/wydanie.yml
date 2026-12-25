@@ -1,0 +1,29 @@
+# Dla każdej nowej wersji w zmiany.json robi wydanie z paczką ZIP. Strona pobiera ją stamtąd i pokazuje liczbę pobrań.
+name: Wydanie
+
+on:
+  push:
+    branches: [main]
+    paths: [zmiany.json, .github/workflows/wydanie.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: wydanie
+
+jobs:
+  wydaj:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Zrób wydanie
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          wersja=$(jq -r '.[0].wersja' zmiany.json)
+          # gotowego wydania nie ruszamy, bo podmiana pliku zeruje licznik
+          if gh release view "v$wersja" > /dev/null 2>&1; then echo "Wersja $wersja jest już wydana."; exit 0; fi
+          git archive --format=zip --prefix=Black-Panther-Client/ -o Black-Panther-Client.zip HEAD
+          jq -r '.[0].zmiany[] | "- **\(.tytul)**: \(.opis)"' zmiany.json > opis.md
+          gh release create "v$wersja" Black-Panther-Client.zip --target "$GITHUB_SHA" --title "Black Panther Client $wersja" --notes-file opis.md

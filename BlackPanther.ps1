@@ -126,7 +126,7 @@ function Assert-CanPlay {
 # ---------------------------------------------------------------- ustawienia
 $settingsFile = "$root\settings.json"
 $firstRun = -not (Test-Path -LiteralPath $settingsFile)
-$settings = @{ ram = 4096; altRam = 2048; oneWindow = $false; gridSlots = @(1, 2, 3, 4); width = 1280; height = 720; jvm = ''; prelaunch = ''; gpu = $false; discord = $true; console = $false; farm = $false; clicker = $false; animation = $null; lang = ''; profile = ''; seen = ''; servers = @(); webhook = '' }
+$settings = @{ ram = 4096; altRam = 2048; oneWindow = $false; gridSlots = @(1, 2, 3, 4); width = 1280; height = 720; jvm = ''; prelaunch = ''; gpu = $false; discord = $true; console = $false; farm = $false; clicker = $false; animation = $null; lang = ''; profile = ''; seen = ''; servers = @(); webhook = ''; clash = '' }
 if (Test-Path -LiteralPath "$root\ram.txt") { $settings.ram = [int](Get-Content -LiteralPath "$root\ram.txt") }
 if (Test-Path -LiteralPath $settingsFile) {
     try {
@@ -2366,6 +2366,35 @@ function Update-PlayTime {
     $ui.PlayTimeRow.Visibility = if ($days.Count) { 'Visible' } else { 'Collapsed' }
     $ui.PlayTimeText.Text = "Czas gry: dziś $(Format-PlayTime (Measure-PlayTime $days $today)), w tym tygodniu $(Format-PlayTime (Measure-PlayTime $days $monday))"
 }
+# Słupki do okienek. $bars: @{ value; label; tip }, podpis może być pusty.
+function New-Bars($title, $bars) {
+    $box = New-Object Windows.Controls.StackPanel -Property @{ Margin = '0,0,12,18' }
+    [void]$box.Children.Add((New-Object Windows.Controls.TextBlock -Property @{ Text = $title; FontSize = 14; Foreground = '#A3A9B0'; TextWrapping = 'Wrap'; Margin = '0,0,0,8' }))
+    $grid = New-Object Windows.Controls.Primitives.UniformGrid -Property @{ Rows = 1; Margin = '0,0,8,0' }
+    $max = [Math]::Max(1, ($bars | ForEach-Object { $_.value } | Measure-Object -Maximum).Maximum)
+    foreach ($b in $bars) {
+        $column = New-Object Windows.Controls.StackPanel -Property @{ ToolTip = $b.tip; Background = 'Transparent' }
+        $place = New-Object Windows.Controls.Border -Property @{ Height = 60 }
+        $height = if ($b.value -gt 0) { [Math]::Max(3, 60 * $b.value / $max) } else { 2 }
+        $place.Child = New-Object Windows.Controls.Border -Property @{ Height = $height; VerticalAlignment = 'Bottom'; Margin = '2,0'; CornerRadius = '2,2,0,0'; Background = $(if ($b.value -gt 0) { '#C6D478' } else { '#26FFFFFF' }) }
+        [void]$column.Children.Add($place)
+        [void]$column.Children.Add((New-Object Windows.Controls.TextBlock -Property @{ Text = [string]$b.label; FontSize = 11; Foreground = '#8C9198'; HorizontalAlignment = 'Center'; Margin = '-6,4,-6,0' }))
+        [void]$grid.Children.Add($column)
+    }
+    [void]$box.Children.Add($grid)
+    return $box
+}
+# Ostatnie $count dni razem z dzisiejszym
+function Get-DayBars($days, [int]$count) {
+    for ($i = $count - 1; $i -ge 0; $i--) {
+        $day = (Get-Date).Date.AddDays(-$i)
+        $key = $day.ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
+        $sum = 0
+        if ($days[$key]) { foreach ($v in $days[$key].Values) { $sum += $v } }
+        # przy 30 dniach podpisany jest co piąty słupek, licząc od dzisiaj
+        @{ value = $sum; tip = "$($day.ToString('dd.MM')): $(Format-PlayTime $sum)"; label = $(if ($count -le 7 -or $i % 5 -eq 0) { $day.ToString('dd.MM') } else { '' }) }
+    }
+}
 function Show-PlayTime {
     $days = Get-PlayTime
     $today, $monday = Get-PlayDays
@@ -2375,6 +2404,7 @@ function Show-PlayTime {
     }
     # @(): przy jednym dniu [0] dałoby samą pierwszą cyfrę daty, czyli rok 0001
     $first = @($days.Keys | Sort-Object)[0]
+    $rows = @((New-Bars 'Ostatnie 7 dni' @(Get-DayBars $days 7)), (New-Bars 'Ostatnie 30 dni' @(Get-DayBars $days 30))) + @($rows)
     [void](Show-Dialog "Razem $(Format-PlayTime (Measure-PlayTime $days '')) od $(([datetime]$first).ToString('dd.MM.yyyy')). Multikonta nie są liczone." 'Czas gry' @($rows) 'OK' '')
 }
 
@@ -2825,6 +2855,152 @@ function Get-ModId($path) {
         if ($text -match '(?m)^\s{0,4}"id"\s*:\s*"([a-z][a-z0-9\-_]+)"' -or $text -match '"id"\s*:\s*"([a-z][a-z0-9\-_]+)"') { return $Matches[1] }
     } catch {}
     return ''
+}
+
+# Czego mody same o sobie pilnują: wymagane mody, wersja gry i mody, z którymi nie działają. Sprawdzamy to przed startem,
+# bo Fabric pokazuje to dopiero w swoim oknie. Czego nie da się odczytać, tego nie zgłaszamy.
+Add-Type -TypeDefinition @'
+using System; using System.Collections.Generic; using System.Globalization; using System.IO; using System.IO.Compression; using System.Linq; using System.Text;
+public static class BpClash {
+    class Mod { public string File, Id, Name, Version, Env; public Dictionary<string, object> Depends, Breaks; public List<string[]> Gives = new List<string[]>(); }
+    // Część modów ma w opisach znaki, których zwykły parser JSON nie przyjmuje
+    class Json {
+        readonly string s; int i;
+        public Json(string text) { s = text.TrimStart('\uFEFF'); }
+        void Skip() { while (i < s.Length && char.IsWhiteSpace(s[i])) i++; }
+        public object Read(int depth) {
+            Skip();
+            if (depth > 40 || i >= s.Length) throw new FormatException();
+            char c = s[i];
+            if (c == '{') {
+                var map = new Dictionary<string, object>(); i++;
+                while (true) { Skip(); if (s[i] == '}') { i++; return map; } if (s[i] == ',') { i++; continue; } string key = Text(); Skip(); if (s[i++] != ':') throw new FormatException(); map[key] = Read(depth + 1); }
+            }
+            if (c == '[') {
+                var list = new List<object>(); i++;
+                while (true) { Skip(); if (s[i] == ']') { i++; return list; } if (s[i] == ',') { i++; continue; } list.Add(Read(depth + 1)); }
+            }
+            if (c == '"') return Text();
+            int from = i; while (i < s.Length && ",]} \t\r\n".IndexOf(s[i]) < 0) i++;
+            if (i == from) throw new FormatException();
+            return s.Substring(from, i - from);
+        }
+        string Text() {
+            if (s[i++] != '"') throw new FormatException();
+            var b = new StringBuilder();
+            while (s[i] != '"') {
+                if (s[i] != '\\') { b.Append(s[i++]); continue; }
+                char c = s[i + 1]; i += 2;
+                if (c == 'u') { b.Append((char)int.Parse(s.Substring(i, 4), NumberStyles.HexNumber)); i += 4; } else b.Append(c == 'n' ? '\n' : c == 't' ? '\t' : c);
+            }
+            i++; return b.ToString();
+        }
+    }
+    static string Str(Dictionary<string, object> map, string key) { object v; return map.TryGetValue(key, out v) && v is string ? (string)v : ""; }
+    static Dictionary<string, object> Map(Dictionary<string, object> map, string key) { object v; return map.TryGetValue(key, out v) && v is Dictionary<string, object> ? (Dictionary<string, object>)v : new Dictionary<string, object>(); }
+    static Mod Load(Stream stream, string file, int depth) {
+        using (var zip = new ZipArchive(stream, ZipArchiveMode.Read)) {
+            var entry = zip.GetEntry("fabric.mod.json"); if (entry == null) return null;
+            string text; using (var r = new StreamReader(entry.Open(), Encoding.UTF8)) text = r.ReadToEnd();
+            var map = (Dictionary<string, object>)new Json(text).Read(0);
+            var mod = new Mod { File = file, Id = Str(map, "id"), Name = Str(map, "name"), Version = Str(map, "version"), Env = Str(map, "environment"), Depends = Map(map, "depends"), Breaks = Map(map, "breaks") };
+            if (mod.Name == "") mod.Name = mod.Id;
+            mod.Gives.Add(new[] { mod.Id, mod.Version });
+            object v;
+            if (map.TryGetValue("provides", out v) && v is List<object>) foreach (var p in (List<object>)v) if (p is string) mod.Gives.Add(new[] { (string)p, mod.Version });
+            if (depth < 4 && map.TryGetValue("jars", out v) && v is List<object>) foreach (var j in (List<object>)v) {
+                var inner = j is Dictionary<string, object> ? zip.GetEntry(Str((Dictionary<string, object>)j, "file")) : null; if (inner == null) continue;
+                using (var memory = new MemoryStream()) { using (var s = inner.Open()) s.CopyTo(memory); memory.Position = 0; var m = Load(memory, file, depth + 1); if (m != null) mod.Gives.AddRange(m.Gives); }
+            }
+            return mod;
+        }
+    }
+    // null: to nie jest wersja w postaci liczb
+    static int[] Numbers(string v, out string pre) {
+        pre = null; int plus = v.IndexOf('+'); if (plus >= 0) v = v.Substring(0, plus);
+        int dash = v.IndexOf('-'); if (dash >= 0) { pre = v.Substring(dash + 1); v = v.Substring(0, dash); }
+        var parts = v.Split('.'); var n = new int[parts.Length];
+        for (int i = 0; i < n.Length; i++) if (!int.TryParse(parts[i], NumberStyles.None, CultureInfo.InvariantCulture, out n[i])) return null;
+        return n;
+    }
+    static int Compare(int[] a, string ap, int[] b, string bp) {
+        for (int i = 0; i < Math.Max(a.Length, b.Length); i++) { int d = (i < a.Length ? a[i] : 0) - (i < b.Length ? b[i] : 0); if (d != 0) return d; }
+        if (ap == bp) return 0; if (ap == null) return 1; if (bp == null) return -1; if (bp == "") return 1; if (ap == "") return -1;
+        string[] x = ap.Split('.'), y = bp.Split('.');
+        for (int i = 0; i < Math.Min(x.Length, y.Length); i++) { int p, q; bool pn = int.TryParse(x[i], out p), qn = int.TryParse(y[i], out q); int d = pn && qn ? p - q : pn ? -1 : qn ? 1 : string.CompareOrdinal(x[i], y[i]); if (d != 0) return d; }
+        return x.Length - y.Length;
+    }
+    // null: nie wiadomo
+    public static bool? Fits(string version, string rule) {
+        rule = rule.Trim(); if (rule == "" || rule == "*") return true;
+        string vp; var v = Numbers(version, out vp);
+        foreach (var raw in rule.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)) {
+            string op = raw.StartsWith(">=") || raw.StartsWith("<=") ? raw.Substring(0, 2) : "><=~^".IndexOf(raw[0]) >= 0 ? raw.Substring(0, 1) : "", want = raw.Substring(op.Length);
+            if ((op == "" || op == "=") && want == version) continue;
+            if (v == null) return null;
+            string wp; bool ok;
+            if (op == "" && (want.EndsWith(".x") || want.EndsWith(".X") || want.EndsWith(".*"))) {
+                var head = Numbers(want.Substring(0, want.Length - 2), out wp); if (head == null) return null;
+                ok = true; for (int i = 0; i < head.Length; i++) if ((i < v.Length ? v[i] : 0) != head[i]) ok = false;
+            } else {
+                var w = Numbers(want, out wp); if (w == null) return null;
+                int c = Compare(v, vp, w, wp); Func<int, int> at = i => (i < v.Length ? v[i] : 0) - (i < w.Length ? w[i] : 0);
+                ok = op == ">=" ? c >= 0 : op == "<=" ? c <= 0 : op == ">" ? c > 0 : op == "<" ? c < 0 : op == "~" ? c >= 0 && at(0) == 0 && at(1) == 0 : op == "^" ? c >= 0 && at(0) == 0 : c == 0;
+            }
+            if (!ok) return false;
+        }
+        return true;
+    }
+    static bool? Any(string version, object rules) {
+        var list = rules is List<object> ? ((List<object>)rules).OfType<string>().ToList() : new List<string> { rules as string ?? "*" }; bool? result = false;
+        foreach (var r in list) { var f = Fits(version, r); if (f == true) return true; if (f == null) result = null; }
+        return result;
+    }
+    // Każdy problem to: rodzaj, plik, mod, drugi mod albo wersja
+    public static string[][] Check(string[] files, string minecraft, string loader) {
+        var mods = new List<Mod>(); bool all = true;
+        foreach (var f in files) try { using (var s = File.OpenRead(f)) { var m = Load(s, Path.GetFileName(f), 0); if (m != null && m.Id != "") mods.Add(m); } } catch { all = false; }
+        var have = new Dictionary<string, List<string>>(); var names = new Dictionary<string, string>(); var result = new List<string[]>();
+        have["minecraft"] = new List<string> { minecraft }; if (loader != "") have["fabricloader"] = new List<string> { loader };
+        foreach (var m in mods.Where(m => m.Env != "server")) foreach (var g in m.Gives) { if (!have.ContainsKey(g[0])) have[g[0]] = new List<string>(); have[g[0]].Add(g[1]); if (g[0] == m.Id) names[g[0]] = m.Name; }
+        foreach (var twice in mods.GroupBy(m => m.Id).Where(g => g.Count() > 1)) result.Add(new[] { "twice", twice.Last().File, twice.First().Name, string.Join(", ", twice.Select(m => m.File).ToArray()) });
+        foreach (var m in mods.Where(m => m.Env != "server")) {
+            foreach (var d in m.Depends) {
+                if (d.Key == "java" || d.Key == "fabricloader" && loader == "") continue;
+                if (!have.ContainsKey(d.Key)) { if (all) result.Add(new[] { "missing", m.File, m.Name, d.Key }); }
+                else if (have[d.Key].All(v => Any(v, d.Value) == false)) result.Add(new[] { d.Key == "minecraft" ? "game" : "old", m.File, m.Name, names.ContainsKey(d.Key) ? names[d.Key] : d.Key });
+            }
+            foreach (var b in m.Breaks) if (b.Key != m.Id && have.ContainsKey(b.Key) && have[b.Key].All(v => Any(v, b.Value) == true)) result.Add(new[] { "breaks", m.File, m.Name, names.ContainsKey(b.Key) ? names[b.Key] : b.Key });
+        }
+        return result.ToArray();
+    }
+}
+'@ -ReferencedAssemblies System.Core, System.IO.Compression
+function Get-Clashes {
+    if ($current.loader -ne 'fabric' -or -not (Test-Path -LiteralPath "$game\mods")) { return }
+    $files = @(Get-ChildItem -LiteralPath "$game\mods" -File | Where-Object { $_.Name -like '*.jar' } | ForEach-Object { $_.FullName })
+    if (-not $files) { return }
+    $nice = @{ 'fabric-api' = 'Fabric API'; 'friendradar' = 'Black Panther Client' }
+    foreach ($c in [BpClash]::Check([string[]]$files, $current.minecraft, [string]$current.loaderVersion)) {
+        switch ($c[0]) {
+            'breaks' { @{ title = "$($c[2]) nie działa razem z $($c[3])"; text = 'Wyłącz jeden z nich w zakładce Mody.' } }
+            'missing' { @{ title = "$($c[2]) potrzebuje moda $(if ($nice[$c[3]]) { $nice[$c[3]] } else { $c[3] })"; text = "Dodaj go w zakładce Mody albo wyłącz plik $($c[1])." } }
+            'old' { @{ title = "$($c[2]) potrzebuje innej wersji $($c[3])"; text = 'Zaktualizuj oba w zakładce Mody.' } }
+            'game' { @{ title = "$($c[2]) jest dla innej wersji Minecrafta"; text = "Wyłącz plik $($c[1]) albo znajdź wersję dla $($current.minecraft)." } }
+            'twice' { @{ title = "$($c[2]) jest dodany dwa razy"; text = "Usuń starszy plik: $($c[3])." } }
+        }
+    }
+}
+# $true, gdy można uruchamiać. O te same problemy pytamy tylko raz.
+function Confirm-Mods {
+    try { $list = @(Get-Clashes) } catch { return $true }
+    if (-not $list) { return $true }
+    $mark = "$($current.id): $(($list | ForEach-Object { $_.title }) -join '; ')"
+    if ($settings.clash -eq $mark) { return $true }
+    if (-not (Confirm-Action 'Z tymi modami gra może się nie włączyć.' 'Uruchom mimo to' 'Anuluj' 'Mody się gryzą' $list)) { return $false }
+    $settings.clash = $mark
+    Write-Settings
+    return $true
 }
 
 # Nasz mod zastępuje też mody, które wcześniej były osobnymi plikami; wymienia je w polu "provides"
@@ -3564,6 +3740,8 @@ function Install-PackFiles($pack, $target) {
         Copy-Item -LiteralPath $m.local -Destination $path
     }
     # ustawienia autora modpacka; "client-overrides" na końcu, bo mają pierwszeństwo
+    # profil z kodu nie ma pliku z ustawieniami
+    if (-not $pack.file) { return }
     Set-Status 'Kopiuję ustawienia modpacka...'
     $zip = [IO.Compression.ZipFile]::OpenRead($pack.file)
     try {
@@ -3616,6 +3794,59 @@ function Export-Profile($p, $target) {
     } finally { $zip.Dispose() }
     Move-Item -LiteralPath $draft -Destination $target -Force
     return [pscustomobject]@{ links = $links.Count; own = $own.Count }
+}
+
+# Kod profilu to spakowany tekst: nazwa, wersja gry, loader, jego wersja, czy z naszymi modami i numery wersji modów z Modrinth.
+# Nic nie trafia na żaden serwer, cały profil jest w samym kodzie.
+function ConvertTo-ProfileCode($lines) {
+    $out = New-Object IO.MemoryStream
+    $pack = New-Object IO.Compression.DeflateStream $out, ([IO.Compression.CompressionMode]::Compress)
+    $bytes = $utf8.GetBytes(($lines -join "`n"))
+    $pack.Write($bytes, 0, $bytes.Length); $pack.Dispose()
+    return 'BP1-' + [Convert]::ToBase64String($out.ToArray()).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+}
+function Read-ProfileCode($code) {
+    $wrong = 'To nie jest poprawny kod profilu. Skopiuj go jeszcze raz w całości.'
+    $code = $code -replace '\s', ''
+    if ($code -notmatch '^BP1-([\w\-]{8,8000})$') { throw $wrong }
+    $text = $Matches[1].Replace('-', '+').Replace('_', '/')
+    try {
+        $in = New-Object IO.MemoryStream (, [Convert]::FromBase64String($text.PadRight([int][Math]::Ceiling($text.Length / 4) * 4, '=')))
+        $pack = New-Object IO.Compression.DeflateStream $in, ([IO.Compression.CompressionMode]::Decompress)
+        $buffer = New-Object byte[] 20000; $size = 0
+        while ($size -lt $buffer.Length -and ($n = $pack.Read($buffer, $size, $buffer.Length - $size)) -gt 0) { $size += $n }
+        $lines = @($utf8.GetString($buffer, 0, $size) -split "`n")
+    } catch { throw $wrong }
+    if ($lines.Count -lt 5 -or -not $lines[0].Trim() -or $lines[0].Length -gt 48 -or $lines[1] -notmatch '^\d+(\.\d+)+$' -or -not $loaderNames.ContainsKey($lines[2]) -or $lines[3] -notmatch '^[\w\.\-\+]*$') { throw $wrong }
+    $ids = @($lines | Select-Object -Skip 5 | Where-Object { $_ })
+    if ($ids.Count -gt 500 -or @($ids | Where-Object { $_ -notmatch '^[A-Za-z0-9]{8}$' })) { throw $wrong }
+    return [pscustomobject]@{ name = $lines[0].Trim(); minecraft = $lines[1]; loader = $lines[2]; loaderVersion = $lines[3]; client = $lines[4] -eq '1'; ids = $ids }
+}
+function Get-ProfileCode($p) {
+    $ours = if ($p.client -and (Test-Path -LiteralPath "$($p.game)\blackpanther-mods.txt")) { @(Get-Content -LiteralPath "$($p.game)\blackpanther-mods.txt" -Encoding UTF8) } else { @() }
+    $mods = @(if (Test-Path -LiteralPath "$($p.game)\mods") { Get-ChildItem -LiteralPath "$($p.game)\mods" -File | Where-Object { $_.Name -like '*.jar' -and $ours -notcontains $_.Name } })
+    if (-not $mods -and -not $p.client) { throw 'Ten profil nie ma jeszcze modów, więc nie ma czego udostępnić.' }
+    $sums = @(if ($mods) { Get-Hashes $mods })
+    $found = @{}
+    foreach ($part in Get-Chunks @($sums | Where-Object { $_ } | Select-Object -Unique) 200) {
+        foreach ($v in (Invoke-Web "$modrinth/version_files" @{ hashes = $part; algorithm = 'sha1' }).PSObject.Properties) { $found[$v.Name] = [string]$v.Value.id }
+    }
+    $lost = @(for ($i = 0; $i -lt $mods.Count; $i++) { if (-not $sums[$i] -or -not $found[$sums[$i]]) { $mods[$i].Name } })
+    $name = $p.name.Trim(); if ($name.Length -gt 48) { $name = $name.Substring(0, 48) }
+    $lines = @($name, $p.minecraft, $p.loader, [string]$p.loaderVersion, $(if ($p.client) { '1' } else { '0' })) + @($found.Values | Sort-Object -Unique)
+    return [pscustomobject]@{ code = (ConvertTo-ProfileCode $lines); count = $mods.Count - $lost.Count; lost = $lost }
+}
+# Zamienia kod na taki sam opis jak przy modpacku z pliku
+function Get-CodePack($code) {
+    $c = Read-ProfileCode $code
+    $files = @()
+    foreach ($part in Get-Chunks $c.ids 100) {
+        foreach ($v in Invoke-Web "$modrinth/versions?ids=$([Uri]::EscapeDataString((ConvertTo-Json -InputObject ([object[]]@($part)) -Compress)))") {
+            $f = Get-PrimaryFile $v
+            $files += [pscustomobject]@{ path = "mods/$($f.filename)"; hashes = $f.hashes; downloads = @([string]$f.url); fileSize = [long]$f.size }
+        }
+    }
+    return [pscustomobject]@{ file = ''; name = $c.name; number = ''; minecraft = $c.minecraft; loader = $c.loader; loaderVersion = $c.loaderVersion; files = $files; client = $c.client; lost = $c.ids.Count - $files.Count }
 }
 
 # Pobiera plik .mrpack wybranej wersji modpacka
@@ -4147,6 +4378,7 @@ $xaml = @'
             <Button x:Name="main" Padding="15,8" FontSize="14"/>
             <Button x:Name="folder" Padding="13,8" FontSize="14" Margin="8,0,0,0" Content="Folder"/>
             <Button x:Name="export" Padding="13,8" FontSize="14" Margin="8,0,0,0" Content="Eksport" ToolTip="Zapisz mody profilu jako .mrpack"/>
+            <Button x:Name="share" Padding="13,8" FontSize="14" Margin="8,0,0,0" Content="Kod" ToolTip="Skopiuj kod, z którego znajomy zrobi taki sam profil"/>
             <Button x:Name="remove" Padding="13,8" FontSize="14" Margin="8,0,0,0" Content="Usuń"/>
           </StackPanel>
           <StackPanel VerticalAlignment="Center">
@@ -4245,6 +4477,7 @@ $xaml = @'
         <StackPanel>
           <DockPanel Margin="0,0,0,6">
             <TextBlock DockPanel.Dock="Right" FontSize="13"><Hyperlink x:Name="EditServers" Foreground="#B4BAC1" TextDecorations="{x:Null}"><Run x:Name="EditServersText" Text="Dodaj"/></Hyperlink></TextBlock>
+            <TextBlock x:Name="ServerChartPart" DockPanel.Dock="Right" FontSize="13" Margin="0,0,12,0" Visibility="Collapsed"><Hyperlink x:Name="ServerChart" Foreground="#B4BAC1" TextDecorations="{x:Null}">Wykres</Hyperlink></TextBlock>
             <TextBlock Text="Serwery" FontSize="13" Foreground="#A3A9B0"/>
           </DockPanel>
           <TextBlock x:Name="ServersEmpty" Text="Dodaj ulubiony serwer, a wejdziesz na niego jednym kliknięciem." FontSize="13" Foreground="#8C9198" TextWrapping="Wrap" LineHeight="18"/>
@@ -4287,7 +4520,7 @@ $xaml = @'
               <RadioButton x:Name="NewCustom" Style="{StaticResource Nav}" GroupName="new" Content="Własny profil" IsChecked="True"/>
               <RadioButton x:Name="NewPack" Style="{StaticResource Nav}" GroupName="new" Content="Modpack z Modrinth"/>
               <RadioButton x:Name="NewCurse" Style="{StaticResource Nav}" GroupName="new" Content="Z CurseForge" Visibility="Collapsed"/>
-              <RadioButton x:Name="NewFile" Style="{StaticResource Nav}" GroupName="new" Content="Z pliku"/>
+              <RadioButton x:Name="NewFile" Style="{StaticResource Nav}" GroupName="new" Content="Z pliku lub kodu"/>
             </StackPanel>
             <Grid>
               <DockPanel x:Name="PackSearch" Visibility="Collapsed">
@@ -4297,6 +4530,11 @@ $xaml = @'
               <StackPanel x:Name="FilePick" Visibility="Collapsed" VerticalAlignment="Center" HorizontalAlignment="Center">
                 <TextBlock x:Name="FileText" Text="Plik .mrpack to modpack zapisany z Modrinth albo z innego launchera." Foreground="#A3A9B0" Margin="0,0,0,16"/>
                 <Button x:Name="ChooseFile" Style="{StaticResource Primary}" Content="Wybierz plik" HorizontalAlignment="Center"/>
+                <TextBlock Text="Albo wklej kod profilu od znajomego" Foreground="#A3A9B0" Margin="0,30,0,8"/>
+                <DockPanel Width="440">
+                  <Button x:Name="ReadCode" DockPanel.Dock="Right" Content="Wczytaj kod" Margin="10,0,0,0"/>
+                  <TextBox x:Name="CodeText" MaxLength="9000"/>
+                </DockPanel>
               </StackPanel>
               <DockPanel x:Name="NewForm" Margin="0,0,8,0">
                 <Border x:Name="Banner" DockPanel.Dock="Top" Height="84" CornerRadius="5" Margin="0,0,0,14">
@@ -4319,6 +4557,7 @@ $xaml = @'
                   <DockPanel Margin="0,4,0,8"><TextBlock Text="Pamięć RAM" Width="130" VerticalAlignment="Center"/><TextBlock x:Name="NewRamText" DockPanel.Dock="Right" Width="80" TextAlignment="Right" VerticalAlignment="Center"/>
                     <Slider x:Name="NewRam" Minimum="2048" Maximum="16384" TickFrequency="256" IsSnapToTickEnabled="True" SmallChange="256" LargeChange="1024"/></DockPanel>
                   <CheckBox x:Name="NewClient" Content="Dodaj mody Black Panther Client (radar, HUD, tła)" Margin="0,4,0,0"/>
+                  <CheckBox x:Name="NewFps" Content="Dodaj mody na więcej FPS (Sodium, Lithium i inne)" Margin="0,4,0,0"/>
                   <TextBlock x:Name="NewNote" TextWrapping="Wrap" FontSize="14" Foreground="#8C9198" Margin="0,4,0,0"/>
                 </StackPanel>
               </DockPanel>
@@ -4459,6 +4698,7 @@ $xaml = @'
             <StackPanel Orientation="Horizontal" Margin="0,24,0,0">
               <Button x:Name="Repair" Style="{StaticResource Primary}" Content="Napraw"/>
               <Button x:Name="Logs" Content="Kopiuj logi" Margin="10,0,0,0"/>
+              <Button x:Name="Report" Content="Coś nie działa" Margin="10,0,0,0" ToolTip="Skopiuj raport do wysłania nam"/>
               <Button x:Name="Explain" Content="Wyjaśnij ostatni crash" Margin="10,0,0,0"/>
               <Button x:Name="ShowNews" Content="Co nowego" Margin="10,0,0,0"/>
             </StackPanel>
@@ -4844,6 +5084,7 @@ function Update-Servers {
     $servers = @(Get-Servers)
     $ui.ServersEmpty.Visibility = if ($servers) { 'Collapsed' } else { 'Visible' }
     $ui.EditServersText.Text = if ($servers) { 'Edytuj' } else { 'Dodaj' }
+    $ui.ServerChartPart.Visibility = if ($servers) { 'Visible' } else { 'Collapsed' }
     $ui.ServerList.Children.Clear()
     foreach ($server in $servers) {
         $row = New-Row 'ServerRow'
@@ -4865,6 +5106,50 @@ function Join-Server($server) {
         if (-not $script:closed) { Update-ServerRows }
     }
 }
+# serwery-historia.json: adres -> godzina "yyyy-MM-dd HH" -> najwięcej graczy. Zbiera ją tylko otwarty launcher, przez 14 dni.
+$serverFile = "$root\serwery-historia.json"
+$serverLog = @{ data = $null; saved = [datetime]::MinValue }
+function Read-ServerLog {
+    if ($serverLog.data) { return $serverLog.data }
+    $data = @{}
+    if (Test-Path -LiteralPath $serverFile) {
+        try {
+            foreach ($a in ([IO.File]::ReadAllText($serverFile) | ConvertFrom-Json).PSObject.Properties) {
+                $data[$a.Name] = @{}
+                foreach ($h in $a.Value.PSObject.Properties) { $data[$a.Name][$h.Name] = [int]$h.Value }
+            }
+        } catch { $data = @{} }
+    }
+    $serverLog.data = $data
+    return $data
+}
+function Add-ServerLog($address, [int]$players) {
+    $data = Read-ServerLog
+    $culture = [Globalization.CultureInfo]::InvariantCulture
+    $hour = (Get-Date).ToString('yyyy-MM-dd HH', $culture)
+    if (-not $data[$address]) { $data[$address] = @{} }
+    $data[$address][$hour] = [Math]::Max([int]$data[$address][$hour], $players)
+    if ((Get-Date) -lt $serverLog.saved.AddMinutes(1)) { return }
+    $serverLog.saved = Get-Date
+    $old = (Get-Date).AddDays(-14).ToString('yyyy-MM-dd HH', $culture)
+    foreach ($a in @($data.Keys)) { foreach ($h in @($data[$a].Keys)) { if ($h -lt $old) { $data[$a].Remove($h) } }; if (-not $data[$a].Count) { $data.Remove($a) } }
+    try { [IO.File]::WriteAllText($serverFile, (ConvertTo-Json $data -Depth 3 -Compress), $utf8) } catch { }
+}
+# Średnia z każdej godziny doby
+function Get-HourBars($hours) {
+    for ($h = 0; $h -lt 24; $h++) {
+        $end = ' {0:00}' -f $h
+        $found = @($hours.Keys | Where-Object { $_.EndsWith($end) } | ForEach-Object { $hours[$_] })
+        $mean = if ($found) { [int]($found | Measure-Object -Average).Average } else { 0 }
+        @{ value = $mean; label = $(if ($h % 3 -eq 0) { "$h" } else { '' }); tip = $(if ($found) { "${h}:00, średnio $mean graczy" } else { "${h}:00, brak danych" }) }
+    }
+}
+function Show-ServerLog {
+    $data = Read-ServerLog
+    $charts = @(foreach ($server in Get-Servers) { if ($data[$server.address]) { New-Bars $server.name @(Get-HourBars $data[$server.address]) } })
+    if (-not $charts) { Show-Info 'Zostaw launcher otwarty na stronie Start, a zacznie zapisywać, ile osób gra na Twoich serwerach.' 'Nie ma jeszcze danych'; return }
+    [void](Show-Dialog 'Średnia liczba graczy o każdej godzinie z ostatnich 14 dni. Launcher liczy ją tylko wtedy, gdy jest otwarty na stronie Start.' 'Gracze na serwerach' $charts 'OK' '')
+}
 function Update-ServerCheck {
     foreach ($address in @($serverCheck.tasks.Keys)) {
         $task = $serverCheck.tasks[$address]
@@ -4879,6 +5164,7 @@ function Update-ServerCheck {
             }
         } catch { }
         $serverInfo[$address] = $state
+        if ($state.on) { Add-ServerLog $address $state.players }
         Update-ServerRows
     }
     if ($serverCheck.tasks.Count -or (Get-Date) -lt $serverCheck.next -or $script:busy -or $win.WindowState -eq 'Minimized' -or -not (Test-ServersShown)) { return }
@@ -5060,13 +5346,14 @@ function Update-ProfileList {
         $row.FindName('text').Text = "Minecraft $($p.minecraft) $(Get-LoaderText $p)$(if ($p.modpack) { ", modpack $($p.modpack)" } elseif ($p.multi) { ', kilka kont naraz' } elseif ($p.builtIn) { ', radar, HUD i tła' })"
         if ($p.builtIn) { $row.FindName('icon').Source = $ui.Logo.Source } else { Set-RowIcon $row $p.icon $p.name }
         $main = $row.FindName('main'); $folder = $row.FindName('folder'); $export = $row.FindName('export'); $remove = $row.FindName('remove')
-        $main.Tag = $folder.Tag = $export.Tag = $remove.Tag = $p
+        $share = $row.FindName('share')
+        $main.Tag = $folder.Tag = $export.Tag = $remove.Tag = $share.Tag = $p
         if ($p.id -eq $current.id) {
             $main.Content = 'Wybrany'; $main.IsEnabled = $false
             $row.BorderBrush = '#C6D478'
         } else { $main.Content = 'Wybierz' }
         if ($p.builtIn) { $remove.Visibility = 'Collapsed' }
-        if ($p.multi) { $export.Visibility = 'Collapsed' }
+        if ($p.multi) { $export.Visibility = $share.Visibility = 'Collapsed' }
         $main.Add_Click({ param($sender) Invoke-Safe { Switch-Profile $sender.Tag; Update-ProfileList; Start-ModCheck } })
         $folder.Add_Click({ param($sender) Invoke-Safe {
             if (-not (Test-Path -LiteralPath $sender.Tag.game)) { throw 'Najpierw uruchom grę przyciskiem Graj.' }
@@ -5081,6 +5368,16 @@ function Update-ProfileList {
             try { $done = Export-Profile $p $dialog.FileName } finally { Hide-Work }
             Set-Status 'Zapisano modpack.'
             Show-Info "Mody z Modrinth: $($done.links). Dołączone jako pliki: $($done.own).`n`nW paczce nie ma kont, światów ani ustawień. Kumpel wczyta ją w zakładce Profile: Nowy profil, Z pliku." 'Modpack gotowy'
+        } })
+        $share.Add_Click({ param($sender) Invoke-Safe {
+            if ($script:busy) { throw 'Poczekaj, aż launcher skończy.' }
+            Show-Work 'Przygotowuję kod'
+            try { $done = Get-ProfileCode $sender.Tag } finally { Hide-Work }
+            [Windows.Clipboard]::SetText($done.code)
+            Set-Status 'Skopiowano kod profilu.'
+            $text = "Wyślij go znajomemu. Wklei go w zakładce Profile: Nowy profil, Z pliku lub kodu. Mody w kodzie: $($done.count)."
+            if ($done.lost) { $text += "`n`nTych modów nie ma na Modrinth, więc kod ich nie zawiera: $(($done.lost | Select-Object -First 8) -join ', ')$(if ($done.lost.Count -gt 8) { '...' })" }
+            Show-Info $text 'Kod profilu jest w schowku'
         } })
         $remove.Add_Click({ param($sender) Invoke-Safe { Remove-Profile $sender.Tag } })
         [void]$ui.ProfileList.Children.Add($row)
@@ -5225,7 +5522,7 @@ function Show-NewPage($mode) {
     $ui[@{ custom = 'NewCustom'; pack = 'NewPack'; curse = 'NewCurse'; file = 'NewFile' }[$mode]].IsChecked = $true
     $ui.NewName.Text = ''
     $ui.NewRam.Value = [Math]::Max(4096, $settings.ram)
-    $ui.NewClient.IsChecked = $true
+    $ui.NewClient.IsChecked = $ui.NewFps.IsChecked = $true
     $ui.PackSearch.Visibility = if ($mode -in 'pack', 'curse') { 'Visible' } else { 'Collapsed' }
     $ui.FilePick.Visibility = if ($mode -eq 'file') { 'Visible' } else { 'Collapsed' }
     $ui.NewForm.Visibility = if ($mode -eq 'custom') { 'Visible' } else { 'Collapsed' }
@@ -5273,6 +5570,7 @@ function Update-NewForm {
     }
     $fits = Test-ClientFits $mc $loader
     $ui.NewClient.Visibility = if ($fits) { 'Visible' } else { 'Collapsed' }
+    $ui.NewFps.Visibility = if ($newMode -eq 'custom' -and -not $fits -and $loader -ne 'vanilla') { 'Visible' } else { 'Collapsed' }
     $ui.NewNote.Text = if ($loader -eq 'vanilla') { 'Do gry na serwerach online wybierz wersję z Fabric: czysty Minecraft nie obsługuje moda do logowania, więc zagrasz tylko w trybie jednoosobowym.' }
         elseif ($fits) { '' }
         elseif ($loginFor.Count -and -not $loginFor["$mc $loader"]) { "Mod do logowania nie ma jeszcze wydania dla Minecrafta $mc z $($loaderNames[$loader]), więc zagrasz tylko w trybie jednoosobowym. Do gry na serwerach wybierz inną wersję." }
@@ -5317,6 +5615,14 @@ function Select-Pack($hit) {
     Set-Status 'Gotowe do startu'
     if ($newMode -eq 'pack') { Show-PickedPack }
 }
+# Mody na FPS z Modrinth dla wybranego profilu. Te bez stabilnego wydania dla jego wersji gry są pomijane.
+$fpsMods = 'sodium', 'lithium', 'ferrite-core', 'immediatelyfast', 'entityculling', 'badoptimizations', 'moreculling', 'modernfix', 'ixeris'
+function Add-FpsMods {
+    Set-Status 'Szukam modów na FPS...'
+    $list = @(foreach ($id in $fpsMods) { $v = Get-ModVersion $id; if ($v) { $v } })
+    if ($list) { Install-Versions @(Add-Dependencies $list) }
+    return $list.Count
+}
 function New-ProfileFromForm {
     $name = $ui.NewName.Text.Trim()
     if (-not $name) { $name = $ui.BannerTitle.Text }
@@ -5335,13 +5641,19 @@ function New-ProfileFromForm {
                 $pack = if ($download) { Read-Pack $download } else { $picked.pack }
                 if (-not (Complete-CursePack $pack "Tworzę profil $name")) { Set-Status 'Nie utworzono profilu.'; return }
                 $script:made = New-Profile @{ name = $name; minecraft = $pack.minecraft; loader = $pack.loader; loaderVersion = $pack.loaderVersion; ram = $ram; icon = $picked.icon
-                    modpack = "$($pack.name) $($pack.number)".Trim(); client = ($ui.NewClient.IsChecked -and (Test-ClientFits $pack.minecraft $pack.loader)) } { param($target) Install-PackFiles $pack $target }
+                    modpack = $(if ($null -ne $pack.client) { '' } else { "$($pack.name) $($pack.number)".Trim() }); client = ($ui.NewClient.IsChecked -and (Test-ClientFits $pack.minecraft $pack.loader)) } { param($target) Install-PackFiles $pack $target }
                 if ($download) { Remove-Item -LiteralPath $download }
             }
         } finally { $ui.Create.IsEnabled = $true }
     } } finally { Hide-Work }
     if (-not $script:made) { return }
     Switch-Profile $script:made
+    if ($ui.NewFps.Visibility -eq 'Visible' -and $ui.NewFps.IsChecked) {
+        Show-Work "Dodaję mody do profilu $name"
+        $problem = ''
+        try { Invoke-Busy { [void](Add-FpsMods) } } catch { if ($script:closed) { throw }; $problem = $_.Exception.Message } finally { Hide-Work }
+        if ($problem) { Show-Info "Profil jest gotowy, ale bez nich. Dodasz je w zakładce Mody.`n`n$problem" 'Nie udało się dodać modów na FPS' }
+    }
     Show-Page 'Play'
     Set-Done "Profil $name jest gotowy. Kliknij Graj, a gra sama się pobierze."
 }
@@ -5922,6 +6234,20 @@ $ui.ChooseFile.Add_Click({ Invoke-Safe {
     $script:picked = [pscustomobject]@{ title = $pack.name; icon = ''; versions = @(); pack = $pack }
     Show-PickedPack
 } })
+$ui.ReadCode.Add_Click({ Invoke-Safe {
+    if ($script:busy) { return }
+    if (-not $ui.CodeText.Text.Trim()) { throw 'Najpierw wklej kod profilu.' }
+    Set-Status 'Sprawdzam kod profilu...'
+    $pack = Get-CodePack $ui.CodeText.Text
+    if (@(Get-Releases) -notcontains $pack.minecraft) { throw "Launcher nie zna Minecrafta $($pack.minecraft) z tego kodu." }
+    Read-LoginSupport
+    Set-Status 'Gotowe do startu'
+    $script:picked = [pscustomobject]@{ title = $pack.name; icon = ''; versions = @(); pack = $pack }
+    $ui.CodeText.Text = ''
+    Show-PickedPack
+    $ui.NewClient.IsChecked = $pack.client
+    if ($pack.lost -gt 0) { Show-Info "Autorzy usunęli je z Modrinth. Reszta profilu się pobierze." "Nie ma już części modów: $($pack.lost)" }
+} })
 $ui.Create.Add_Click({ Invoke-Safe { New-ProfileFromForm; Start-ModCheck } })
 foreach ($box in 'PackQuery', 'ModQuery') {
     $ui[$box].Add_TextChanged({
@@ -5977,6 +6303,40 @@ $ui.Logs.Add_Click({ Invoke-Safe {
     Set-Done 'Skopiowano logi do schowka.'
 } })
 
+# Raport o problemie bez awarii: komputer, profil, mody i koniec logu, bez prywatnych danych
+function Get-ProblemReport {
+    $lines = @('Black Panther Client: raport o problemie')
+    $version = try { @([IO.File]::ReadAllText("$root\zmiany.json") | ConvertFrom-Json)[0] } catch { }
+    if ($version -is [array]) { $version = $version[0] }
+    $lines += "Launcher $($version.wersja), $((Get-Date).ToString('yyyy-MM-dd HH:mm'))"
+    $lines += "Profil: $($current.name), Minecraft $($current.minecraft) ($($current.loader) $($current.loaderVersion)), RAM $(Get-Ram) MB"
+    $os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
+    if ($os) { $lines += "System: $($os.Caption) $($os.Version), pamięć $([Math]::Round($os.TotalVisibleMemorySize / 1MB)) GB, wolne $([Math]::Round($os.FreePhysicalMemory / 1MB, 1)) GB" }
+    $lines += "Procesor: $(@(Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue)[0].Name)"
+    foreach ($g in Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue) { $lines += "Karta: $($g.Name), sterownik $($g.DriverVersion)" }
+    try { $clash = @(Get-Clashes) } catch { $clash = @() }
+    if ($clash) { $lines += '', '===== mody, które się gryzą ====='; $lines += $clash | ForEach-Object { $_.title } }
+    $files = @(if (Test-Path -LiteralPath "$game\mods") { Get-ChildItem -LiteralPath "$game\mods" -File | Sort-Object Name | ForEach-Object { $_.Name } })
+    $lines += '', "===== mody ($($files.Count)) ====="; $lines += $files
+    foreach ($kind in 'resourcepack', 'shader') { $active = @(Get-ActivePacks $kind); if ($active) { $lines += "$($kinds[$kind].what): $($active -join ', ')" } }
+    $log = @(Get-GameDirs | ForEach-Object { "$_\logs\latest.log" } | Where-Object { Test-Path -LiteralPath $_ } | Sort-Object { (Get-Item -LiteralPath $_).LastWriteTime } -Descending)[0]
+    $all = if ($log) { Read-Tail $log 400000 }
+    if ($all) {
+        $rows = @($all -split '\r?\n' | Where-Object { $_ -notmatch '\[CHAT\]' })
+        $lines += '', '===== błędy z logu ====='; $lines += $rows | Where-Object { $_ -match '/(ERROR|FATAL)\]' } | Select-Object -Last 40
+        $lines += '', '===== koniec logu ====='; $lines += $rows | Select-Object -Last 120
+    }
+    return Hide-Private ($lines -join "`r`n") @(Get-Nicks "$all" | Select-Object -Unique)
+}
+$ui.Report.Add_Click({ Invoke-Safe {
+    if (-not (Test-Path -LiteralPath "$root\awarie.ps1")) { throw 'Brakuje pliku awarie.ps1. Włącz launcher ponownie z internetem, a sam go pobierze.' }
+    . "$root\awarie.ps1"
+    Set-Status 'Zbieram raport...'
+    [Windows.Clipboard]::SetText((Get-ProblemReport))
+    Set-Status 'Skopiowano raport.'
+    Show-Info "Wklej go nam i dopisz, co nie działa. Jest w nim opis komputera, lista modów i koniec logu gry. Nie ma nicków, czatu, serwerów ani koordynatów." 'Raport jest w schowku'
+} })
+
 # Najnowsza awaria z ostatnich 30 dni, także taka, której okienko gracz zamknął
 $ui.Explain.Add_Click({ Invoke-Safe {
     if (-not (Test-Path -LiteralPath "$root\awarie.ps1")) { throw 'Brakuje pliku awarie.ps1. Włącz launcher ponownie z internetem, a sam go pobierze.' }
@@ -6014,6 +6374,7 @@ $ui.FarmStop.Add_Click({ Invoke-Safe { Send-Farm $true } })
 $ui.FarmPlant.Add_KeyDown({ param($sender, $e) if ($e.Key -eq 'Return') { $e.Handled = $true; Invoke-Safe { Send-Farm $false } } })
 $ui.ConsoleText.Add_KeyDown({ param($sender, $e) if ($e.Key -eq 'Return') { $e.Handled = $true; Invoke-Safe { Send-Console $false } } })
 $ui.EditServers.Add_Click({ Invoke-Safe { Edit-Servers } })
+$ui.ServerChart.Add_Click({ Invoke-Safe { Show-ServerLog } })
 $ui.Play.Add_IsEnabledChanged({ $ui.Servers.IsEnabled = $ui.Play.IsEnabled })
 $ui.ShowNews.Add_Click({ Invoke-Safe {
     $all = @(Get-News)
@@ -6044,6 +6405,7 @@ $ui.Play.Add_Click({
                 if (-not $current.builtIn) { $current.warned = $true; Save-Profile $current }
             }
             Update-LoginPanel
+            if (-not $ready -and -not (Confirm-Mods)) { Set-Status 'Gotowe do startu'; return }
             Set-GpuPreference
             Invoke-PreLaunch
             if ($current.multi) { Start-Queue $info; return }

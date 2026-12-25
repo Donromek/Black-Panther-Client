@@ -27,6 +27,10 @@ Zakładka **Profile**, przycisk **Nowy profil**:
 
 Przycisk **Eksport** przy profilu zapisuje jego włączone mody jako plik `.mrpack` do wysłania innym. W środku nie ma kont, światów ani ustawień.
 
+Przycisk **Kod** kopiuje tekst, z którego znajomy zrobi taki sam profil: **Nowy profil**, **Z pliku lub kodu**. Kod zawiera wersję gry, loader i mody z Modrinth. Nic nie trafia na żaden serwer.
+
+Do nowego profilu z Fabric na inną wersję gry launcher sam dodaje mody na więcej FPS (Sodium, Lithium i inne). Wyłączysz to przełącznikiem przy tworzeniu profilu.
+
 Każdy profil ma osobne mody, światy, ustawienia i logowanie. Radar, HUD i tła Black Panther działają tylko na Minecrafcie 1.21.11 z Fabric. Czysty Minecraft (Vanilla) oraz wersje bez moda do logowania pozwalają grać tylko w trybie jednoosobowym.
 
 ## Przenosiny z innego launchera
@@ -76,6 +80,9 @@ Wbudowany profil **Multikonta** pozwala włączyć tę samą grę kilka razy nar
 - **Prawy Shift** otwiera menu Black Panther: moduły HUD (FPS, TPS, ping, zbroja, efekty mikstur z czasem, tablica wyników, cooldowny i inne), przełączniki modów, tła i wygląd.
 - **Układanie HUD:** otwórz czat i kliknij prawym przyciskiem w dowolne miejsce, żeby dodać tam moduł. Moduł przeciągniesz lewym przyciskiem, a rozmiar zmienisz, ciągnąc za róg, jak okno na komputerze. Prawy przycisk na module otwiera ustawienia i usuwanie.
 - **Radar** pokazuje znajomych, którzy są online, na ekranie i na liście po lewej. W zakładce Radar włączysz koordynaty przy znacznikach i na liście oraz ustawisz ich rozmiar. Cały radar włączysz i wyłączysz też klawiszem: ustaw go w zakładce Radar, pozycja **Klawisz radaru**.
+- **Pinezka:** klawisz **G** zaznacza miejsce, na które patrzysz. Przez 12 sekund widzą je znajomi z radaru, którzy są na tym samym serwerze. Klawisz zmienisz w ustawieniach sterowania.
+- **Lepszy czat** łączy powtórzone wiadomości, na przykład (x4). W otwartym czacie **Ctrl+F** szuka, a **Ctrl** i kliknięcie kopiuje wiadomość.
+- W menu pod prawym Shiftem zacznij pisać, żeby znaleźć moduł.
 - **Układy HUD** (zakładka Moduły, ikona warstw): gotowe układy PvP, Kopanie i Budowanie oraz własne. Przełączysz je klawiszem, a kodem przekażesz znajomemu.
 - Rozmiar główek, strzałek, podpisów i listy znajomych zmienisz suwakami w ustawieniach radaru.
 - **Autoclicker** włączysz w launcherze, w **Ustawieniach**, w części **Na własną odpowiedzialność**, gdy gra jest zamknięta. W grze naciśnij **R** i trzymaj lewy (12-14 kliknięć na sekundę) albo prawy przycisk myszy (50). Suwakiem ustawisz do 100. **R** drugi raz go usypia, a **F8** całkiem wyłącza. Klawisze, tempo i kopanie bez trzymania myszy zmienisz pod prawym Shiftem, **Mody**, **Autoclicker**. Nie klika w ekwipunku i innych oknach. Wiele serwerów go zabrania. Tam, gdzie broń ma czas odnowienia (Minecraft 1.9 i nowsze), szybkie klikanie osłabia ciosy.
@@ -99,10 +106,13 @@ Wbudowany profil **Multikonta** pozwala włączyć tę samą grę kilka razy nar
 
 - Strona startowa pokazuje, którzy znajomi z radaru teraz grają. Widać tylko osoby, które też Cię dodały, bez ich pozycji i serwera. Żeby to działało, wejdź raz na serwer na swoim koncie z włączonym radarem. Launcher pamięta to przez 30 dni od ostatniego grania.
 - **Czas gry** liczy się osobno dla każdego profilu, bez multikont. Kliknij go na stronie startowej, żeby zobaczyć szczegóły. Dane są tylko na Twoim komputerze, w pliku `czas-gry.json`.
+- Wykresy w tym oknie pokazują ostatnie 7 i 30 dni.
 
 ## Serwery
 
 Nad przyciskiem **Graj** dodasz ulubione serwery. Launcher co 30 sekund sprawdza, czy działają i ile osób gra. Kliknij serwer, a gra się włączy. Zaloguj się w niej na konto, a sama wejdzie na serwer. Lista jest w profilach z modami Black Panther, bez Multikont.
+
+**Wykres** obok pokazuje, ile osób średnio gra o każdej godzinie, z ostatnich 14 dni. Launcher zapisuje to tylko wtedy, gdy jest otwarty na stronie Start, w pliku `serwery-historia.json`.
 
 ## Zrzuty ekranu i kopia zapasowa
 
@@ -113,6 +123,10 @@ Nad przyciskiem **Graj** dodasz ulubione serwery. Launcher co 30 sekund sprawdza
 ## Gdy gra się wywali
 
 Launcher otworzy się sam i napisze, co się stało i co z tym zrobić. **Kopiuj raport** kopiuje opis awarii bez nicków, czatu, adresów serwerów i koordynatów. Ostatnią awarię obejrzysz też w zakładce **Naprawa**, przycisk **Wyjaśnij ostatni crash**.
+
+Gdy gra działa, ale coś jest nie tak, kliknij **Coś nie działa** w zakładce **Naprawa**. Raport ma opis komputera, listę modów i koniec logu, bez nicków, czatu, adresów serwerów i koordynatów. Launcher sam go nigdzie nie wysyła.
+
+Przed startem gry na Fabric launcher sprawdza też, czy mody się nie wykluczają i czy niczego im nie brakuje.
 
 ## Aktualizacje
 
