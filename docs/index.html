@@ -3,105 +3,358 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Black Panther Client</title>
-<meta name="description" content="Darmowy launcher i klient Minecrafta 1.21.11: więcej FPS, radar znajomych, HUD i moduły PvP.">
+<title>Black Panther Client: darmowy klient i launcher Minecraft 1.21.11</title>
+<meta name="description" content="Darmowy launcher i klient Minecrafta 1.21.11 na Windows: więcej FPS jednym kliknięciem, HUD, moduły PvP, radar znajomych i mody z Modrinth.">
+<link rel="canonical" href="https://donromek.github.io/Black-Panther-Client/">
+<meta name="theme-color" content="#05070a">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://donromek.github.io/Black-Panther-Client/">
 <meta property="og:title" content="Black Panther Client">
-<meta property="og:description" content="Darmowy launcher i klient Minecrafta 1.21.11: więcej FPS, radar znajomych, HUD i moduły PvP.">
-<meta property="og:image" content="https://donromek.github.io/Black-Panther-Client/pantera.jpg">
+<meta property="og:description" content="Darmowy launcher i klient Minecrafta 1.21.11: więcej FPS, HUD, moduły PvP i radar znajomych.">
+<meta property="og:image" content="https://donromek.github.io/Black-Panther-Client/podglad.jpg">
+<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="logo.png">
+<link rel="preload" as="image" href="oczy.webp">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Black Panther Client","applicationCategory":"GameApplication","operatingSystem":"Windows 10, Windows 11","offers":{"@type":"Offer","price":"0","priceCurrency":"PLN"},"url":"https://donromek.github.io/Black-Panther-Client/"}</script>
 <style>
-@font-face{font-family:Chakra;src:url(ChakraPetch-Medium.ttf);font-weight:500}
-@font-face{font-family:Chakra;src:url(ChakraPetch-SemiBold.ttf);font-weight:600}
+@font-face{font-family:Chakra;src:url(ChakraPetch-Medium.ttf);font-weight:500;font-display:swap}
+@font-face{font-family:Chakra;src:url(ChakraPetch-SemiBold.ttf);font-weight:600;font-display:swap}
+@font-face{font-family:Inter;src:url(Inter-Medium.ttf);font-display:swap}
 :root{color-scheme:dark;--noc:#05070a;--futro:#141d2e;--pyl:#aab4c6;--jasny:#eef1f6;--oko:#c6d478}
 *{box-sizing:border-box;min-width:0}
-html{scroll-behavior:smooth}
-body{margin:0;background:var(--noc);color:var(--jasny);font:500 17px/1.6 Chakra,system-ui,sans-serif}
+html{scroll-behavior:smooth;background:var(--noc)}
+body{margin:0;background:var(--noc);color:var(--jasny);font:500 17px/1.6 Chakra,system-ui,sans-serif;overflow-x:clip}
 a{color:inherit;text-underline-offset:4px}
+button{font:inherit;color:inherit;cursor:pointer}
 :focus-visible{outline:3px solid var(--oko);outline-offset:3px}
 img{display:block;max-width:100%;height:auto}
 h1,h2{font-weight:600;line-height:1.05;margin:0;text-wrap:balance}
-h1{font-size:clamp(46px,6.8vw,96px);letter-spacing:-.02em}
-h2{font-size:clamp(30px,4vw,50px)}
+h1{font-size:clamp(46px,7.4vw,112px);letter-spacing:-.02em;line-height:.98}
+h2{font-size:clamp(30px,4vw,52px)}
 h3{font-size:20px;font-weight:600;margin:0 0 4px}
 p{margin:0;max-width:62ch}
-.w{width:min(1200px,100% - 40px);margin-inline:auto}
-.top{min-height:min(100svh,900px);display:flex;flex-direction:column;background:linear-gradient(0deg,var(--noc) 8%,transparent 50%),linear-gradient(90deg,rgba(5,7,10,.85),transparent 60%),url(pantera.jpg) 70% 30%/cover}
+.w{width:min(1240px,100% - 40px);margin-inline:auto}
+section{padding:clamp(64px,9vw,128px) 0}
+section h2+p{color:var(--pyl);margin-top:16px}
+
+/* pantera */
+.top{position:relative;min-height:min(100svh,980px);display:flex;flex-direction:column;overflow:clip}
+.kadr{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.scena{--s:max(100vw,min(100svh,980px)*16/9);position:absolute;width:calc(var(--s)*1.08);aspect-ratio:16/9;right:calc(var(--s)*-.1);top:50%;transform:translate(var(--mx,0),calc(-50% + var(--my,0px)));transition:transform .5s cubic-bezier(.2,.7,.2,1)}
+.scena img{position:absolute;inset:0;width:100%;height:100%;animation:swit 2.6s 1s both cubic-bezier(.3,0,.3,1)}
+.scena canvas{position:absolute;left:51.5625%;top:34.259%;width:26.5625%;height:20.37%;-webkit-mask-image:radial-gradient(ellipse 19% 44% at 20% 50%,#000 45%,transparent),radial-gradient(ellipse 19% 44% at 79% 50%,#000 45%,transparent);mask-image:radial-gradient(ellipse 19% 44% at 20% 50%,#000 45%,transparent),radial-gradient(ellipse 19% 44% at 79% 50%,#000 45%,transparent)}
+.blask{position:absolute;left:46%;top:24%;width:38%;height:42%;opacity:0;transition:opacity .7s;background:radial-gradient(ellipse 24% 34% at 29% 50%,rgba(198,212,120,.3),transparent),radial-gradient(ellipse 24% 34% at 71% 50%,rgba(198,212,120,.3),transparent)}
+.budzi .blask{opacity:1}
+@keyframes swit{from{opacity:0}to{opacity:1}}
+.cien{position:absolute;inset:0;background:linear-gradient(0deg,var(--noc) 2%,transparent 42%),linear-gradient(90deg,rgba(5,7,10,.9),rgba(5,7,10,.45) 40%,transparent 62%)}
+.top>.w{position:relative;display:flex;flex-direction:column;flex:1}
 nav{display:flex;align-items:center;gap:26px;padding:20px 0}
-nav img{width:46px}nav a{text-decoration:none;padding:10px 0}nav a:hover{text-decoration:underline}
+nav img{width:46px}
+nav a{text-decoration:none;padding:10px 0}nav a:hover{text-decoration:underline}
 nav a:first-child{margin-right:auto}
-.top .tekst{margin:auto 0 clamp(40px,9vh,96px)}
-.top p{font-size:21px;line-height:1.45;margin:22px 0 30px;max-width:34ch}
-.b{display:inline-block;background:var(--jasny);color:#0b0f16;font-weight:600;font-size:20px;text-decoration:none;padding:15px 30px;border-radius:5px}
-.b:hover{background:var(--oko)}
-.top small{display:block;margin-top:14px;font-size:15px;color:var(--pyl)}
-section{padding:clamp(64px,9vw,120px) 0}
+.jezyk{background:none;border:1px solid #ffffff40;border-radius:5px;padding:8px 14px;min-height:44px}.jezyk:hover{border-color:var(--oko)}
+.tekst{margin:auto 0 clamp(44px,10vh,110px)}
+.tekst p{font-size:clamp(19px,1.7vw,23px);line-height:1.45;margin:24px 0 32px;max-width:32ch}
+.b{display:inline-block;background:var(--jasny);color:#0b0f16;font-weight:600;font-size:20px;text-decoration:none;padding:16px 32px;border-radius:5px;border:0;transition:background .25s,box-shadow .5s,transform .15s}
+.b:hover,.b:focus-visible{background:var(--oko);box-shadow:0 0 60px rgba(198,212,120,.35)}
+.b:active{transform:translateY(2px)}
+small{display:block;margin-top:16px;font-size:15px;color:var(--pyl)}
+.wyslij{margin-left:10px;background:none;color:var(--jasny);box-shadow:inset 0 0 0 1px #ffffff55}
+.wyslij[hidden]{display:none}
+
 .fps .w{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,8fr);gap:clamp(28px,5vw,72px);align-items:center}
-.fps p,.gra p,.start p,.faq p{color:var(--pyl);margin-top:16px}
+.fps p{color:var(--pyl);margin-top:16px}
 .fps img{width:100%;border-radius:8px}
-.gra{background:var(--futro)}
-.gra .menu{width:100%;margin:40px 0 44px;border-radius:8px}
-dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:30px 44px;margin:0}
+
+/* świat z działającym HUD */
+.gra{padding-top:0}
+.opis{display:flex;flex-wrap:wrap;gap:20px 40px;align-items:end;justify-content:space-between;margin-bottom:32px}
+.opis>div{flex:1 1 420px}.opis p{color:var(--pyl);margin-top:16px}
+kbd{font:inherit;background:var(--futro);border-radius:5px;padding:2px 9px;box-shadow:0 2px 0 #2c3b58}
+.ekran{position:relative;aspect-ratio:16/9;max-height:92svh;width:100%;overflow:hidden;container-type:inline-size;user-select:none;-webkit-user-select:none;isolation:isolate;background:#8fb1f5;cursor:crosshair}
+.ekran>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:filter .3s,transform .3s}
+.ekran>canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.ekran.menu>img{filter:blur(9px) brightness(.6);transform:scale(1.03)}
+.m{position:absolute;width:max-content;font:500 clamp(13px,1.35cqw,20px)/1 Inter,system-ui,sans-serif;background:rgba(17,20,25,.88);color:#eef1f6;border-radius:.6em;padding:.55em .75em;display:flex;align-items:center;gap:.5em;white-space:nowrap;cursor:grab;touch-action:none;font-variant-numeric:tabular-nums;transition:opacity .2s,scale .2s}
+.m:hover{box-shadow:0 0 0 2px var(--oko)}.m.ruch{cursor:grabbing;scale:1.06}
+.m[hidden]{display:none}
+.m svg,.karta svg{width:1.15em;height:1.15em;fill:none;stroke:var(--oko);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.m i{font-style:normal;color:#969da8}
+.klaw{background:none;padding:0;display:grid;grid-template-columns:repeat(6,1.15em);gap:.28em;width:max-content}
+.klaw b{font-weight:500;background:rgba(17,20,25,.88);border-radius:.5em;height:2.5em;display:grid;place-items:center;grid-column:span 2;transition:background .08s,color .08s}
+.klaw b:first-child{grid-column:3/5}.klaw b:nth-child(2){grid-column:1/3}.klaw .pol{grid-column:span 3}.klaw .cala{grid-column:span 6;height:.95em}
+.klaw b.on{background:var(--oko);color:#141806}
+.muz{display:grid;grid-template-columns:auto minmax(0,11em);gap:.2em .8em;padding:.7em;background:rgba(17,20,25,.92)}
+.muz .okl{grid-row:span 3;width:3.9em;height:3.9em;border-radius:.45em;background:linear-gradient(150deg,#f3b6cf,#c06a97 55%,#3a2440);display:flex;align-items:end;justify-content:center;gap:.25em;padding:.8em}
+.okl u{width:.32em;height:100%;background:#fff;border-radius:1em;transform-origin:bottom;animation:gra 1s infinite alternate ease-in-out}
+.okl u:nth-child(2){animation-duration:.7s}.okl u:nth-child(3){animation-duration:1.3s}.okl u:nth-child(4){animation-duration:.85s}
+@keyframes gra{from{transform:scaleY(.2)}to{transform:scaleY(1)}}
+.muz span{overflow:hidden;text-overflow:ellipsis;line-height:1.25}.muz i{font-size:.85em}
+.pasek{align-self:center;height:.28em;border-radius:1em;background:#ffffff2b;overflow:hidden}.pasek u{display:block;height:100%;background:#f3b6cf;border-radius:1em;transform-origin:left;transform:scaleX(var(--p,.3))}
+.panel{position:absolute;inset:0;margin:auto;width:min(760px,100% - 32px);height:max-content;max-height:calc(100% - 24px);overflow:auto;font-family:Inter,system-ui,sans-serif;background:rgba(13,15,19,.95);border-radius:14px;padding:18px;cursor:default;visibility:hidden;opacity:0;transform:scale(.96);transition:opacity .18s,transform .25s cubic-bezier(.2,.8,.2,1),visibility .18s}
+.menu .panel{visibility:visible;opacity:1;transform:none}
+.glowa{display:flex;align-items:center;gap:12px;margin-bottom:14px;font-size:17px}.glowa img{width:40px}
+.glowa button{margin-left:auto;width:44px;height:44px;border:0;background:none;font-size:22px;border-radius:8px}.glowa button:hover{background:#ffffff14}
+.karty{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.karta{display:flex;align-items:center;gap:12px;text-align:left;background:#1b1e24;border:0;border-radius:10px;padding:12px 14px;font-family:inherit;font-size:16px;line-height:1.25;min-height:60px}
+.karta:hover{background:#252932}.karta svg{width:22px;height:22px}
+.karta span{flex:1}.karta em{display:block;font-style:normal;font-size:13px;color:#969da8}
+.karta s{width:42px;height:24px;border-radius:20px;background:#3a3f48;position:relative;flex:none;transition:background .2s}
+.karta s::after{content:"";position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:transform .2s cubic-bezier(.3,1.5,.5,1)}
+.karta[aria-pressed=true] s{background:var(--oko)}.karta[aria-pressed=true] s::after{transform:translateX(18px)}
+.karta[aria-pressed=true] span{color:var(--oko)}
+dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:34px 48px;margin:clamp(44px,6vw,80px) 0 0}
 dt{font-weight:600;font-size:20px}dd{margin:4px 0 0;color:var(--pyl)}
-ol{list-style:none;counter-reset:k;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:44px;margin:44px 0 40px;padding:0}
-li{counter-increment:k}li::before{content:counter(k);display:block;font-size:64px;font-weight:600;line-height:1;color:var(--oko);margin-bottom:14px}
-li p{margin-top:0}
-.faq{background:var(--oko);color:#141806}
-.faq .w{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,8fr);gap:40px}
-.faq p{color:#2f3712;margin:4px 0 26px}.faq div p:last-child{margin-bottom:0}
+
+/* zmiany */
+.nowe{background:var(--oko);color:#141806}
+.nowe .w{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,8fr);gap:28px clamp(28px,5vw,72px)}
+.nowe h2+p{color:#2f3712}
+.nowe h3{font-size:22px}.nowe .z{margin-bottom:24px}.nowe .z p{color:#2f3712}
+.nowe details{border-top:2px solid #14180633;padding:14px 0}.nowe summary{cursor:pointer;font-weight:600;font-size:20px;min-height:32px}.nowe details .z:first-of-type{margin-top:16px}
+.nowe :focus-visible{outline-color:#141806}
+
+ol{list-style:none;counter-reset:k;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:44px;margin:48px 0 44px;padding:0}
+li{counter-increment:k}li::before{content:counter(k);display:block;font-size:72px;font-weight:600;line-height:1;color:var(--oko);margin-bottom:14px}
+li p{color:var(--pyl)}
+.faq{background:var(--futro)}
+.faq .w{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,8fr);gap:32px 40px}
+.faq details{border-bottom:1px solid #ffffff24}
+.faq summary{cursor:pointer;font-weight:600;font-size:20px;padding:18px 34px 18px 0;list-style:none;position:relative}
+.faq summary::-webkit-details-marker{display:none}
+.faq summary::after{content:"";position:absolute;right:6px;top:26px;width:10px;height:10px;border:solid var(--oko);border-width:0 3px 3px 0;transform:rotate(45deg);transition:transform .2s}
+.faq details[open] summary::after{transform:translateY(5px) rotate(225deg)}
+.faq details p{color:var(--pyl);padding-bottom:22px}
 footer{padding:44px 0;color:var(--pyl);font-size:15px}
-@media(max-width:820px){.fps .w,.faq .w,dl,ol{grid-template-columns:minmax(0,1fr)}nav{gap:16px;font-size:15px;white-space:nowrap}.top{background-size:auto,auto,auto 66%;background-position:0 0,0 0,76% 0;background-repeat:no-repeat;background-color:var(--noc)}ol{gap:28px}}
-@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+@media(max-width:860px){
+.fps .w,.faq .w,.nowe .w,ol{grid-template-columns:minmax(0,1fr)}dl{grid-template-columns:repeat(2,minmax(0,1fr));gap:28px}ol{gap:28px}
+nav{gap:18px;font-size:15px;white-space:nowrap}
+.ekran{aspect-ratio:4/5}.ekran>img{object-position:32% 50%}
+}
+@media(max-width:600px){
+nav .gh{display:none}dl{grid-template-columns:minmax(0,1fr)}
+.scena{--s:178vw;top:0;right:-34vw;transform:translate(var(--mx,0),0)}
+.cien{background:linear-gradient(0deg,var(--noc) 45%,transparent 72%)}
+.wyslij{margin:12px 0 0}.karta{padding:10px;gap:8px;font-size:15px}.karta em{display:none}.karta svg{display:none}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
-<header class="top"><div class="w" style="display:flex;flex-direction:column;flex:1">
-  <nav><a href="#" aria-label="Black Panther Client, początek strony"><img src="logo.png" alt=""></a><a href="#gra">Co ma w środku</a><a href="#start">Jak zacząć</a><a href="https://github.com/Donromek/Black-Panther-Client">GitHub</a></nav>
-  <div class="tekst">
-    <h1>Black Panther<br>Client</h1>
-    <p>Darmowy launcher i klient Minecrafta 1.21.11, ustawiony pod jak najwięcej FPS.</p>
-    <a class="b" href="https://github.com/Donromek/Black-Panther-Client/archive/refs/heads/main.zip">Pobierz na Windows</a>
-    <small>Plik ZIP, Windows 64-bitowy. Potrzebujesz konta z Minecraftem Java.</small>
+<header class="top">
+  <div class="kadr"><div class="scena"><img src="pantera.webp" alt=""><canvas width="510" height="220" aria-hidden="true"></canvas><div class="blask"></div></div><div class="cien"></div></div>
+  <div class="w">
+    <nav><a href="#" aria-label="Black Panther Client"><img src="logo.png" alt=""></a><a href="#gra" data-en="Try the HUD">Wypróbuj HUD</a><a href="#nowe" data-en="What's new">Co nowego</a><a class="gh" href="https://github.com/Donromek/Black-Panther-Client">GitHub</a><button class="jezyk" type="button" id="jezyk" lang="en" aria-label="Switch to English">EN</button></nav>
+    <div class="tekst">
+      <h1>Black Panther<br>Client</h1>
+      <p data-en="A free Minecraft 1.21.11 launcher and client, tuned for as many FPS as possible.">Darmowy launcher i klient Minecrafta 1.21.11, ustawiony pod jak najwięcej FPS.</p>
+      <a class="b pobierz" href="https://github.com/Donromek/Black-Panther-Client/archive/refs/heads/main.zip" data-en="Download for Windows">Pobierz na Windows</a><button class="b wyslij" type="button" hidden data-en="Send to my computer">Wyślij na komputer</button>
+      <small class="pod"><span data-en="Version">Wersja</span> <span class="wersja">2.27</span>. <span data-en="Requires 64-bit Windows and a Minecraft Java account.">Potrzebujesz 64-bitowego Windowsa i konta z Minecraftem Java.</span></small>
+    </div>
   </div>
-</div></header>
+</header>
 <main>
 <section class="fps"><div class="w">
-  <div><h2>Więcej FPS jednym kliknięciem</h2>
-  <p>Launcher sprawdza procesor, pamięć i kartę graficzną, a potem sam dobiera ustawienia gry. Na mocnym komputerze też stawia na klatki, nie na ładniejszą grafikę.</p>
-  <p>Po paru minutach grania pokazuje FPS przed zmianą i po niej. Jeśli coś Ci nie pasuje, jednym przyciskiem wracasz do swoich ustawień.</p></div>
-  <img src="launcher.jpg" width="2240" height="1320" alt="Ustawienia launchera z przyciskiem Zwiększ FPS">
+  <div><h2 data-en="More FPS in one click">Więcej FPS jednym kliknięciem</h2>
+  <p data-en="The launcher checks your processor, memory and graphics card, then picks the game settings for you. Even on a strong PC it goes for frames, not prettier graphics.">Launcher sprawdza procesor, pamięć i kartę graficzną, a potem sam dobiera ustawienia gry. Na mocnym komputerze też stawia na klatki, nie na ładniejszą grafikę.</p>
+  <p data-en="After a few minutes of play it shows your FPS before and after. If you don't like something, one button brings your settings back.">Po paru minutach grania pokazuje FPS przed zmianą i po niej. Jeśli coś Ci nie pasuje, jednym przyciskiem wracasz do swoich ustawień.</p></div>
+  <img src="launcher.webp" width="1600" height="965" loading="lazy" alt="Ustawienia launchera z przyciskiem Zwiększ FPS">
 </div></section>
-<section class="gra" id="gra"><div class="w">
-  <h2>Wszystko pod prawym Shiftem</h2>
-  <p>W grze otwierasz jedno menu i włączasz tylko to, czego używasz.</p>
-  <img class="menu" src="menu.jpg" width="1280" height="720" loading="lazy" alt="Menu Black Panther w grze z listą modułów">
-  <dl>
-    <div><dt>Moduły PvP</dt><dd>Combo, zasięg ostatniego trafienia, licznik totemów, pereł, złotych jabłek i strzał, niski ogień.</dd></div>
-    <div><dt>Radar znajomych</dt><dd>Widzisz, gdzie są znajomi, którzy też Cię dodali.</dd></div>
-    <div><dt>HUD po Twojemu</dt><dd>FPS, ping, zbroja, efekty i inne. Każdy moduł przesuniesz i powiększysz.</dd></div>
-    <div><dt>Waypointy</dt><dd>Znaczniki z nazwą i odległością, osobne dla każdego świata i serwera.</dd></div>
-    <div><dt>Mody i modpacki</dt><dd>Wyszukasz je i dodasz z Modrinth prosto w launcherze, każdy profil osobno.</dd></div>
-    <div><dt>Przenosiny</dt><dd>Launcher skopiuje światy, mody i ustawienia z Twojego starego launchera.</dd></div>
-  </dl>
+
+<section class="gra" id="gra">
+  <div class="w opis">
+    <div><h2 data-en="Try it right here">Wypróbuj go tutaj</h2>
+    <p data-en="Drag the modules, click and press WASD. Right Shift opens the menu, just like in the game.">Przesuwaj moduły, klikaj i naciskaj WASD. Prawy Shift otwiera menu, tak samo jak w grze.</p></div>
+    <button class="b" type="button" id="otworz" data-en="Open menu">Otwórz menu</button>
+  </div>
+  <div class="ekran" id="ekran">
+    <img src="swiat.webp" width="1920" height="1080" loading="lazy" alt="Wiśniowy gaj w Minecrafcie" draggable="false">
+    <canvas aria-hidden="true"></canvas>
+    <div class="panel" id="panel" role="dialog" aria-label="Menu Black Panther">
+      <div class="glowa"><img src="logo.png" alt=""><span data-en="Modules">Moduły</span><button type="button" id="zamknij" aria-label="Zamknij">✕</button></div>
+      <div class="karty"></div>
+    </div>
+  </div>
+  <div class="w"><dl>
+    <div><dt data-en="PvP modules">Moduły PvP</dt><dd data-en="Combo, reach of your last hit, totem, pearl, golden apple and arrow counters, low fire.">Combo, zasięg ostatniego trafienia, licznik totemów, pereł, złotych jabłek i strzał, niski ogień.</dd></div>
+    <div><dt data-en="Friend radar">Radar znajomych</dt><dd data-en="See where your friends are, if they added you too.">Widzisz, gdzie są znajomi, którzy też Cię dodali.</dd></div>
+    <div><dt data-en="Your music in the game">Twoja muzyka w grze</dt><dd data-en="A card with the title, cover and progress of what is playing on your computer, for example on Spotify.">Karta z tytułem, okładką i paskiem tego, co leci na komputerze, na przykład na Spotify.</dd></div>
+    <div><dt data-en="Waypoints">Waypointy</dt><dd data-en="Markers with a name and distance, separate for every world and server.">Znaczniki z nazwą i odległością, osobne dla każdego świata i serwera.</dd></div>
+    <div><dt data-en="Mods and modpacks">Mody i modpacki</dt><dd data-en="Find and add them from Modrinth inside the launcher, separately for each profile.">Wyszukasz je i dodasz z Modrinth prosto w launcherze, każdy profil osobno.</dd></div>
+    <div><dt data-en="Easy move">Przenosiny</dt><dd data-en="The launcher copies worlds, mods and settings from your old launcher.">Launcher skopiuje światy, mody i ustawienia z Twojego starego launchera.</dd></div>
+  </dl></div>
+</section>
+
+<section class="nowe" id="nowe"><div class="w">
+  <div><h2><span data-en="New in">Co nowego w</span> <span class="wersja">2.27</span></h2>
+  <p data-en="The launcher installs new versions by itself. The full list of changes is in Polish.">Launcher sam pobiera nowe wersje. Ta lista pochodzi prosto z niego.</p></div>
+  <div id="zmiany">
+    <div class="z"><h3>Ustawienia przechodzą na multikonta</h3><p>Sterowanie, dźwięki, czat, lista serwerów i ustawienia kopacza z głównego profilu trafiają na każde konto.</p></div>
+    <div class="z"><h3>Lżejsze multikonta</h3><p>Konta potrzebują mniej pamięci, najmocniej podczas wczytywania gry.</p></div>
+  </div>
 </div></section>
+
 <section class="start" id="start"><div class="w">
-  <h2>Grasz po trzech krokach</h2>
+  <h2 data-en="Play in three steps">Grasz po trzech krokach</h2>
   <ol>
-    <li><h3>Pobierz i rozpakuj</h3><p>Rozpakuj cały folder, na przykład do Dokumentów.</p></li>
-    <li><h3>Kliknij Graj</h3><p>Uruchom Black Panther.exe. Grę, Javę i mody pobierze sam.</p></li>
-    <li><h3>Zaloguj się w grze</h3><p>Kontem Microsoft, w menu gry. Następnym razem zaloguje się samo.</p></li>
+    <li><h3 data-en="Download and unpack">Pobierz i rozpakuj</h3><p data-en="Unpack the whole folder, for example into Documents.">Rozpakuj cały folder, na przykład do Dokumentów.</p></li>
+    <li><h3 data-en="Click Play">Kliknij Graj</h3><p data-en="Run Black Panther.exe. It downloads the game, Java and mods by itself.">Uruchom Black Panther.exe. Grę, Javę i mody pobierze sam.</p></li>
+    <li><h3 data-en="Sign in inside the game">Zaloguj się w grze</h3><p data-en="With your Microsoft account, in the game menu. Next time it signs in by itself.">Kontem Microsoft, w menu gry. Następnym razem zaloguje się samo.</p></li>
   </ol>
-  <a class="b" href="https://github.com/Donromek/Black-Panther-Client/archive/refs/heads/main.zip">Pobierz na Windows</a>
+  <a class="b pobierz" href="https://github.com/Donromek/Black-Panther-Client/archive/refs/heads/main.zip" data-en="Download for Windows">Pobierz na Windows</a>
 </div></section>
+
 <section class="faq"><div class="w">
-  <h2>Zanim pobierzesz</h2>
+  <h2 data-en="Before you download">Zanim pobierzesz</h2>
   <div>
-    <h3>Czy to kosztuje?</h3><p>Nie. Potrzebujesz tylko własnego konta z Minecraftem Java.</p>
-    <h3>Czy mogę dostać bana?</h3><p>Niektóre funkcje, na przykład autosprint, kopanie albo kilka kont naraz, są na części serwerów zabronione. Sprawdź regulamin. Używasz ich na własną odpowiedzialność.</p>
-    <h3>W jakich językach działa launcher?</h3><p>Po polsku, angielsku, niemiecku, hiszpańsku, francusku, ukraińsku i czesku.</p>
-    <h3>Jak go aktualizować?</h3><p>Nie musisz. Launcher sam pobiera nową wersję, gdy go włączasz.</p>
+    <details open><summary data-en="Does it cost anything?">Czy to kosztuje?</summary><p data-en="No. You only need your own Minecraft Java account.">Nie. Potrzebujesz tylko własnego konta z Minecraftem Java.</p></details>
+    <details><summary data-en="Why might Windows show a warning?">Dlaczego Windows może pokazać ostrzeżenie?</summary><p data-en="Black Panther.exe has no paid signature, so Windows doesn't know its author. The launcher code is public on GitHub and you can read it before running anything.">Black Panther.exe nie ma płatnego podpisu, więc Windows nie zna jego autora. Kod launchera jest jawny na GitHubie i możesz go przeczytać, zanim cokolwiek uruchomisz.</p></details>
+    <details><summary data-en="Can I get banned?">Czy mogę dostać bana?</summary><p data-en="Some features, such as autosprint, mining or several accounts at once, are forbidden on some servers. Check the rules. You use them at your own risk.">Niektóre funkcje, na przykład autosprint, kopanie albo kilka kont naraz, są na części serwerów zabronione. Sprawdź regulamin. Używasz ich na własną odpowiedzialność.</p></details>
+    <details><summary data-en="Which languages does it speak?">W jakich językach działa launcher?</summary><p data-en="Polish, English, German, Spanish, French, Ukrainian and Czech.">Po polsku, angielsku, niemiecku, hiszpańsku, francusku, ukraińsku i czesku.</p></details>
+    <details><summary data-en="Can I play other Minecraft versions?">Czy zagram na innej wersji Minecrafta?</summary><p data-en="Yes, from 1.7.10 up, with Fabric, Quilt, Forge, NeoForge or without mods. Our HUD, radar and backgrounds work on 1.21.11 only.">Tak, od 1.7.10 wzwyż, z Fabric, Quilt, Forge, NeoForge albo bez modów. Nasz HUD, radar i tła działają tylko na 1.21.11.</p></details>
+    <details><summary data-en="How do I update it?">Jak go aktualizować?</summary><p data-en="You don't have to. The launcher downloads the new version when you start it.">Nie musisz. Launcher sam pobiera nową wersję, gdy go włączasz.</p></details>
   </div>
 </div></section>
 </main>
-<footer><div class="w">Black Panther Client nie jest powiązany z Mojang ani Microsoftem. Kod launchera i licencja są na <a href="https://github.com/Donromek/Black-Panther-Client">GitHubie</a>. Zdjęcie pantery: Pexels.</div></footer>
+<footer><div class="w"><span data-en="Black Panther Client is not affiliated with Mojang or Microsoft. The launcher code and licence are on">Black Panther Client nie jest powiązany z Mojang ani Microsoftem. Kod launchera i licencja są na</span> <a href="https://github.com/Donromek/Black-Panther-Client" data-en="GitHub">GitHubie</a>. <span data-en="Panther photo: Pexels.">Zdjęcie pantery: Pexels.</span></div></footer>
+<script>
+{
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let en = false;
+
+/* Język: polski w kodzie strony, angielski w data-en. ?lang=en daje gotowy link. */
+const pl = new Map($$('[data-en]').map(e => [e, e.textContent]));
+function setLang(on, save) {
+  en = on;
+  pl.forEach((text, e) => { e.textContent = en ? e.dataset.en : text; });
+  document.documentElement.lang = en ? 'en' : 'pl';
+  document.title = en ? 'Black Panther Client: free Minecraft 1.21.11 client and launcher' : 'Black Panther Client: darmowy klient i launcher Minecraft 1.21.11';
+  const b = $('#jezyk'); b.textContent = en ? 'PL' : 'EN'; b.lang = en ? 'pl' : 'en'; b.setAttribute('aria-label', en ? 'Zmień na polski' : 'Switch to English');
+  $('#zmiany').lang = 'pl'; $('#zamknij').setAttribute('aria-label', en ? 'Close' : 'Zamknij');
+  $$('.karta').forEach(k => { const m = mods[k.dataset.id]; $('span', k).firstChild.data = m.name[+en]; $('em', k).textContent = m.info[+en]; });
+  drawWords();
+  if (save) try { localStorage.setItem('lang', en ? 'en' : 'pl'); } catch (e) { }
+}
+$('#jezyk').onclick = () => setLang(!en, true);
+
+/* Lista zmian prosto z pliku, z którego korzysta launcher */
+fetch('https://raw.githubusercontent.com/Donromek/Black-Panther-Client/main/zmiany.json').then(r => r.ok ? r.json() : Promise.reject()).then(all => {
+  const make = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
+  const items = v => v.zmiany.map(c => { const z = make('div', '', 'z'); z.append(make('h3', c.tytul), make('p', c.opis)); return z; });
+  const [now, ...old] = all;
+  $$('.wersja').forEach(e => { e.textContent = now.wersja; });
+  $('#zmiany').replaceChildren(...items(now), ...old.slice(0, 3).map(v => { const d = make('details'); d.append(make('summary', v.wersja), ...items(v)); return d; }));
+}).catch(() => { });
+
+/* Oczy: 48 klatek w ośmiu kolumnach. 0-19 otwieranie, 20-47 od zmrużonych do pełnego blasku. */
+const eyes = $('.scena canvas'), pen = eyes.getContext('2d'), sheet = new Image();
+let frame = 0, plan = [], began = 0, running = false, glow = false;
+const draw = f => { frame = f; f = Math.round(f); pen.drawImage(sheet, 510 * (f % 8), 220 * (f >> 3), 510, 220, 0, 0, 510, 220); };
+function play(...steps) { plan = [[0, steps[0][1] < 0 ? frame : steps[0][1]], ...steps.slice(1)]; began = performance.now(); if (!running) { running = true; requestAnimationFrame(step); } }
+function step(now) {
+  const t = (now - began) / 1000; let i = plan.findIndex(p => p[0] > t);
+  if (i < 0) { draw(plan[plan.length - 1][1]); running = false; return; }
+  const [t0, a] = plan[i - 1] || plan[0], [t1, b] = plan[i]; draw(a + (b - a) * Math.max(0, (t - t0) / (t1 - t0)));
+  requestAnimationFrame(step);
+}
+sheet.onload = () => { if (still) draw(19); else play([0, 0], [.35, 0], [1.4, 19], [2.1, 19], [2.18, 1], [2.24, 1], [2.45, 19]); };
+sheet.src = 'oczy.webp';
+function wake(on) {
+  if (on === glow || !sheet.complete) return; glow = on;
+  $('.top').classList.toggle('budzi', on);
+  if (still) return draw(on ? 47 : 19);
+  if (on) play([0, -1], [.16, 9], [.161, 20], [.75, 47]); else play([0, -1], [.4, 20], [.401, 10], [.65, 19]);
+}
+const main = $('.top .pobierz');
+main.onpointerenter = main.onfocus = () => wake(true); main.onpointerleave = main.onblur = () => wake(false);
+if (!still) {
+  (function blink() { setTimeout(() => { if (!glow && !running && scrollY < innerHeight && !document.hidden) play([0, 19], [.08, 1], [.14, 1], [.34, 19]); blink(); }, 4500 + Math.random() * 5000); })();
+  $('.top').addEventListener('pointermove', e => { if (e.pointerType !== 'mouse') return; const s = $('.scena').style; s.setProperty('--mx', (e.clientX / innerWidth - .5) * -26 + 'px'); s.setProperty('--my', (e.clientY / innerHeight - .5) * -16 + 'px'); });
+}
+
+/* Pobieranie: co zrobić dalej; na telefonie link do wysłania na komputer */
+$$('.pobierz').forEach(a => a.addEventListener('click', () => { $('.pod').textContent = en ? 'Download started. Unpack the folder and run Black Panther.exe.' : 'Pobieranie ruszyło. Rozpakuj folder i uruchom Black Panther.exe.'; }));
+if (navigator.share && matchMedia('(pointer: coarse)').matches) { const b = $('.wyslij'); b.hidden = false; b.onclick = () => navigator.share({ title: 'Black Panther Client', url: 'https://donromek.github.io/Black-Panther-Client/' }).catch(() => { }); }
+
+/* Działający HUD */
+const icon = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+const mods = {
+  fps: { name: ['FPS', 'FPS'], info: ['Klatki na sekundę', 'Frames per second'], x: 1.2, y: 2, icon: icon('<path d="M12 14l4-4M3.3 19a10 10 0 1 1 17.4 0"/>'), html: '<span>60</span><i>FPS</i>' },
+  clock: { name: ['Zegar', 'Clock'], info: ['Która godzina', 'Current time'], x: 46, y: 2, icon: icon('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'), html: '<span>12:00</span>' },
+  cps: { name: ['CPS', 'CPS'], info: ['Kliknięcia na sekundę', 'Clicks per second'], x: 99, y: 2, icon: icon('<rect x="6" y="2" width="12" height="20" rx="6"/><path d="M12 6v4"/>'), html: '<span>0 | 0</span><i>CPS</i>' },
+  combo: { name: ['Combo', 'Combo'], info: ['Trafienia z rzędu', 'Hits in a row'], x: 50, y: 60, icon: icon('<path d="M14.5 17.5L3 6V3h3l11.5 11.5M13 19l6-6M16 16l4 4M9.5 17.5L21 6V3h-3l-5 5M5 14l4 4M7 17l-3 3"/>'), html: '<i>Combo</i><span>0</span>' },
+  keys: { name: ['Klawisze', 'Keystrokes'], info: ['WASD i myszka', 'WASD and mouse'], x: 1.2, y: 97, icon: icon('<rect x="9" y="4" width="6" height="6" rx="1"/><rect x="2" y="13" width="6" height="6" rx="1"/><rect x="9" y="13" width="6" height="6" rx="1"/><rect x="16" y="13" width="6" height="6" rx="1"/>'), cls: 'klaw', html: '<b data-k="KeyW">W</b><b data-k="KeyA">A</b><b data-k="KeyS">S</b><b data-k="KeyD">D</b><b class="pol" data-k="0"></b><b class="pol" data-k="2"></b><b class="cala" data-k="Space"></b>' },
+  music: { name: ['Muzyka', 'Music'], info: ['Czego słuchasz', 'What you listen to'], x: 99, y: 97, icon: icon('<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>'), cls: 'muz', html: '<div class="okl"><u></u><u></u><u></u><u></u></div><span class="t"></span><i></i><div class="pasek"><u></u></div>' }
+};
+const screen = $('#ekran'), panel = $('#panel');
+for (const [id, m] of Object.entries(mods)) {
+  const e = m.el = document.createElement('div'); e.className = 'm ' + (m.cls || ''); e.tabIndex = 0; e.innerHTML = (m.cls ? '' : m.icon) + m.html; panel.before(e);
+  /* pozycja w procentach wolnego miejsca, więc moduł nie wyjdzie za ekran */
+  m.place = () => { e.style.left = m.x + '%'; e.style.top = m.y + '%'; e.style.transform = `translate(${-m.x}%,${-m.y}%)`; };
+  m.place();
+  const move = (dx, dy) => { const w = screen.clientWidth - e.offsetWidth, h = screen.clientHeight - e.offsetHeight; m.x = Math.min(100, Math.max(0, m.x + dx / w * 100)); m.y = Math.min(100, Math.max(0, m.y + dy / h * 100)); m.place(); };
+  let last = null;
+  e.onpointerdown = v => { if (v.button) return; last = [v.clientX, v.clientY]; e.setPointerCapture(v.pointerId); e.classList.add('ruch'); };
+  e.onpointermove = v => { if (!last) return; move(v.clientX - last[0], v.clientY - last[1]); last = [v.clientX, v.clientY]; };
+  e.onpointerup = e.onpointercancel = () => { last = null; e.classList.remove('ruch'); };
+  e.onkeydown = v => { const d = { ArrowLeft: [-12, 0], ArrowRight: [12, 0], ArrowUp: [0, -12], ArrowDown: [0, 12] }[v.key]; if (d) { v.preventDefault(); move(...d); } };
+  const k = document.createElement('button'); k.type = 'button'; k.className = 'karta'; k.dataset.id = id; k.setAttribute('aria-pressed', 'true');
+  k.innerHTML = m.icon + '<span>.<em></em></span><s></s>'; k.onclick = () => { e.hidden = !e.hidden; k.setAttribute('aria-pressed', String(!e.hidden)); };
+  $('.karty').append(k);
+}
+function drawWords() {
+  mods.keys.el.children[4].textContent = en ? 'LMB' : 'LPM'; mods.keys.el.children[5].textContent = en ? 'RMB' : 'PPM';
+  $('.t', mods.music.el).textContent = en ? 'Your song' : 'Twój utwór'; $('i', mods.music.el).textContent = en ? 'Artist' : 'Wykonawca';
+  for (const m of Object.values(mods)) { m.el.setAttribute('aria-label', m.name[+en] + (en ? ', move with arrow keys' : ', przesuń strzałkami')); m.el.setAttribute('role', 'group'); }
+}
+let back = null;
+function menu(on) {
+  if (on === screen.classList.contains('menu')) return; screen.classList.toggle('menu', on);
+  if (on) { back = document.activeElement; screen.scrollIntoView({ block: 'center', behavior: still ? 'auto' : 'smooth' }); $('#zamknij').focus({ preventScroll: true }); } else if (back) back.focus({ preventScroll: true });
+}
+$('#otworz').onclick = () => menu(true); $('#zamknij').onclick = () => menu(false);
+let near = false;
+const press = (k, on) => { const b = $(`[data-k="${k}"]`, mods.keys.el); if (b) b.classList.toggle('on', on); };
+addEventListener('keydown', e => {
+  if (e.key === 'Escape') menu(false);
+  if (!near) return;
+  if (e.code === 'ShiftRight' && !e.repeat) menu(!screen.classList.contains('menu'));
+  press(e.code, true);
+});
+addEventListener('keyup', e => press(e.code, false)); addEventListener('blur', () => $$('.klaw .on').forEach(b => b.classList.remove('on')));
+let hits = [], combo = 0, lastHit = 0;
+screen.addEventListener('pointerdown', e => {
+  if (panel.contains(e.target)) return; if (screen.classList.contains('menu')) return menu(false);
+  if (e.button !== 0 && e.button !== 2) return;
+  const now = performance.now(); hits.push([now, e.button]); press(e.button, true);
+  if (e.button === 0) { combo++; lastHit = now; }
+});
+addEventListener('pointerup', () => { press(0, false); press(2, false); });
+screen.addEventListener('contextmenu', e => e.preventDefault());
+
+/* Opadające płatki i odczyty działają tylko wtedy, gdy widać ekran */
+const sky = $('canvas', screen), air = sky.getContext('2d'); let petals = [], count = 0, since = 0, prev = 0;
+function size() { const d = Math.min(2, devicePixelRatio); sky.width = screen.clientWidth * d; sky.height = screen.clientHeight * d; if (!petals.length) petals = Array.from({ length: 34 }, () => ({ x: Math.random(), y: Math.random(), s: .5 + Math.random(), p: Math.random() * 7, c: ['#f8c9dc', '#eea9c6', '#fbe0ea'][Math.random() * 3 | 0] })); }
+new ResizeObserver(size).observe(screen);
+function loop(now) {
+  if (!near) return; const dt = Math.min(.05, (now - prev) / 1000); prev = now; count++;
+  if (now - since >= 500) { $('span', mods.fps.el).textContent = Math.round(count * 1000 / (now - since)); count = 0; since = now;
+    $('span', mods.clock.el).textContent = new Date().toLocaleTimeString('pl', { hour: '2-digit', minute: '2-digit' }); }
+  hits = hits.filter(h => now - h[0] < 1000); const l = hits.filter(h => !h[1]).length, c = `${l} | ${hits.length - l}`, cps = $('span', mods.cps.el); if (cps.textContent !== c) cps.textContent = c;
+  if (now - lastHit > 2000) combo = 0; const cb = $('span', mods.combo.el); if (cb.textContent != combo) cb.textContent = combo;
+  $('.pasek u', mods.music.el).style.setProperty('--p', (now / 1000 % 180 / 180).toFixed(4));
+  if (!still) { const w = sky.width, h = sky.height, u = Math.max(w, h) / 380; air.clearRect(0, 0, w, h);
+    for (const p of petals) { p.y += dt * .07 * p.s; p.p += dt * 1.6; p.x += dt * (.018 + .02 * Math.sin(p.p)); if (p.y > 1.02) { p.y = -.02; p.x = Math.random(); } if (p.x > 1.02) p.x = -.02;
+      air.save(); air.translate(p.x * w, p.y * h); air.rotate(p.p); air.fillStyle = p.c; air.fillRect(-u * p.s, -u * p.s * Math.abs(Math.cos(p.p)), 2 * u * p.s, 2 * u * p.s * Math.abs(Math.cos(p.p))); air.restore(); } }
+  requestAnimationFrame(loop);
+}
+new IntersectionObserver(([e]) => { const was = near; near = e.isIntersecting; if (near && !was) { prev = since = performance.now(); count = 0; requestAnimationFrame(loop); } }, { threshold: .25 }).observe(screen);
+
+let start; try { start = new URLSearchParams(location.search).get('lang') || localStorage.getItem('lang'); } catch (e) { }
+setLang(start ? start === 'en' : !/^pl/i.test(navigator.language || 'pl'));
+}
+</script>
 </body>
 </html>
