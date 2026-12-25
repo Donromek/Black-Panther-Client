@@ -126,7 +126,7 @@ function Assert-CanPlay {
 # ---------------------------------------------------------------- ustawienia
 $settingsFile = "$root\settings.json"
 $firstRun = -not (Test-Path -LiteralPath $settingsFile)
-$settings = @{ ram = 4096; altRam = 2048; oneWindow = $false; gridSlots = @(1, 2, 3, 4); width = 1280; height = 720; jvm = ''; prelaunch = ''; gpu = $false; discord = $true; console = $false; farm = $false; clicker = $false; animation = $null; lang = ''; profile = ''; seen = ''; servers = @() }
+$settings = @{ ram = 4096; altRam = 2048; oneWindow = $false; gridSlots = @(1, 2, 3, 4); width = 1280; height = 720; jvm = ''; prelaunch = ''; gpu = $false; discord = $true; console = $false; farm = $false; clicker = $false; animation = $null; lang = ''; profile = ''; seen = ''; servers = @(); webhook = '' }
 if (Test-Path -LiteralPath "$root\ram.txt") { $settings.ram = [int](Get-Content -LiteralPath "$root\ram.txt") }
 if (Test-Path -LiteralPath $settingsFile) {
     try {
@@ -253,6 +253,9 @@ function Save-Settings {
     if (-not [int]::TryParse($ui.Width.Text, [ref]$w) -or -not [int]::TryParse($ui.Height.Text, [ref]$h) -or $w -lt 320 -or $h -lt 240) {
         throw 'Podaj poprawną rozdzielczość (minimum 320 x 240).'
     }
+    $hook = $ui.Webhook.Text.Trim()
+    if ($hook -and $hook -notmatch $hookRule) { throw $hookError }
+    $settings.webhook = $hook
     $script:gpuBefore = $settings.gpu
     if ($current.multi) { $settings.altRam = [int]$ui.Ram.Value } elseif ($current.builtIn) { $settings.ram = [int]$ui.Ram.Value } else { $current.ram = [int]$ui.Ram.Value; Save-Profile $current }
     $settings.width = $w; $settings.height = $h
@@ -741,6 +744,45 @@ public static class BpMulti {
         if (!File.Exists(file)) return "";
         try { using (var s = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) using (var r = new StreamReader(s, Encoding.UTF8)) return r.ReadToEnd().Trim(); }
         catch (IOException) { return ""; } catch (UnauthorizedAccessException) { return ""; }
+    }
+    // Przebieg sesji zapisuje mod: czas w ms, stan i szczegóły. Wypadnięcie to ekran rozłączenia zaraz po grze na serwerze,
+    // a nieudane wejście się nie liczy.
+    static string Flow(string multi, int slot) { return Path.Combine(multi, "konto-" + slot, "bp-konsola", "przebieg"); }
+    static IEnumerable<string[]> Steps(string multi, int slot) { long t; return Peek(Flow(multi, slot)).Split('\n').Select(l => l.Split('\t')).Where(p => p.Length > 1 && long.TryParse(p[0], out t)); }
+    static List<string[]> Lost(string multi, int slot) {
+        var found = new List<string[]>(); string server = null; long left = 0;
+        foreach (var p in Steps(multi, slot)) {
+            long now = long.Parse(p[0]);
+            if (p[1] == "serwer") { server = p.Length > 2 ? p[2] : ""; left = long.MaxValue; continue; }
+            if (left == long.MaxValue) left = now;
+            if (p[1] == "odrzucone" && server != null) { if (now - left < 3000) found.Add(new[] { p[0], server, p.Length > 2 ? p[2] : "" }); server = null; }
+        }
+        return found;
+    }
+    public static long Now() { return (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalMilliseconds; }
+    // Konta, które wypadły po podanej chwili: czas, konto, nick, serwer i powód
+    public static object[] Drops(string multi, long since) {
+        var found = new List<object>();
+        foreach (string dir in Slots(multi)) {
+            int slot = Number(dir); var file = new FileInfo(Flow(multi, slot));
+            if (!file.Exists || file.LastWriteTimeUtc < DateTime.UtcNow.AddMinutes(-2)) continue;
+            foreach (var p in Lost(multi, slot)) if (long.Parse(p[0]) > since) found.Add(new[] { p[0], slot.ToString(), Peek(Path.Combine(dir, "bp-konsola", "nick")), p[1], p[2] });
+        }
+        return found.ToArray();
+    }
+    static long Mined(string file, string key) {
+        long n; var m = Regex.Match(Peek(file), "^" + key + "=(\\d+)", RegexOptions.Multiline); return m.Success && long.TryParse(m.Groups[1].Value, out n) ? n : 0;
+    }
+    // Ostatnia sesja konta: ile sekund trwała, ile z tego na serwerze, ile razy wypadło, przedmioty i bloki z kopacza. Starsza niż doba się nie liczy.
+    public static long[] Session(string multi, int slot) {
+        var steps = Steps(multi, slot).ToList(); var file = new FileInfo(Flow(multi, slot));
+        if (steps.Count == 0 || file.LastWriteTimeUtc < DateTime.UtcNow.AddDays(-1)) return null;
+        long end = Math.Max(long.Parse(steps[steps.Count - 1][0]), (long)(file.LastWriteTimeUtc - new DateTime(1970, 1, 1)).TotalMilliseconds), on = 0;
+        for (int i = 0; i < steps.Count; i++) if (steps[i][1] == "serwer") on += (i + 1 < steps.Count ? long.Parse(steps[i + 1][0]) : end) - long.Parse(steps[i][0]);
+        string now = Path.Combine(multi, "konto-" + slot, "config", "kopaczlol-stats.properties"), before = Path.Combine(multi, "konto-" + slot, "bp-konsola", "kopacz-start");
+        // po wyzerowaniu statystyk w kopaczu liczy się to, co przybyło od zera
+        var mined = new[] { "items", "blocks" }.Select(k => { long a = Mined(before, k), b = Mined(now, k); return b < a ? b : b - a; }).ToArray();
+        return new[] { (end - long.Parse(steps[0][0])) / 1000, on / 1000, Lost(multi, slot).Count, mined[0], mined[1] };
     }
     // Farmienie: rośliny, które umie mod, i inne spotykane nazwy
     static readonly string[] plants = { "nether_wart", "wheat", "carrots", "potatoes", "beetroots", "sweet_berries", "sugar_cane", "cactus", "bamboo", "melon", "pumpkin" };
@@ -1626,9 +1668,72 @@ function Open-Slot($n) {
     try { $ui.Play.RaiseEvent((New-Object Windows.RoutedEventArgs ([Windows.Controls.Primitives.ButtonBase]::ClickEvent))) } finally { $script:pick = 0 }
 }
 
+# ---------------------------------------------------------------- podsumowanie sesji i powiadomienia na Discordzie
+# Adres webhooka leży tylko w ustawieniach launchera. Wysyłany jest numer i nick konta, serwer i powód rozłączenia.
+$hookRule = '^https://(ptb\.|canary\.)?discord(app)?\.com/api/webhooks/\d+/[\w-]+\z'
+$hookError = 'To nie jest adres webhooka. Na Discordzie wejdź w ustawienia kanału, Integracje, Webhooki i kliknij Kopiuj URL webhooka.'
+$dropCheck = @{ since = [BpMulti]::Now(); lines = @(); sent = @(); task = $null; next = [datetime]::MinValue }
+function Get-SlotNick($n) { $nick = [BpMulti]::Card($multiDir, $n)[2]; if ($nick) { " ($nick)" } else { '' } }
+function Send-Webhook($url, $lines) {
+    # znaki, z których Discord zrobiłby pogrubienie albo link
+    $text = ($lines | ForEach-Object { [BpLang]::T($_) -replace '([\\*_~|`>\[\]])', '\$1' }) -join "`n"
+    $body = @{ username = 'Black Panther'; content = $text.Substring(0, [Math]::Min(1900, $text.Length)); allowed_mentions = @{ parse = @() } } | ConvertTo-Json -Depth 3 -Compress
+    $web.PostAsync($url, (New-Object Net.Http.StringContent $body, ([Text.Encoding]::UTF8), 'application/json'))
+}
+function Update-Drops {
+    if (-not $settings.webhook) { $dropCheck.since = [BpMulti]::Now(); $dropCheck.lines = @(); return }
+    foreach ($drop in [BpMulti]::Drops($multiDir, $dropCheck.since)) {
+        $dropCheck.since = [Math]::Max($dropCheck.since, [long]$drop[0])
+        $dropCheck.lines += "Konto $($drop[1])$(if ($drop[2]) { " ($($drop[2]))" }) wypadło z serwera $($drop[3])$(if ($drop[4]) { ": $($drop[4])" })"
+    }
+    if ($dropCheck.task) {
+        if (-not $dropCheck.task.IsCompleted) { return }
+        $code = if ($dropCheck.task.Status -eq 'RanToCompletion') { [int]$dropCheck.task.Result.StatusCode } else { 0 }
+        $dropCheck.task = $null
+        if ($code -in 401, 403, 404) { Set-Status 'Discord nie przyjął powiadomienia. Sprawdź adres webhooka w Ustawieniach.' }
+        # bez internetu albo przy limicie Discorda spróbuje jeszcze raz za pół minuty
+        elseif ($code -eq 0 -or $code -eq 429 -or $code -ge 500) { $dropCheck.lines = @($dropCheck.sent) + $dropCheck.lines; $dropCheck.next = (Get-Date).AddSeconds(30) }
+    }
+    if (-not $dropCheck.lines -or (Get-Date) -lt $dropCheck.next) { return }
+    $dropCheck.sent = @($dropCheck.lines | Select-Object -Last 16)
+    $dropCheck.lines = @()
+    # kilka kont naraz, na przykład po restarcie serwera, trafia do jednej wiadomości
+    $dropCheck.next = (Get-Date).AddSeconds(5)
+    $dropCheck.task = Send-Webhook $settings.webhook $dropCheck.sent
+}
+function Test-Webhook {
+    $url = $ui.Webhook.Text.Trim()
+    if ($url -notmatch $hookRule) { throw $hookError }
+    $task = Send-Webhook $url @('Powiadomienia z Black Panther działają.')
+    Wait-Until { $task.IsCompleted }
+    if ($task.Status -ne 'RanToCompletion') { throw 'Nie udało się połączyć z Discordem. Sprawdź internet.' }
+    if (-not $task.Result.IsSuccessStatusCode) { throw "Discord nie przyjął wiadomości (kod $([int]$task.Result.StatusCode)). Skopiuj adres webhooka jeszcze raz." }
+    $settings.webhook = $url
+    Write-Settings
+    Set-Done 'Wysłano. Sprawdź kanał na Discordzie.'
+}
+function Show-Session {
+    $total = 0; $lost = 0; $rows = @()
+    foreach ($n in 1..$multiMax) {
+        $data = [BpMulti]::Session($multiDir, $n)
+        if (-not $data) { continue }
+        $total += $data[3]; $lost += $data[2]
+        $text = "Włączone $(Format-PlayTime $data[0]), na serwerze $(Format-PlayTime $data[1])."
+        $text += "`nWypadło z serwera: $($data[2])."
+        if ($data[3] -or $data[4]) { $text += "`nWykopane przedmioty: $($data[3].ToString('N0')), bloki: $($data[4].ToString('N0'))." }
+        $rows += @{ title = "Konto $n$(Get-SlotNick $n)"; text = $text }
+    }
+    if (-not $rows) { Show-Info 'Włącz konta, a tu zobaczysz, ile działały, ile razy wypadły z serwera i ile wykopały.' 'Nie ma jeszcze sesji'; return }
+    [void](Show-Dialog "Razem wykopane przedmioty: $($total.ToString('N0')). Wypadnięcia z serwera: $lost. Każde konto liczy się od ostatniego włączenia." 'Podsumowanie sesji' $rows 'OK' '')
+}
+
 # Przycisk pokazuje, które konto włączy; film w tle stoi, gdy działają konta
 function Update-Slots {
-    foreach ($n in @($slots.Keys)) { if ($slots[$n].HasExited) { $slots.Remove($n) } }
+    foreach ($n in @($slots.Keys)) { if ($slots[$n].HasExited) {
+        # kod inny niż 0 to awaria albo zamknięcie siłą; zwykłe wyjście z gry nie jest zgłaszane
+        if ($slots[$n].ExitCode -and $settings.webhook) { $dropCheck.lines += "Konto $n$(Get-SlotNick $n) zamknęło się przez awarię gry." }
+        $slots.Remove($n)
+    } }
     $free = Get-FreeSlot
     $ui.Play.Content = if (-not $current.multi) { 'Graj' } elseif (-not $free) { 'Włączone' } elseif ((Get-QueueSize) -gt 1) { "Włącz $(Get-QueueSize) $(if ((Get-QueueSize) -lt 5) { 'konta' } else { 'kont' })" } else { "Włącz konto $free" }
     $ui.QueueCount.Text = "$(Get-QueueSize)"
@@ -1655,6 +1760,12 @@ function Start-Slot($info) {
     try { [void][BpMulti]::Repair($dir); [BpMulti]::Share($multiDir, $n, "$root\game", "minecraft-$($info.minecraft)-$($info.loader)") } catch { }
     Set-Status "Włączam konto $n..."
     foreach ($old in 'gotowe', 'karta') { if (Test-Path -LiteralPath "$dir\bp-konsola\$old") { Remove-Item -LiteralPath "$dir\bp-konsola\$old" } }
+    # od tego stanu kopacza liczy się podsumowanie sesji
+    try {
+        [void][IO.Directory]::CreateDirectory("$dir\bp-konsola")
+        if (Test-Path -LiteralPath "$dir\config\kopaczlol-stats.properties") { Copy-Item -LiteralPath "$dir\config\kopaczlol-stats.properties" -Destination "$dir\bp-konsola\kopacz-start" -Force }
+        elseif (Test-Path -LiteralPath "$dir\bp-konsola\kopacz-start") { Remove-Item -LiteralPath "$dir\bp-konsola\kopacz-start" }
+    } catch { }
     $since = Get-Date
     $process = Start-Game $info $dir $n
     # gra, w którą grasz na głównym profilu, ma pierwszeństwo do procesora
@@ -4118,6 +4229,7 @@ $xaml = @'
         <TextBlock x:Name="LoginState" TextWrapping="Wrap" FontSize="14" Margin="0,22,0,0"/>
         <TextBlock x:Name="LoginHelp" TextWrapping="Wrap" Margin="0,4,0,0" FontSize="14" LineHeight="20" Foreground="#8C9198" MaxWidth="400" HorizontalAlignment="Left"/>
         <TextBlock x:Name="PlayTimeRow" FontSize="14" Margin="0,14,0,0"><Hyperlink x:Name="PlayTime" Foreground="#B4BAC1" TextDecorations="{x:Null}" ToolTip="Pokaż czas gry na każdym profilu"><Run x:Name="PlayTimeText"/></Hyperlink></TextBlock>
+        <TextBlock x:Name="SessionRow" FontSize="14" Margin="0,8,0,0" Visibility="Collapsed"><Hyperlink x:Name="Session" Foreground="#B4BAC1" TextDecorations="{x:Null}">Podsumowanie sesji</Hyperlink></TextBlock>
         <StackPanel x:Name="Friends" Margin="0,14,0,0" Visibility="Collapsed">
           <TextBlock x:Name="FriendsTitle" FontSize="14" Foreground="#8C9198" TextWrapping="Wrap"/>
           <WrapPanel x:Name="FriendsList" Margin="0,2,0,0"/>
@@ -4287,6 +4399,14 @@ $xaml = @'
             <StackPanel x:Name="GridBox" Margin="0,16,0,0">
               <CheckBox x:Name="OneWindow" Content="Łącz wybrane konta w jednym oknie"/>
               <WrapPanel x:Name="GridPick" Margin="0,8,-6,0"/>
+            </StackPanel>
+            <StackPanel x:Name="WebhookBox" Margin="0,18,0,0">
+              <TextBlock Text="Powiadomienia na Discordzie (adres webhooka)" Margin="0,0,0,6"/>
+              <DockPanel>
+                <Button x:Name="WebhookTest" DockPanel.Dock="Right" Content="Wyślij próbę" Padding="16,8" Margin="10,0,0,0"/>
+                <TextBox x:Name="Webhook" MaxLength="300"/>
+              </DockPanel>
+              <TextBlock Text="Launcher napisze na Twoim kanale, gdy konto wypadnie z serwera. Musi być wtedy otwarty." FontSize="14" Foreground="#8C9198" TextWrapping="Wrap" Margin="0,4,0,0"/>
             </StackPanel>
             <CheckBox x:Name="Gpu" Content="Preferuj dedykowaną kartę graficzną" Margin="0,18,0,0"/>
             <CheckBox x:Name="Discord" Content="Pokazuj na Discordzie, że grasz" Margin="0,12,0,0"/>
@@ -4664,7 +4784,7 @@ if (Test-Path -LiteralPath "$art\pantera.jpg") {
     $ui.Banner.Background = New-Object Windows.Media.ImageBrush (Get-Picture "$art\pantera.jpg") -Property @{ Stretch = 'UniformToFill'; Viewbox = '0.3,0.3,0.6,0.32'; AlignmentY = 'Center' }
 }
 $ui.Width.Text = "$($settings.width)"; $ui.Height.Text = "$($settings.height)"
-$ui.Jvm.Text = $settings.jvm; $ui.PreLaunch.Text = $settings.prelaunch
+$ui.Webhook.Text = $settings.webhook; $ui.Jvm.Text = $settings.jvm; $ui.PreLaunch.Text = $settings.prelaunch
 $ui.Gpu.IsChecked = [bool]$settings.gpu
 $ui.OneWindow.IsChecked = [bool]$settings.oneWindow
 # numery kont, które trafiają do wspólnego okna; pozostałe mają własne okna
@@ -4912,7 +5032,7 @@ function Update-ProfileUi {
     Show-Fps
     # przy multikontach Discord nie pokazuje gry, więc przełącznik byłby mylący
     $ui.Discord.Visibility = if ($current.multi -or $cfg.discordId -notmatch '^\d{15,22}$') { 'Collapsed' } else { 'Visible' }
-    $ui.GridBox.Visibility = if ($current.multi) { 'Visible' } else { 'Collapsed' }
+    $ui.GridBox.Visibility = $ui.WebhookBox.Visibility = $ui.SessionRow.Visibility = if ($current.multi) { 'Visible' } else { 'Collapsed' }
     $ui.FixMods.Visibility = if ($current.client) { 'Visible' } else { 'Collapsed' }
     # multikonta mają być jak najlżejsze i każde konto ma osobne ustawienia, więc bez paczek i shaderów
     $ui.KindRow.Visibility = if ($current.multi) { 'Collapsed' } else { 'Visible' }
@@ -5865,6 +5985,8 @@ $ui.Explain.Add_Click({ Invoke-Safe {
     $info.text = "$($info.crash.time.ToString('dd.MM.yyyy, HH:mm')). $($info.text)"
     Show-Crash $info
 } })
+$ui.Session.Add_Click({ Invoke-Safe { Show-Session } })
+$ui.WebhookTest.Add_Click({ Invoke-Safe { Test-Webhook } })
 $ui.PlayTime.Add_Click({ Invoke-Safe { Show-PlayTime } })
 $ui.QueueLess.Add_Click({ Invoke-Safe { Set-Queue ((Get-QueueSize) - 1) } })
 $ui.QueueMore.Add_Click({ Invoke-Safe { Set-Queue ((Get-QueueSize) + 1) } })
@@ -5953,6 +6075,7 @@ $ui.Play.Add_Click({
 $slotTimer = New-Object Windows.Threading.DispatcherTimer -Property @{ Interval = [TimeSpan]::FromSeconds(3) }
 $slotTimer.Add_Tick({
     if ($slots.Count -and -not $script:busy) { Update-Slots }
+    if (-not $script:closed) { Update-Drops }
     if ($ui.PageConsole.Visibility -eq 'Visible' -and $script:historyAt -ne [BpMulti]::HistoryTime($multiDir)) { Show-History }
     if ($ui.PageConsole.Visibility -eq 'Visible') { Show-Farm }
     if ($script:consoleWatch) {

@@ -60,6 +60,8 @@ Wbudowany profil **Multikonta** pozwala włączyć tę samą grę kilka razy nar
 - Obok multikont możesz mieć włączony główny profil. Ma pierwszeństwo do procesora.
 - **Konsolę kont** też włączysz w **Ustawieniach**, w części **Na własną odpowiedzialność**. W zakładce **Konsola** i na dole wspólnego okna wysyła ten sam czat, komendę (np. `/warp afk`) albo wejście na serwer na wszystkie włączone konta naraz. Czat i komendy dostają tylko konta, które są już na serwerze. Jeśli serwer odrzuci kilka wejść jednocześnie, odrzucone konta spróbują jeszcze raz, co 5 sekund jedno. Konsola pisze, które konta weszły, a które nie i dlaczego. Paczkę zasobów serwera przyjmują same. W zakładce jest też historia wysłanych rzeczy, bez haseł z `/login` i `/register`.
 - Paczka zasobów pobrana z serwera na jednym koncie jest gotowa dla kolejnych, które potem włączysz.
+- **Podsumowanie sesji** na stronie **Start** pokazuje dla każdego konta, ile działało, ile było na serwerze, ile razy z niego wypadło i ile wykopał Black Panther Miner.
+- **Powiadomienia na Discordzie:** w **Ustawieniach** wklej adres webhooka ze swojego kanału (ustawienia kanału, Integracje, Webhooki) i kliknij **Wyślij próbę**. Gdy konto wypadnie z serwera albo gra się wywali, launcher napisze tam numer i nick konta, serwer i powód. Launcher musi być wtedy otwarty. Adresu webhooka nikomu nie pokazuj, bo każdy, kto go ma, może pisać na tym kanale.
 - Niektóre serwery zabraniają gry na kilku kontach naraz. Sprawdź regulamin.
 
 ## Mody
@@ -81,7 +83,7 @@ Wbudowany profil **Multikonta** pozwala włączyć tę samą grę kilka razy nar
 - W zakładce Waypointy przycisk **Opcje** zmienia rozmiar pinezki i napisów, widoczność, zasięg i słup światła. Klawisz **U** dodaje waypoint tam, gdzie stoisz (zmienisz go w sterowaniu gry).
 - **Moduły** mają zakładki HUD, PvP, Utility i Wizualne. W PvP są m.in. combo, zasięg (widać go kilka sekund po trafieniu), liczniki totemów, pereł, złotych jabłek i strzał oraz dźwięk, cząsteczki i kolor trafienia. W Wizualnych: Fullbright, niski ogień, obrys bloku, położenie ręki, pora dnia, ukrywanie deszczu i animacji totemu.
 - **Waypoint śmierci** sam zaznacza, gdzie zginąłeś. Zostają trzy ostatnie. Wyłączysz go w zakładce Utility.
-- **Blokada Q** (Utility) nie pozwala wyrzucić przedmiotu z wybranych miejsc paska, a **Ukryty nick** zasłania Twój nick na Twoim ekranie, np. na nagraniach.
+- **Blokada Q** (Utility) nie pozwala wyrzucić przedmiotu z wybranych miejsc paska, a **Ukryty nick** pokazuje na Twoim ekranie inny nick zamiast Twojego, np. na nagraniach. Własny wpiszesz w ustawieniach tego kafelka.
 - **Muzyka** (zakładka Moduły, na początku wyłączona): okładka, tytuł, wykonawca i pasek utworu, który gra na komputerze, np. w Spotify albo przeglądarce. Czyta to z Windowsa 10 lub 11 skrypt `muzyka.ps1`, tylko przy włączonym module i grze uruchomionej z launchera. Nic nie wysyła do internetu.
 - **Nick Pinger** (zakładka Moduły, Utility): ping i żółty nick, gdy ktoś napisze Twój nick na czacie.
 - **Alarm zbroi** ostrzega, gdy część zbroi ma mało wytrzymałości. Próg i dźwięk ustawisz w jego ustawieniach.
