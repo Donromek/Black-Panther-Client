@@ -1,5 +1,14 @@
 [
   {
+    "wersja": "2.29",
+    "data": "2026-12-25",
+    "zmiany": [
+      { "tytul": "Koniec z wylogowywaniem kont", "opis": "Zapisane konta działają dalej, gdy włączysz VPN, podepniesz dysk albo zmieni się karta sieciowa. Jeśli Microsoft odrzuci logowanie, gra sama spróbuje jeszcze kilka razy. Konta, które już są wylogowane, dodaj ostatni raz." },
+      { "tytul": "Podgląd wspólnego okna", "opis": "Na pasku zadań widać obraz z gier albo nicki kont zamiast żółtej plamy." },
+      { "tytul": "AutoCX bez progu", "opis": "Włączasz i gotowe: przy 576 cobblestone w ekwipunku wpisuje /cx, także gdy kopiesz ręcznie." }
+    ]
+  },
+  {
     "wersja": "2.28",
     "data": "2026-12-25",
     "zmiany": [

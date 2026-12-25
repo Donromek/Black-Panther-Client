@@ -1037,6 +1037,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.Drawing.Text;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -1098,7 +1099,7 @@ public static class BpGrid {
 }
 
 class GridForm : Form {
-    class Tile { public int N, Pid; public IntPtr H; public string Name = ""; public Rectangle Rect; public Size Old; public bool Docked; }
+    class Tile { public int N, Pid; public IntPtr H; public string Name = ""; public Rectangle Rect; public Size Old; public bool Docked; public Bitmap Shot; }
     class Zone { public Rectangle R; public int Id; public string Text; }
     delegate void HookProc(IntPtr hook, uint ev, IntPtr window, int obj, int child, uint thread, uint time);
     delegate bool EnumProc(IntPtr window, IntPtr data);
@@ -1157,6 +1158,7 @@ class GridForm : Form {
             if (!gone && !BpGrid.Leaving) Free(t, tiles.IndexOf(t));
             else if (!gone) continue;
             tiles.Remove(t); change = true;
+            if (t.Shot != null) t.Shot.Dispose();
             if (big == t.N) big = 0;
         }
         foreach (var x in want) {
@@ -1201,6 +1203,35 @@ class GridForm : Form {
             break;
         }
         if (first) { Activate(); Raise(IntPtr.Zero); }
+        if (DateTime.UtcNow > nextShot && (DateTime.UtcNow > nextShot.AddSeconds(29) || Peeking())) { foreach (var t in tiles) Shoot(t); nextShot = DateTime.UtcNow.AddSeconds(1); Invalidate(); }
+    }
+    // Gry to osobne okna nad tym oknem, więc podgląd na pasku zadań i Alt+Tab pokazywałby puste tło.
+    // Dlatego pod każdą grą leży jej obraz: co pół minuty, a gdy gracz patrzy na podgląd, co sekundę.
+    DateTime nextShot;
+    static readonly string[] Previews = { "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "TaskListThumbnailWnd", "XamlExplorerHostIslandWindow", "MultitaskingViewFrame", "TaskSwitcherWnd", "Xaml_WindowedPopupClass" };
+    static bool Peeking() {
+        foreach (var h in new[] { GetForegroundWindow(), GetAncestor(WindowFromPoint(Cursor.Position), 2) }) {
+            var name = new StringBuilder(64); GetClassName(h, name, 64);
+            if (Array.IndexOf(Previews, name.ToString()) >= 0) return true;
+        }
+        return false;
+    }
+    void Shoot(Tile t) {
+        Box b;
+        if (!t.Docked || IsIconic(t.H) || !Answers(t.H) || !GetWindowRect(t.H, out b) || b.R - b.L < 16 || b.B - b.T < 16) return;
+        using (var full = new Bitmap(b.R - b.L, b.B - b.T, PixelFormat.Format32bppRgb)) {
+            bool ok;
+            using (var g = Graphics.FromImage(full)) { var dc = g.GetHdc(); try { ok = PrintWindow(t.H, dc, 2); } finally { g.ReleaseHdc(dc); } }
+            // jednolity obraz to nieudana kopia, wtedy zostaje poprzedni albo nick
+            int same = full.GetPixel(full.Width / 2, full.Height / 2).ToArgb(); bool blank = true;
+            for (int i = 1; i < 12 && blank; i++) for (int j = 1; j < 12 && blank; j++) blank = full.GetPixel(full.Width * i / 12, full.Height * j / 12).ToArgb() == same;
+            if (!ok || blank) return;
+            int w = Math.Min(full.Width, 800), h = Math.Max(1, full.Height * w / full.Width);
+            var small = new Bitmap(w, h, PixelFormat.Format32bppRgb);
+            using (var g = Graphics.FromImage(small)) { g.InterpolationMode = InterpolationMode.HighQualityBilinear; g.DrawImage(full, new Rectangle(0, 0, w, h)); }
+            if (t.Shot != null) t.Shot.Dispose();
+            t.Shot = small;
+        }
     }
     static IntPtr Find(int pid) {
         IntPtr found = IntPtr.Zero;
@@ -1314,6 +1345,14 @@ class GridForm : Form {
         if (on != null && tiles.Count > 1) { var r = on.Rect; r.Offset(-o.X, -o.Y); r.Inflate(S(2), S(2)); using (var b = new SolidBrush(Color.FromArgb(198, 212, 120))) g.FillRectangle(b, r); }
         using (var f = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
         {
+        // pod grą jej obraz albo nick; gołe okno widać tylko w podglądzie i podczas przesuwania
+        foreach (var t in tiles) {
+            var r = t.Rect; r.Offset(-o.X, -o.Y);
+            if (r.Width <= 0 || !e.ClipRectangle.IntersectsWith(r)) continue;
+            if (t.Shot != null) { g.DrawImage(t.Shot, r); continue; }
+            using (var b = new SolidBrush(Color.FromArgb(14, 16, 19))) g.FillRectangle(b, r);
+            using (var big2 = new Font(Face().FontFamily, Math.Max(12f, Math.Min(r.Height / 5f, r.Width / 10f)), FontStyle.Regular, GraphicsUnit.Pixel)) using (var b = new SolidBrush(Color.FromArgb(236, 238, 241))) g.DrawString(t.Name == "" ? BpGrid.T("Konto " + t.N) : t.Name, big2, b, r, f);
+        }
         if (BpGrid.Send != null) using (var p = Round(field, S(4))) using (var b = new SolidBrush(line.BackColor)) g.FillPath(b, p);
         foreach (var z in zones) {
             bool pick = z.Id >= 0 && z.Id == big, note = z.Id == -2;
@@ -1408,6 +1447,9 @@ class GridForm : Form {
     interface ITaskbarList { void HrInit(); void AddTab(IntPtr h); void DeleteTab(IntPtr h); void ActivateTab(IntPtr h); void SetActiveAlt(IntPtr h); }
     [ComImport, Guid("56FDF344-FD6D-11d0-958A-006097C9A090")] class TaskbarList { }
     [DllImport("user32.dll", EntryPoint = "SendMessageW", CharSet = CharSet.Unicode)] static extern IntPtr SendCue(IntPtr h, uint msg, IntPtr a, string text);
+    [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point p);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
     [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
