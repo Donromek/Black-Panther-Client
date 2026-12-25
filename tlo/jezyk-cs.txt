@@ -1,8 +1,8 @@
 Zasięg widzenia: {0}, pamięć gry: {1} MB. Chmury, cienie, rozmycia i limit klatek będą wyłączone. Poprzednie ustawienia wrócą po kliknięciu Cofnij. => Dohled: {0}, paměť hry: {1} MB. Mraky, stíny, rozmazání a limit snímků se vypnou. Vrátit obnoví původní nastavení.
 Konto Microsoft wybierzesz w menu gry, ikoną kont pod przyciskami. Następnym razem gra zaloguje się na nie sama. => Účet Microsoft vyber v menu hry ikonou účtů. Příště se hra přihlásí sama.
-Te funkcje multikont są na wielu serwerach zabronione. Włączasz je sam i sam odpowiadasz za skutki, np. bana. => Mnoho serverů tyto funkce více účtů zakazuje. Zapínáš je sám a neseš následky, třeba ban.
 Wiele serwerów zabrania takich funkcji i może za nie zbanować. Sprawdź regulamin serwera, na którym grasz. => Mnoho serverů takové funkce zakazuje a může za ně dát ban. Zkontroluj pravidla serveru, na kterém hraješ.
 Nie znam jeszcze Twojego FPS. Żeby zobaczyć różnicę, zagraj najpierw parę minut i dopiero wtedy to włącz. => Tvoje FPS zatím neznám. Abys viděl rozdíl, zahraj si nejdřív pár minut.
+Te funkcje są na wielu serwerach zabronione. Włączasz je sam i sam odpowiadasz za skutki, np. bana. => Mnoho serverů tyto funkce zakazuje. Zapínáš je sám a neseš následky, třeba ban.
 Wpisz roślinę po angielsku, np. wheat albo sugar_cane. Konta ją zbiorą i posadzą nową. => Napiš anglický název rostliny, např. wheat nebo sugar_cane. Účty ji sklidí a znovu zasadí.
 W każdym koncie wybierz raz inne konto Microsoft. Potem gra sama się na nie zaloguje. => V každém okně jednou vyber jiný účet Microsoft. Potom se hra přihlásí sama.
 Żadne konto nie jest jeszcze na serwerze. Poczekaj, aż wejdą, i wyślij ponownie. => Žádný účet ještě není na serveru. Počkej, až se připojí, a pošli to znovu.

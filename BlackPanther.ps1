@@ -126,7 +126,7 @@ function Assert-CanPlay {
 # ---------------------------------------------------------------- ustawienia
 $settingsFile = "$root\settings.json"
 $firstRun = -not (Test-Path -LiteralPath $settingsFile)
-$settings = @{ ram = 4096; altRam = 2048; oneWindow = $false; gridSlots = @(1, 2, 3, 4); width = 1280; height = 720; jvm = ''; prelaunch = ''; gpu = $false; discord = $true; console = $false; farm = $false; animation = $null; lang = ''; profile = ''; seen = ''; servers = @() }
+$settings = @{ ram = 4096; altRam = 2048; oneWindow = $false; gridSlots = @(1, 2, 3, 4); width = 1280; height = 720; jvm = ''; prelaunch = ''; gpu = $false; discord = $true; console = $false; farm = $false; clicker = $false; animation = $null; lang = ''; profile = ''; seen = ''; servers = @() }
 if (Test-Path -LiteralPath "$root\ram.txt") { $settings.ram = [int](Get-Content -LiteralPath "$root\ram.txt") }
 if (Test-Path -LiteralPath $settingsFile) {
     try {
@@ -2740,24 +2740,29 @@ function Install-Pack($old) {
     }
     return $names
 }
-# Farmienie widać w zakładce Mody od razu po aktualizacji, a nie dopiero po kolejnym uruchomieniu gry
-function Add-FarmMod {
+# Mody, o których decyduje przełącznik w Ustawieniach: klucz ustawienia i początek nazwy pliku. Farmienie jest dla multikont, clicker dla zwykłej gry.
+$riskMods = @{ farm = 'BlackPanther-Farmienie-'; clicker = 'BlackPanther-Clicker-' }
+function Get-RiskKey($name) { foreach ($k in $riskMods.Keys) { if ($name.StartsWith($riskMods[$k])) { return $k } } }
+# Taki mod widać w zakładce Mody od razu po aktualizacji, a nie dopiero po kolejnym uruchomieniu gry
+function Add-RiskMod {
+    $key = if ($current.multi) { 'farm' } else { 'clicker' }
     $list = "$game\blackpanther-mods.txt"
-    if (-not $current.multi -or -not (Test-Path -LiteralPath $list) -or (Get-ModFiles | Where-Object { $_.Name -like 'BlackPanther-Farmienie-*' })) { return }
-    $jar = Get-OwnJars | Where-Object { $_.Name -like 'BlackPanther-Farmienie-*' } | Select-Object -First 1
+    if (-not $current.client -or -not (Test-Path -LiteralPath $list) -or (Get-ModFiles | Where-Object { $_.Name -like "$($riskMods[$key])*" })) { return }
+    $jar = Get-OwnJars | Where-Object { $_.Name -like "$($riskMods[$key])*" } | Select-Object -First 1
     if (-not $jar) { return }
-    Copy-Item -LiteralPath $jar.FullName -Destination "$game\mods\$($jar.Name)$(if (-not $settings.farm) { '.disabled' })"
+    Copy-Item -LiteralPath $jar.FullName -Destination "$game\mods\$($jar.Name)$(if (-not $settings[$key]) { '.disabled' })"
     [IO.File]::WriteAllLines($list, [string[]]@(@(Get-ClientMods) + $jar.Name | Select-Object -Unique), $utf8)
 }
-# Konsola i farmienie: gracz włącza je sam i na własną odpowiedzialność. Zwraca, czy przełącznik zmienił stan.
+# Konsola, farmienie i autoclicker: gracz włącza je sam i na własną odpowiedzialność. Zwraca, czy przełącznik zmienił stan.
 function Switch-Risk($key, [bool]$on) {
-    $what = @{ console = 'Konsola wszystkich kont'; farm = 'Farmienie' }[$key]
+    $what = @{ console = 'Konsola wszystkich kont'; farm = 'Farmienie'; clicker = 'Autoclicker' }[$key]
     if ($on -and -not (Confirm-Action "Wiele serwerów zabrania takich funkcji i może za nie zbanować. Sprawdź regulamin serwera, na którym grasz.`n`nWłączasz to na własną odpowiedzialność." 'Biorę to na siebie' 'Anuluj' $what)) { return $false }
-    if ($key -eq 'farm') {
-        foreach ($f in @(Get-ChildItem -Path "$multiDir\game\mods" -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'BlackPanther-Farmienie-*' })) {
+    if ($riskMods[$key]) {
+        $dir = if ($key -eq 'farm') { "$multiDir\game\mods" } elseif ($current.multi) { "$root\game\mods" } else { "$game\mods" }
+        foreach ($f in @(Get-ChildItem -LiteralPath $dir -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -like "$($riskMods[$key])*" })) {
             $name = ($f.Name -replace '\.disabled$', '') + $(if (-not $on) { '.disabled' })
             if ($f.Name -eq $name) { continue }
-            try { Move-Item -LiteralPath $f.FullName -Destination "$multiDir\game\mods\$name" -Force -ErrorAction Stop } catch { throw 'Zamknij wszystkie konta i spróbuj ponownie.' }
+            try { Move-Item -LiteralPath $f.FullName -Destination "$dir\$name" -Force -ErrorAction Stop } catch { throw $(if ($key -eq 'farm') { 'Zamknij wszystkie konta i spróbuj ponownie.' } else { 'Najpierw zamknij grę.' }) }
         }
     }
     $settings[$key] = $on
@@ -2767,7 +2772,7 @@ function Switch-Risk($key, [bool]$on) {
 }
 function Update-Risk {
     $show = { param($yes) if ($yes) { 'Visible' } else { 'Collapsed' } }
-    $ui.RiskConsole.IsChecked = [bool]$settings.console; $ui.RiskFarm.IsChecked = [bool]$settings.farm
+    $ui.RiskConsole.IsChecked = [bool]$settings.console; $ui.RiskFarm.IsChecked = [bool]$settings.farm; $ui.RiskClicker.IsChecked = [bool]$settings.clicker
     $ui.NavConsole.Visibility = & $show ($settings.console -or $settings.farm)
     $ui.ConsolePart.Visibility = $ui.HistoryPart.Visibility = $ui.HistoryScroll.Visibility = & $show $settings.console
     $ui.FarmPart.Visibility = & $show $settings.farm
@@ -2810,9 +2815,10 @@ function Update-Mods {
         $new = @($new | Where-Object { $_ -and ($jars.Name -contains $_ -or -not (Test-Path -LiteralPath "$modsDir\$_") -or $ids -notcontains (Get-ModId "$modsDir\$_")) })
         foreach ($jar in $jars) {
             $new += $jar.Name
-            # o farmieniu decyduje przełącznik w Ustawieniach
-            if ($jar.Name -like 'BlackPanther-Farmienie-*') {
-                $off = if ($settings.farm) { '', '.disabled' } else { '.disabled', '' }
+            # o farmieniu i autoclickerze decyduje przełącznik w Ustawieniach
+            $key = Get-RiskKey $jar.Name
+            if ($key) {
+                $off = if ($settings[$key]) { '', '.disabled' } else { '.disabled', '' }
                 Copy-Item -LiteralPath $jar.FullName -Destination "$modsDir\$($jar.Name)$($off[0])" -Force
                 if (Test-Path -LiteralPath "$modsDir\$($jar.Name)$($off[1])") { Remove-Item -LiteralPath "$modsDir\$($jar.Name)$($off[1])" }
                 continue
@@ -4203,9 +4209,10 @@ $xaml = @'
             <CheckBox x:Name="Gpu" Content="Preferuj dedykowaną kartę graficzną" Margin="0,18,0,0"/>
             <CheckBox x:Name="Discord" Content="Pokazuj na Discordzie, że grasz" Margin="0,12,0,0"/>
             <TextBlock Text="Na własną odpowiedzialność" FontSize="17" FontWeight="SemiBold" Margin="0,22,0,0"/>
-            <TextBlock Text="Te funkcje multikont są na wielu serwerach zabronione. Włączasz je sam i sam odpowiadasz za skutki, np. bana." FontSize="14" Foreground="#8C9198" TextWrapping="Wrap" Margin="0,0,0,10"/>
+            <TextBlock Text="Te funkcje są na wielu serwerach zabronione. Włączasz je sam i sam odpowiadasz za skutki, np. bana." FontSize="14" Foreground="#8C9198" TextWrapping="Wrap" Margin="0,0,0,10"/>
             <CheckBox x:Name="RiskConsole" Content="Konsola wszystkich kont"/>
-            <CheckBox x:Name="RiskFarm" Content="Farmienie" Margin="0,12,0,4"/>
+            <CheckBox x:Name="RiskFarm" Content="Farmienie" Margin="0,12,0,0"/>
+            <CheckBox x:Name="RiskClicker" Content="Autoclicker" Margin="0,12,0,4"/>
             </StackPanel></ScrollViewer>
           </DockPanel>
 
@@ -5152,7 +5159,7 @@ function Show-ModList {
     $script:modRun = $script:modRun + 1
     $run = $script:modRun
     $builtIn = [bool]$ui.TabBuiltIn.IsChecked
-    if ($builtIn) { Add-FarmMod }
+    if ($builtIn) { Add-RiskMod }
     $files = Get-TabMods
     $sums = @(Get-Hashes $files)
     if ($run -ne $script:modRun) { return }
@@ -5212,8 +5219,9 @@ function Show-ModList {
             try {
                 Assert-Closed
                 $path = [string]$sender.Tag
-                if ($path -like '*\BlackPanther-Farmienie-*') {
-                    if (-not (Switch-Risk 'farm' $sender.IsChecked)) { $sender.IsChecked = -not $sender.IsChecked; return }
+                $key = Get-RiskKey (Split-Path $path -Leaf)
+                if ($key) {
+                    if (-not (Switch-Risk $key $sender.IsChecked)) { $sender.IsChecked = -not $sender.IsChecked; return }
                     Update-ModList
                     return
                 }
@@ -5578,6 +5586,7 @@ $ui.FpsBoost.Add_Click({ Invoke-Safe { Start-FpsBoost } })
 $ui.FpsUndo.Add_Click({ Invoke-Safe { Undo-FpsBoost } })
 $ui.RiskConsole.Add_Click({ param($sender) Invoke-Safe { try { [void](Switch-Risk 'console' $sender.IsChecked) } finally { Update-Risk } } })
 $ui.RiskFarm.Add_Click({ param($sender) Invoke-Safe { try { [void](Switch-Risk 'farm' $sender.IsChecked) } finally { Update-Risk } } })
+$ui.RiskClicker.Add_Click({ param($sender) Invoke-Safe { try { [void](Switch-Risk 'clicker' $sender.IsChecked) } finally { Update-Risk } } })
 # napisy podmieniają się tylko w jedną stronę, więc nowy język wczytuje ponownie włączony launcher
 $ui.Lang.Add_SelectionChanged({ Invoke-Safe {
     $new = [string]$ui.Lang.SelectedItem.Tag

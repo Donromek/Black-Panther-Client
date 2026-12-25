@@ -1,8 +1,8 @@
 Zasięg widzenia: {0}, pamięć gry: {1} MB. Chmury, cienie, rozmycia i limit klatek będą wyłączone. Poprzednie ustawienia wrócą po kliknięciu Cofnij. => Distancia de visión: {0}, memoria: {1} MB. Se desactivarán nubes, sombras, desenfoque y límite de fotogramas. Deshacer recupera tus ajustes anteriores.
 Konto Microsoft wybierzesz w menu gry, ikoną kont pod przyciskami. Następnym razem gra zaloguje się na nie sama. => Elige tu cuenta Microsoft en el menú del juego con el icono de cuentas. La próxima vez entrará sola.
-Te funkcje multikont są na wielu serwerach zabronione. Włączasz je sam i sam odpowiadasz za skutki, np. bana. => Muchos servidores prohíben estas funciones multicuenta. Las activas tú y respondes de las consecuencias, como un ban.
 Wiele serwerów zabrania takich funkcji i może za nie zbanować. Sprawdź regulamin serwera, na którym grasz. => Muchos servidores prohíben estas funciones y pueden banearte. Revisa las normas del servidor en el que juegas.
 Nie znam jeszcze Twojego FPS. Żeby zobaczyć różnicę, zagraj najpierw parę minut i dopiero wtedy to włącz. => Aún no conozco tus FPS. Para ver la diferencia, juega antes unos minutos.
+Te funkcje są na wielu serwerach zabronione. Włączasz je sam i sam odpowiadasz za skutki, np. bana. => Muchos servidores prohíben estas funciones. Las activas tú y respondes de las consecuencias, como un ban.
 Wpisz roślinę po angielsku, np. wheat albo sugar_cane. Konta ją zbiorą i posadzą nową. => Escribe la planta en inglés, p. ej. wheat o sugar_cane. Las cuentas la cosechan y replantan.
 W każdym koncie wybierz raz inne konto Microsoft. Potem gra sama się na nie zaloguje. => Elige una cuenta Microsoft distinta en cada ventana. Después entrará sola.
 Żadne konto nie jest jeszcze na serwerze. Poczekaj, aż wejdą, i wyślij ponownie. => Ninguna cuenta está aún en un servidor. Espera a que entren y envíalo de nuevo.

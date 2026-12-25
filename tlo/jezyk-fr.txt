@@ -1,8 +1,8 @@
 Zasięg widzenia: {0}, pamięć gry: {1} MB. Chmury, cienie, rozmycia i limit klatek będą wyłączone. Poprzednie ustawienia wrócą po kliknięciu Cofnij. => Distance d'affichage : {0}, mémoire : {1} Mo. Nuages, ombres, flou et limite d'images seront désactivés. Annuler rétablit tes réglages.
 Konto Microsoft wybierzesz w menu gry, ikoną kont pod przyciskami. Następnym razem gra zaloguje się na nie sama. => Choisis ton compte Microsoft dans le menu du jeu via l'icône des comptes. Ensuite le jeu se connecte tout seul.
-Te funkcje multikont są na wielu serwerach zabronione. Włączasz je sam i sam odpowiadasz za skutki, np. bana. => Beaucoup de serveurs interdisent ces fonctions multicomptes. Tu les actives toi-même et assumes les conséquences, comme un ban.
 Wiele serwerów zabrania takich funkcji i może za nie zbanować. Sprawdź regulamin serwera, na którym grasz. => Beaucoup de serveurs interdisent ces fonctions et peuvent te bannir. Vérifie le règlement de ton serveur.
 Nie znam jeszcze Twojego FPS. Żeby zobaczyć różnicę, zagraj najpierw parę minut i dopiero wtedy to włącz. => Tes FPS ne sont pas encore connus. Pour voir la différence, joue d'abord quelques minutes.
+Te funkcje są na wielu serwerach zabronione. Włączasz je sam i sam odpowiadasz za skutki, np. bana. => Beaucoup de serveurs interdisent ces fonctions. Tu les actives toi-même et assumes les conséquences, comme un ban.
 Wpisz roślinę po angielsku, np. wheat albo sugar_cane. Konta ją zbiorą i posadzą nową. => Écris le nom anglais de la plante, ex. wheat ou sugar_cane. Les comptes la récoltent et replantent.
 W każdym koncie wybierz raz inne konto Microsoft. Potem gra sama się na nie zaloguje. => Choisis une fois un compte Microsoft différent dans chaque fenêtre. Ensuite, le jeu se connecte seul.
 Żadne konto nie jest jeszcze na serwerze. Poczekaj, aż wejdą, i wyślij ponownie. => Aucun compte n'est encore sur un serveur. Attends qu'ils se connectent, puis renvoie.

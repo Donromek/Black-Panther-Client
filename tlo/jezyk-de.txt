@@ -1,8 +1,8 @@
 Zasięg widzenia: {0}, pamięć gry: {1} MB. Chmury, cienie, rozmycia i limit klatek będą wyłączone. Poprzednie ustawienia wrócą po kliknięciu Cofnij. => Sichtweite: {0}, Spielspeicher: {1} MB. Wolken, Schatten, Unschärfe und Bildlimit werden ausgeschaltet. Rückgängig stellt die alten Einstellungen wieder her.
 Konto Microsoft wybierzesz w menu gry, ikoną kont pod przyciskami. Następnym razem gra zaloguje się na nie sama. => Wähle dein Microsoft-Konto im Spielmenü über das Konten-Symbol. Beim nächsten Mal meldet sich das Spiel selbst an.
-Te funkcje multikont są na wielu serwerach zabronione. Włączasz je sam i sam odpowiadasz za skutki, np. bana. => Viele Server verbieten diese Mehrkonten-Funktionen. Du schaltest sie selbst ein und trägst die Folgen, z. B. einen Bann.
 Wiele serwerów zabrania takich funkcji i może za nie zbanować. Sprawdź regulamin serwera, na którym grasz. => Viele Server verbieten solche Funktionen und können dich dafür bannen. Lies die Regeln deines Servers.
 Nie znam jeszcze Twojego FPS. Żeby zobaczyć różnicę, zagraj najpierw parę minut i dopiero wtedy to włącz. => Deine FPS sind noch unbekannt. Um den Unterschied zu sehen, spiel erst ein paar Minuten.
+Te funkcje są na wielu serwerach zabronione. Włączasz je sam i sam odpowiadasz za skutki, np. bana. => Viele Server verbieten diese Funktionen. Du schaltest sie selbst ein und trägst die Folgen, z. B. einen Bann.
 Wpisz roślinę po angielsku, np. wheat albo sugar_cane. Konta ją zbiorą i posadzą nową. => Gib den englischen Pflanzennamen ein, z. B. wheat oder sugar_cane. Die Konten ernten und pflanzen neu.
 W każdym koncie wybierz raz inne konto Microsoft. Potem gra sama się na nie zaloguje. => Wähle in jedem Fenster einmal ein anderes Microsoft-Konto. Danach meldet sich das Spiel selbst an.
 Żadne konto nie jest jeszcze na serwerze. Poczekaj, aż wejdą, i wyślij ponownie. => Noch ist kein Konto auf einem Server. Warte, bis sie beigetreten sind, und sende es erneut.

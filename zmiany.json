@@ -1,5 +1,12 @@
 [
   {
+    "wersja": "2.28",
+    "data": "2026-12-25",
+    "zmiany": [
+      { "tytul": "Autoclicker", "opis": "Klika, gdy trzymasz lewy albo prawy przycisk myszy, w wybranym tempie i z własnymi klawiszami. Włączysz go w Ustawieniach, w części Na własną odpowiedzialność, a resztę ustawisz w grze: prawy Shift, Mody, Autoclicker." }
+    ]
+  },
+  {
     "wersja": "2.27",
     "data": "2026-12-25",
     "zmiany": [
