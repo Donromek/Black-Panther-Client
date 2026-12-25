@@ -1,5 +1,15 @@
 [
   {
+    "wersja": "2.27",
+    "data": "2026-12-25",
+    "zmiany": [
+      { "tytul": "Ustawienia przechodzą na multikonta", "opis": "Sterowanie, dźwięki, czat, lista serwerów i ustawienia kopacza z głównego profilu trafiają na każde konto przy jego włączeniu. Grafika w multikontach zostaje oszczędna." },
+      { "tytul": "Lżejsze multikonta", "opis": "Konta potrzebują mniej pamięci, najmocniej podczas wczytywania gry. Zadziała po ponownym włączeniu kont." },
+      { "tytul": "Naprawiona konsola", "opis": "Zepsuty wpis w historii nie wyświetla już błędu. Komendy idą tylko do kont na serwerze, a launcher pisze, które jeszcze na nim nie są." },
+      { "tytul": "Pewniejszy auto reconnect", "opis": "Kopacz nie przestaje próbować po 300 razach, radzi sobie z drugim wyrzuceniem tuż po powrocie i nie staje na pytaniu o paczkę zasobów. Kilka kont wchodzi po kolei." }
+    ]
+  },
+  {
     "wersja": "2.26",
     "data": "2026-12-25",
     "zmiany": [

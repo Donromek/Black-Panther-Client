@@ -39,6 +39,7 @@ Multikonta mają własne ustawienia. Wybierz najpierw inny profil i spróbuj pon
 Brakuje pliku awarie.ps1. Włącz launcher ponownie z internetem, a sam go pobierze. => The file awarie.ps1 is missing. Restart the launcher with internet and it will download it.
 Ten mod nie potrafi się dopasować do tej wersji gry albo gryzie się z innym modem. => This mod doesn't fit this game version or clashes with another mod.
 Zaktualizuj go albo wyłącz w zakładce Mody (plik {0}) i sprawdź, czy problem zniknął. => Update it or turn it off in the Mods tab (file {0}) and see if the problem is gone.
+Żadne konto nie jest jeszcze na serwerze. Poczekaj, aż wejdą, i wyślij ponownie. => No account is on a server yet. Wait until they join and send it again.
 Czat, /komenda albo adres serwera trafi naraz na wszystkie włączone multikonta. => A chat message, /command or server address goes to all running accounts at once.
 Nowe wersje na Modrinth: {0}. Nic się nie zmieni, dopóki nie klikniesz Aktualizuj. => New versions on Modrinth: {0}. Nothing changes until you click Update.
 Pobieranie nie powiodło się. Spróbuj ponownie, pobrane pliki zostały zachowane. => Download failed. Try again, the files already downloaded are kept.
@@ -292,6 +293,7 @@ Kończę na tym koncie => Finishing with this account
 Minecraft {0} bez modów => Minecraft {0} without mods
 Najwyżej 256 znaków. => At most 256 characters.
 Nic się nie wywaliło => Nothing crashed
+Nie są na serwerze: {0} => Not on a server: {0}
 Nie weszło na serwer => Could not join the server
 Sprawdzam wersje {0}... => Checking versions of {0}...
 Wpisz nazwę profilu. => Enter a profile name.

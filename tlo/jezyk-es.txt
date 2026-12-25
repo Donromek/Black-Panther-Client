@@ -5,6 +5,7 @@ Wiele serwerów zabrania takich funkcji i może za nie zbanować. Sprawdź regul
 Nie znam jeszcze Twojego FPS. Żeby zobaczyć różnicę, zagraj najpierw parę minut i dopiero wtedy to włącz. => Aún no conozco tus FPS. Para ver la diferencia, juega antes unos minutos.
 Wpisz roślinę po angielsku, np. wheat albo sugar_cane. Konta ją zbiorą i posadzą nową. => Escribe la planta en inglés, p. ej. wheat o sugar_cane. Las cuentas la cosechan y replantan.
 W każdym koncie wybierz raz inne konto Microsoft. Potem gra sama się na nie zaloguje. => Elige una cuenta Microsoft distinta en cada ventana. Después entrará sola.
+Żadne konto nie jest jeszcze na serwerze. Poczekaj, aż wejdą, i wyślij ponownie. => Ninguna cuenta está aún en un servidor. Espera a que entren y envíalo de nuevo.
 Czat, /komenda albo adres serwera trafi naraz na wszystkie włączone multikonta. => El chat, un /comando o una dirección llega a la vez a todas las cuentas activas.
 Launcher dobierze ustawienia do komputera, zawsze pod jak najwięcej klatek. => El launcher elige los ajustes para tu PC, siempre para tener más fotogramas.
 Wejdź raz na serwer na swoim koncie, a zobaczysz tu, którzy znajomi grają. => Entra una vez a un servidor con tu cuenta y verás qué amigos juegan.
@@ -59,6 +60,7 @@ Najpierw zamknij grę. => Cierra primero el juego.
 Sprawdzam komputer... => Comprobando tu PC...
 Wyłącz paczki zasobów => Desactivar paquetes de recursos
 Aktualizuj wszystkie => Actualizar todos
+Nie są na serwerze: {0} => No están en un servidor: {0}
 Wyłącz animację tła => Desactivar la animación del fondo
 Biorę to na siebie => Asumo el riesgo
 Modpack z Modrinth => Modpack de Modrinth

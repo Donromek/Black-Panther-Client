@@ -632,15 +632,87 @@ public static class BpMulti {
         } catch (ArgumentException) { } catch (InvalidOperationException) { } catch (IOException) { }
         return found.ToArray();
     }
+    // Ustawienia "nazwa:wartość" z głównego profilu. Przechodzą te, które zmieniły się tam od ostatniego razu,
+    // więc to, co gracz ustawi w samym koncie, zostaje do następnej zmiany w głównym profilu.
+    public static bool Follow(string from, string to, string seen, char sep, string skip) {
+        if (!File.Exists(from)) return false;
+        var name = new Func<string, string>(l => { int i = l.IndexOf(sep); return i < 1 || l[0] == '#' ? null : l.Substring(0, i); });
+        var main = File.ReadAllLines(from, Encoding.UTF8).Where(l => name(l) != null && !Regex.IsMatch(l, skip)).ToList();
+        var before = new HashSet<string>(File.Exists(seen) && File.Exists(to) ? File.ReadAllLines(seen, Encoding.UTF8) : new string[0]);
+        var fresh = new Dictionary<string, string>();
+        foreach (string l in main) if (!before.Contains(l)) fresh[name(l)] = l;
+        if (fresh.Count == 0) return false;
+        var lines = File.Exists(to) ? File.ReadAllLines(to, Encoding.UTF8).ToList() : new List<string>();
+        for (int i = 0; i < lines.Count; i++) { string key = name(lines[i]), now; if (key != null && fresh.TryGetValue(key, out now)) { lines[i] = now; fresh.Remove(key); } }
+        lines.AddRange(fresh.Values);
+        File.WriteAllLines(to, lines, new UTF8Encoding(false));
+        File.WriteAllLines(seen, main, new UTF8Encoding(false));
+        return true;
+    }
+    // Lista serwerów (servers.dat): dopisuje te z głównego profilu, których konto nie ma. $seen: adresy już dopisane, żeby usunięty w koncie serwer nie wracał.
+    public static bool FollowServers(string from, string to, string seen) {
+        if (!File.Exists(from)) return false;
+        if (!File.Exists(to)) { File.Copy(from, to); File.WriteAllLines(seen, Servers(File.ReadAllBytes(from)).Select(p => p.Key)); return true; }
+        byte[] mine = File.ReadAllBytes(to); int start, end, count;
+        var have = new HashSet<string>(Servers(mine, out start, out end, out count).Select(p => p.Key));
+        if (File.Exists(seen)) have.UnionWith(File.ReadAllLines(seen));
+        var all = Servers(File.ReadAllBytes(from)); var add = all.Where(p => have.Add(p.Key)).ToList();
+        if (add.Count > 0) {
+            // $start to miejsce typu i długości listy w pliku
+            count += add.Count;
+            byte[] head = { 10, (byte)(count >> 24), (byte)(count >> 16), (byte)(count >> 8), (byte)count };
+            File.WriteAllBytes(to, mine.Take(start).Concat(head).Concat(mine.Skip(start + 5).Take(end - start - 5)).Concat(add.SelectMany(p => p.Value)).Concat(mine.Skip(end)).ToArray());
+        }
+        File.WriteAllLines(seen, have);
+        return add.Count > 0;
+    }
+    static List<KeyValuePair<string, byte[]>> Servers(byte[] data) { int a, b, c; return Servers(data, out a, out b, out c); }
+    static List<KeyValuePair<string, byte[]>> Servers(byte[] d, out int start, out int end, out int count) {
+        var found = new List<KeyValuePair<string, byte[]>>(); start = end = count = 0;
+        if (d[0] != 10) throw new InvalidDataException("servers.dat");
+        int at = 3 + Short(d, 1);
+        while (d[at] != 0) {
+            int type = d[at]; string name = Text(d, at + 1); at += 3 + Short(d, at + 1);
+            if (type != 9 || name != "servers") { at = Skip(d, at, type); continue; }
+            start = at; count = Int(d, at + 1); int item = d[at]; at += 5;
+            if (count > 0 && item != 10) throw new InvalidDataException("servers.dat");
+            for (int i = 0; i < count; i++) {
+                int from = at; string ip = "";
+                while (d[at] != 0) { int t = d[at]; string key = Text(d, at + 1); at += 3 + Short(d, at + 1); if (t == 8 && key == "ip") ip = Text(d, at); at = Skip(d, at, t); }
+                at++; found.Add(new KeyValuePair<string, byte[]>(ip.ToLowerInvariant(), d.Skip(from).Take(at - from).ToArray()));
+            }
+            end = at;
+        }
+        if (start == 0) throw new InvalidDataException("servers.dat");
+        return found;
+    }
+    static int Short(byte[] d, int at) { return d[at] << 8 | d[at + 1]; }
+    static int Int(byte[] d, int at) { return d[at] << 24 | d[at + 1] << 16 | d[at + 2] << 8 | d[at + 3]; }
+    static string Text(byte[] d, int at) { return Encoding.UTF8.GetString(d, at + 2, Short(d, at)); }
+    static int Skip(byte[] d, int at, int type) {
+        if (type >= 1 && type <= 6) return at + new[] { 0, 1, 2, 4, 8, 4, 8 }[type];
+        if (type == 7) return at + 4 + Int(d, at);
+        if (type == 8) return at + 2 + Short(d, at);
+        if (type == 11) return at + 4 + 4 * Int(d, at);
+        if (type == 12) return at + 4 + 8 * Int(d, at);
+        if (type == 9) { int item = d[at], n = Int(d, at + 1); at += 5; for (int i = 0; i < n; i++) at = Skip(d, at, item); return at; }
+        if (type != 10) throw new InvalidDataException("servers.dat");
+        while (d[at] != 0) { int t = d[at]; at += 3 + Short(d, at + 1); at = Skip(d, at, t); }
+        return at + 1;
+    }
+
     // Historia: czas, rodzaj i tekst w jednej linii, najwyżej 200 ostatnich
     static string Log(string multi) { return Path.Combine(multi, "historia-konsoli.txt"); }
     static void Remember(string multi, bool server, string text) {
         // hasła do kont na serwerach nie mogą zostać na dysku
         if (!server) text = Regex.Replace(text, @"^(/\S*(?:login|logowanie|zaloguj|register|reg|rejestracja|zarejestruj|password|passwd|haslo|hasło|pin|2fa)\S*|/l)\s+.+$", "$1 ***", RegexOptions.IgnoreCase);
-        var all = History(multi).ToList(); all.Add(DateTime.Now.ToString("dd.MM HH:mm") + "\t" + (server ? "serwer" : "czat") + "\t" + text);
-        File.WriteAllLines(Log(multi), all.Skip(Math.Max(0, all.Count - 200)), new UTF8Encoding(false));
+        var all = History(multi).ToList(); string log = Log(multi); all.Add(DateTime.Now.ToString("dd.MM HH:mm") + "\t" + (server ? "serwer" : "czat") + "\t" + text);
+        // najpierw obok, bo przerwany zapis zostawiał zepsute wpisy
+        File.WriteAllLines(log + ".tmp", all.Skip(Math.Max(0, all.Count - 200)), new UTF8Encoding(false));
+        File.Delete(log); File.Move(log + ".tmp", log);
     }
-    public static string[] History(string multi) { return File.Exists(Log(multi)) ? File.ReadAllLines(Log(multi), Encoding.UTF8) : new string[0]; }
+    // Zepsuty wpis, na przykład po nagłym wyłączeniu komputera, jest pomijany
+    public static string[] History(string multi) { return File.Exists(Log(multi)) ? File.ReadAllLines(Log(multi), Encoding.UTF8).Where(l => l.IndexOf('\0') < 0 && l.Split('\t').Length >= 3).ToArray() : new string[0]; }
     public static DateTime HistoryTime(string multi) { return File.GetLastWriteTimeUtc(Log(multi)); }
     public static void Forget(string multi) { File.Delete(Log(multi)); }
     // Co stało się z kontami po "Wejdź na serwer"; pusty napis, gdy jeszcze nic nie wiadomo
@@ -725,6 +797,15 @@ public static class BpMulti {
         if (text.Length > 256) throw new ArgumentException("Najwyżej 256 znaków.");
         var slots = Listening(multi);
         if (slots.Length == 0) throw new ArgumentException("Żadne włączone konto nie ma jeszcze konsoli. Zamknij wszystkie konta i włącz je ponownie.");
+        string away = "";
+        if (!server) {
+            // konto, które się wczytuje albo jest w menu, zgubiłoby komendę bez śladu
+            var states = slots.ToDictionary(n => n, n => Card(multi, n)[0]);
+            var there = slots.Where(n => states[n] == "serwer" || states[n] == "swiat").ToArray();
+            if (there.Length == 0) throw new ArgumentException("Żadne konto nie jest jeszcze na serwerze. Poczekaj, aż wejdą, i wyślij ponownie.");
+            if (there.Length < slots.Length) away = ". Nie są na serwerze: " + string.Join(", ", slots.Except(there));
+            slots = there;
+        }
         var ready = new List<string>();
         foreach (int n in slots) {
             string file = Path.Combine(multi, "konto-" + n, "bp-konsola", DateTime.UtcNow.Ticks.ToString("d19"));
@@ -735,7 +816,7 @@ public static class BpMulti {
         // najpierw wszystkie pliki, potem nazwy, żeby konta ruszyły razem
         foreach (string file in ready) File.Move(file + ".tmp", file + ".txt");
         try { Remember(multi, server, text); } catch (IOException) { } catch (UnauthorizedAccessException) { }
-        return "Wysłano na konta: " + string.Join(", ", slots);
+        return "Wysłano na konta: " + string.Join(", ", slots) + away;
     }
 }
 '@
@@ -860,6 +941,17 @@ $multiFps = @{ enabled = $true; idle = @{ timeout = 0; condition = 'none' }; dow
         unfocused = @{ frame_rate_target = 3; enable_vsync = 'false'; volume_multipliers = @{ master = 0.0 }; show_toasts = $false }
         invisible = @{ frame_rate_target = 0; enable_vsync = 'false'; volume_multipliers = @{ master = 0.0 }; show_toasts = $false } } } | ConvertTo-Json -Depth 5
 
+# Z głównego profilu nie przechodzi to, co zwiększa zużycie (lista wyżej, paczki zasobów), ani ustawienia samego okna.
+# Klawisze kopacza zostają z multikont, gdy główny profil ich nie ma, bo tam L otwiera postępy.
+$multiKeep = '^(' + ((@($multiOptions -replace ':.*$') + 'version', 'lastServer', 'resourcePacks', 'incompatibleResourcePacks', 'fullscreenResolution', 'exclusiveFullscreen', 'overrideWidth', 'overrideHeight', 'startedCleanly', 'gamma') -join '|') + '):|^key_key\.kopaczlol\.\w+:key\.keyboard\.unknown$|^key_key\.advancements:key\.keyboard\.l$'
+function Sync-Slot($dir) {
+    $main = "$root\game"
+    try { [void][BpMulti]::Follow("$main\options.txt", "$dir\options.txt", "$dir\config\bp-glowny-opcje.txt", ':', $multiKeep) } catch { }
+    # ustawienia kopacza, bez statystyk
+    try { [void][BpMulti]::Follow("$main\config\kopaczlol.properties", "$dir\config\kopaczlol.properties", "$dir\config\bp-glowny-kopacz.txt", '=', '^$') } catch { }
+    try { [void][BpMulti]::FollowServers("$main\servers.dat", "$dir\servers.dat", "$dir\config\bp-glowny-serwery.txt") } catch { }
+}
+
 # Ustawienia powstają tylko wtedy, gdy ich brakuje, żeby zmiany gracza zostały
 function Initialize-Slot($n) {
     $dir = Get-SlotDir $n
@@ -872,6 +964,8 @@ function Initialize-Slot($n) {
         if ($servers) { Copy-Item -LiteralPath $servers -Destination $dir }
     }
     if (-not (Test-Path -LiteralPath "$dir\options.txt")) {
+        # po naprawie ustawień wszystko przechodzi od nowa
+        foreach ($mark in 'bp-glowny-opcje.txt', 'bp-klawisze.txt') { if (Test-Path -LiteralPath "$dir\config\$mark") { Remove-Item -LiteralPath "$dir\config\$mark" } }
         if ($n -ne 1 -and (Test-Path -LiteralPath "$first\options.txt")) { Copy-Item -LiteralPath "$first\options.txt" -Destination $dir }
         else {
             $lines = @($multiOptions)
@@ -890,6 +984,7 @@ function Initialize-Slot($n) {
         [IO.File]::WriteAllText("$dir\config\dynamic_fps.json", $multiFps, $utf8)
         [IO.File]::WriteAllText("$dir\config\bp-multi.txt", '2', $utf8)
     }
+    Sync-Slot $dir
     # panel kopania nie ma własnego klawisza, a jego start dzieli L z postępami Minecrafta; raz na konto, żeby zmiany gracza zostały
     if (-not (Test-Path -LiteralPath "$dir\config\bp-klawisze.txt")) {
         $lines = @([IO.File]::ReadAllLines("$dir\options.txt"))
@@ -1834,8 +1929,8 @@ function Start-Game($info, $folder = $game, $slot = 0) {
         $i = [Array]::IndexOf($gameArgs, $skip)
         if ($i -ge 0) { $gameArgs = @($gameArgs | Select-Object -Index (@(0..($gameArgs.Count - 1)) -ne $i -ne ($i + 1))) }
     }
-    # Multikonta: Java oddaje systemowi wolną pamięć i sprząta krótkimi porcjami (bez zacięć), najwyżej dwa rdzenie na okno i prostsza kompilacja kodu
-    $memory = if ($slot) { "-Xms256M", '-XX:TieredStopAtLevel=1', '-XX:ReservedCodeCacheSize=96M', '-Xss512k', "-Xmx$(Get-Ram)M", '-XX:+UseG1GC', '-XX:MaxGCPauseMillis=50', '-XX:MinHeapFreeRatio=15', '-XX:MaxHeapFreeRatio=35', '-XX:+UseStringDeduplication', '-XX:ActiveProcessorCount=2', "-Dbp.konto=$slot", "-Dfabric.modsFolder=$game\mods" } else { "-Xms1024M", "-Xmx$(Get-Ram)M" }
+    # Multikonta: Java trzyma mało pamięci na zapas i oddaje wolną, sprząta jednym wątkiem, najwyżej dwa rdzenie na okno i prostsza kompilacja kodu
+    $memory = if ($slot) { "-Xms192M", '-XX:TieredStopAtLevel=1', '-XX:ReservedCodeCacheSize=96M', '-Xss512k', "-Xmx$(Get-Ram)M", '-XX:+UseSerialGC', '-XX:MaxNewSize=64M', '-XX:MinHeapFreeRatio=20', '-XX:MaxHeapFreeRatio=40', '-XX:ActiveProcessorCount=2', "-Dbp.konto=$slot", "-Dfabric.modsFolder=$game\mods" } else { "-Xms1024M", "-Xmx$(Get-Ram)M" }
     $size = if ($slot) { 854, 480 } else { $settings.width, $settings.height }
     # moda BlackPanther-Client: po zalogowaniu wejdź na ten serwer
     if ($script:join -and -not $slot) { $memory = @($memory) + "-Dbp.serwer=$($script:join.address)" }

@@ -47,6 +47,7 @@ Wbudowany profil **Multikonta** pozwala włączyć tę samą grę kilka razy nar
 4. Kafelki na stronie **Start** pokazują nick i stan każdego konta. Kliknięcie włącza konto albo pokazuje jego grę.
 
 - Ten profil ma mody zmniejszające zużycie komputera, kopanie, autosprint i fullbright, bez radaru, HUD i animowanych teł.
+- Sterowanie, dźwięki, czat, lista serwerów i ustawienia Black Panther Minera przechodzą z głównego profilu, gdy włączasz konto. To, co zmienisz w samym koncie, zostaje, dopóki nie zmienisz tego samego w głównym profilu. Grafika i paczki zasobów nie przechodzą, żeby konta zużywały mało.
 - Okno, w którym grasz, ma do 60 klatek na sekundę, okna w tle 3, a zminimalizowane nie są rysowane. Zasięg widzenia to 2 chunki, więcej ustawisz w opcjach gry.
 - Okno, które jest w tle, po chwili oddaje niepotrzebną pamięć RAM. Zostaje jej wtedy zwykle kilkaset MB na konto. Reszta trafia do pliku wymiany Windows, więc na dużo kont zostaw kilkanaście GB wolnego dysku systemowego. Naraz możesz mieć do 16 kont. Każde konto może użyć do 2 GB pamięci na dane gry, ale zajmuje tyle tylko wtedy, gdy naprawdę potrzebuje. Limit zmienisz w **Ustawieniach**, gdy wybrany jest ten profil.
 - Każde konto ma **autosprint** i **fullbright**, oba od razu włączone. Klawisze do ich przełączania ustawisz w sterowaniu gry.
@@ -55,7 +56,7 @@ Wbudowany profil **Multikonta** pozwala włączyć tę samą grę kilka razy nar
   - Działa z `nether_wart`, `wheat`, `carrots`, `potatoes`, `beetroots`, `sweet_berries`, `sugar_cane`, `cactus`, `bamboo`, `melon` i `pumpkin`. Trzcina, kaktus, bambus, arbuzy i dynie odrastają same, więc konta ich nie sadzą.
   - Postaw konta blisko farmy. Omijają lawę i przepaście, ale nie otwierają drzwi, nie jedzą i nie opróżniają plecaka.
 - Obok multikont możesz mieć włączony główny profil. Ma pierwszeństwo do procesora.
-- **Konsolę kont** też włączysz w **Ustawieniach**, w części **Na własną odpowiedzialność**. W zakładce **Konsola** i na dole wspólnego okna wysyła ten sam czat, komendę (np. `/warp afk`) albo wejście na serwer na wszystkie włączone konta naraz. Jeśli serwer odrzuci kilka wejść jednocześnie, odrzucone konta spróbują jeszcze raz, co 5 sekund jedno. Konsola pisze, które konta weszły, a które nie i dlaczego. Paczkę zasobów serwera przyjmują same. W zakładce jest też historia wysłanych rzeczy, bez haseł z `/login` i `/register`.
+- **Konsolę kont** też włączysz w **Ustawieniach**, w części **Na własną odpowiedzialność**. W zakładce **Konsola** i na dole wspólnego okna wysyła ten sam czat, komendę (np. `/warp afk`) albo wejście na serwer na wszystkie włączone konta naraz. Czat i komendy dostają tylko konta, które są już na serwerze. Jeśli serwer odrzuci kilka wejść jednocześnie, odrzucone konta spróbują jeszcze raz, co 5 sekund jedno. Konsola pisze, które konta weszły, a które nie i dlaczego. Paczkę zasobów serwera przyjmują same. W zakładce jest też historia wysłanych rzeczy, bez haseł z `/login` i `/register`.
 - Paczka zasobów pobrana z serwera na jednym koncie jest gotowa dla kolejnych, które potem włączysz.
 - Niektóre serwery zabraniają gry na kilku kontach naraz. Sprawdź regulamin.
 

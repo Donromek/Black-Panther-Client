@@ -5,6 +5,7 @@ Wiele serwerów zabrania takich funkcji i może za nie zbanować. Sprawdź regul
 Nie znam jeszcze Twojego FPS. Żeby zobaczyć różnicę, zagraj najpierw parę minut i dopiero wtedy to włącz. => Tvoje FPS zatím neznám. Abys viděl rozdíl, zahraj si nejdřív pár minut.
 Wpisz roślinę po angielsku, np. wheat albo sugar_cane. Konta ją zbiorą i posadzą nową. => Napiš anglický název rostliny, např. wheat nebo sugar_cane. Účty ji sklidí a znovu zasadí.
 W każdym koncie wybierz raz inne konto Microsoft. Potem gra sama się na nie zaloguje. => V každém okně jednou vyber jiný účet Microsoft. Potom se hra přihlásí sama.
+Żadne konto nie jest jeszcze na serwerze. Poczekaj, aż wejdą, i wyślij ponownie. => Žádný účet ještě není na serveru. Počkej, až se připojí, a pošli to znovu.
 Czat, /komenda albo adres serwera trafi naraz na wszystkie włączone multikonta. => Chat, /příkaz nebo adresa serveru jde naráz na všechny spuštěné účty.
 Launcher dobierze ustawienia do komputera, zawsze pod jak najwięcej klatek. => Launcher zvolí nastavení pro tvůj počítač, vždy pro co nejvíc snímků.
 Wejdź raz na serwer na swoim koncie, a zobaczysz tu, którzy znajomi grają. => Připoj se jednou na server se svým účtem a uvidíš, kteří přátelé hrají.
@@ -59,6 +60,7 @@ Najpierw zamknij grę. => Nejdřív zavři hru.
 Sprawdzam komputer... => Kontroluji počítač...
 Wyłącz paczki zasobów => Vypnout balíčky zdrojů
 Aktualizuj wszystkie => Aktualizovat vše
+Nie są na serwerze: {0} => Nejsou na serveru: {0}
 Wyłącz animację tła => Vypnout animaci pozadí
 Biorę to na siebie => Beru to na sebe
 Modpack z Modrinth => Modpack z Modrinthu
