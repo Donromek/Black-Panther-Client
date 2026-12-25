@@ -6,7 +6,8 @@
       { "tytul": "Naprawione wejście na serwer", "opis": "Gra nie wyrzuca już z serwera z napisem Network Protocol Error, gdy wejdziesz na niego, zanim wczytają się tekstury." },
       { "tytul": "Paczki tekstur wczytują się normalnie", "opis": "Usunęliśmy mod, który chował ekran wczytywania, bo przez niego paczka tekstur mogła się nie wczytać." },
       { "tytul": "Szybsze wczytywanie tekstur i start gry", "opis": "Paczka tekstur wczytuje się w naszym teście ponad trzy razy szybciej, a gra szybciej się uruchamia. Czerwony ekran znika od razu, gdy wszystko jest gotowe." },
-      { "tytul": "Radar nie gubi znajomych", "opis": "Chwilowy problem z internetem nie chowa już znajomych, a play.serwer.pl i serwer.pl to dla radaru ten sam serwer." }
+      { "tytul": "Radar nie gubi znajomych", "opis": "Chwilowy problem z internetem nie chowa już znajomych, a play.serwer.pl i serwer.pl to dla radaru ten sam serwer." },
+      { "tytul": "Bez auto watera", "opis": "Usunęliśmy automatyczne wylewanie wody przy upadku. Launcher sam skasuje ten mod." }
     ]
   },
   {
