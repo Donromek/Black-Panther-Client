@@ -1,5 +1,12 @@
 [
   {
+    "wersja": "2.34",
+    "data": "2026-12-25",
+    "zmiany": [
+      { "tytul": "Naprawione wejście na serwer", "opis": "Gra nie wyrzuca już z serwera z napisem Network Protocol Error, gdy wejdziesz na niego, zanim wczytają się tekstury." }
+    ]
+  },
+  {
     "wersja": "2.33",
     "data": "2026-12-25",
     "zmiany": [
