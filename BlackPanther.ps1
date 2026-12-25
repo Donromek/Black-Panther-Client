@@ -2966,7 +2966,8 @@ public static class BpClash {
         foreach (var twice in mods.GroupBy(m => m.Id).Where(g => g.Count() > 1)) result.Add(new[] { "twice", twice.Last().File, twice.First().Name, string.Join(", ", twice.Select(m => m.File).ToArray()) });
         foreach (var m in mods.Where(m => m.Env != "server")) {
             foreach (var d in m.Depends) {
-                if (d.Key == "java" || d.Key == "fabricloader" && loader == "") continue;
+                // MixinExtras jest wbudowany w Fabric Loader
+                if (d.Key == "java" || d.Key == "mixinextras" || d.Key == "fabricloader" && loader == "") continue;
                 if (!have.ContainsKey(d.Key)) { if (all) result.Add(new[] { "missing", m.File, m.Name, d.Key }); }
                 else if (have[d.Key].All(v => Any(v, d.Value) == false)) result.Add(new[] { d.Key == "minecraft" ? "game" : "old", m.File, m.Name, names.ContainsKey(d.Key) ? names[d.Key] : d.Key });
             }
