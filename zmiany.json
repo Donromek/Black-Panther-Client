@@ -1,5 +1,12 @@
 [
   {
+    "wersja": "2.38",
+    "data": "2026-12-25",
+    "zmiany": [
+      { "tytul": "Fioletowe logo", "opis": "Nowa maska pantery w fioletowym metalu, w launcherze, w grze i na stronie." }
+    ]
+  },
+  {
     "wersja": "2.37",
     "data": "2026-12-25",
     "zmiany": [
