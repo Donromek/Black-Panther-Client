@@ -72,17 +72,20 @@ Wbudowany profil **Multikonta** pozwala włączyć tę samą grę kilka razy nar
 ## W grze
 
 - **Prawy Shift** otwiera menu Black Panther: moduły HUD (FPS, TPS, ping, zbroja, efekty mikstur z czasem, tablica wyników, cooldowny i inne), przełączniki modów, tła i wygląd.
-- **Układanie HUD:** otwórz czat i kliknij prawym przyciskiem w dowolne miejsce, żeby dodać tam moduł. Moduł przeciągniesz lewym przyciskiem, kółkiem zmienisz jego rozmiar, a prawy przycisk na module otwiera ustawienia i usuwanie.
+- **Układanie HUD:** otwórz czat i kliknij prawym przyciskiem w dowolne miejsce, żeby dodać tam moduł. Moduł przeciągniesz lewym przyciskiem, a rozmiar zmienisz, ciągnąc za róg, jak okno na komputerze. Prawy przycisk na module otwiera ustawienia i usuwanie.
 - **Radar** pokazuje znajomych, którzy są online, na ekranie i na liście po lewej. W zakładce Radar włączysz koordynaty przy znacznikach i na liście oraz ustawisz ich rozmiar. Cały radar włączysz i wyłączysz też klawiszem: ustaw go w zakładce Radar, pozycja **Klawisz radaru**.
-- Rozmiar główek, strzałek, podpisów, listy znajomych i każdego modułu HUD zmienisz suwakami w ustawieniach radaru i modułów.
+- **Układy HUD** (zakładka Moduły, ikona warstw): gotowe układy PvP, Kopanie i Budowanie oraz własne. Przełączysz je klawiszem, a kodem przekażesz znajomemu.
+- Rozmiar główek, strzałek, podpisów i listy znajomych zmienisz suwakami w ustawieniach radaru.
 - **Autoclicker** włączysz w launcherze, w **Ustawieniach**, w części **Na własną odpowiedzialność**, gdy gra jest zamknięta. W grze naciśnij **R** i trzymaj lewy (12-14 kliknięć na sekundę) albo prawy przycisk myszy (50). **R** drugi raz go usypia, a **F8** całkiem wyłącza. Klawisze, tempo i kopanie bez trzymania myszy zmienisz pod prawym Shiftem, **Mody**, **Autoclicker**. Nie klika w ekwipunku i innych oknach. Wiele serwerów go zabrania. Tam, gdzie broń ma czas odnowienia (Minecraft 1.9 i nowsze), szybkie klikanie osłabia ciosy.
 - **Waypointy** (prawy Shift, zakładka Waypointy): wpisz nazwę i koordynaty albo kliknij **Tu stoję**. W świecie zobaczysz znacznik z nazwą i odległością. Kliknij waypoint na liście, żeby go zmienić, oko go chowa, a X usuwa. Każdy świat i serwer ma osobną listę, a znacznik widać tylko w wymiarze, w którym powstał.
 - W zakładce Waypointy przycisk **Opcje** zmienia rozmiar pinezki i napisów, widoczność, zasięg i słup światła. Klawisz **U** dodaje waypoint tam, gdzie stoisz (zmienisz go w sterowaniu gry).
-- **Moduły PvP** (zakładka Moduły, na początku wyłączone): combo, zasięg ostatniego trafienia, licznik totemów, pereł, złotych jabłek i strzał. **Niski ogień** w zakładce Mody obniża płomienie, które zasłaniają ekran.
+- **Moduły** mają zakładki HUD, PvP, Utility i Wizualne. W PvP są m.in. combo, zasięg (widać go kilka sekund po trafieniu), liczniki totemów, pereł, złotych jabłek i strzał oraz dźwięk, cząsteczki i kolor trafienia. W Wizualnych: Fullbright, niski ogień, obrys bloku, położenie ręki, pora dnia, ukrywanie deszczu i animacji totemu.
+- **Waypoint śmierci** sam zaznacza, gdzie zginąłeś. Zostają trzy ostatnie. Wyłączysz go w zakładce Utility.
+- **Blokada Q** (Utility) nie pozwala wyrzucić przedmiotu z wybranych miejsc paska, a **Ukryty nick** zasłania Twój nick na Twoim ekranie, np. na nagraniach.
 - **Muzyka** (zakładka Moduły, na początku wyłączona): okładka, tytuł, wykonawca i pasek utworu, który gra na komputerze, np. w Spotify albo przeglądarce. Czyta to z Windowsa 10 lub 11 skrypt `muzyka.ps1`, tylko przy włączonym module i grze uruchomionej z launchera. Nic nie wysyła do internetu.
-- **Nick Pinger** (zakładka Mody): ping i żółty nick, gdy ktoś napisze Twój nick na czacie.
+- **Nick Pinger** (zakładka Moduły, Utility): ping i żółty nick, gdy ktoś napisze Twój nick na czacie.
 - **Alarm zbroi** ostrzega, gdy część zbroi ma mało wytrzymałości. Próg i dźwięk ustawisz w jego ustawieniach.
-- **Fullbright** i **Cooldowny** są na początku wyłączone. Pierwszy włączysz w zakładce Mody albo własnym klawiszem ze sterowania, drugie w zakładce Moduły.
+- **Fullbright** i **Cooldowny** są na początku wyłączone. Oba włączysz w zakładce Moduły, a Fullbright także własnym klawiszem ze sterowania. Cooldowny ustawisz pionowo albo poziomo.
 - Przytrzymaj **C**, żeby przybliżyć obraz. Najedź na shulkera z wciśniętym **Shift**, żeby zobaczyć, co ma w środku.
 - W paczce są też mody dające więcej FPS: Sodium, Lithium, FerriteCore, ImmediatelyFast, EntityCulling, BadOptimizations, MoreCulling, ModernFix i Ixeris. Jeśli masz już własną wersję któregoś z nich, launcher jej nie rusza.
 - Paczki zasobów, także te z serwerów, wczytują się w tle. Nie musisz czekać na czerwonym ekranie.

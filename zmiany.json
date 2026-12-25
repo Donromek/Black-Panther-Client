@@ -1,5 +1,16 @@
 [
   {
+    "wersja": "2.31",
+    "data": "2026-12-25",
+    "zmiany": [
+      { "tytul": "Rozmiar HUD jak okno na komputerze", "opis": "Złap moduł za róg i ciągnij. Czcionka zostaje równa i ostra w każdym rozmiarze." },
+      { "tytul": "Moduły w zakładkach", "opis": "HUD, PvP, Utility i Wizualne. Nowe są m.in. dźwięk, cząsteczki i kolor trafienia, obrys bloku, położenie ręki, pora dnia, bez deszczu, blokada wyrzucania przedmiotów, ukryty nick, kompas, przedmiot w ręce, sesja, dzień, pamięć, serwer i nasycenie." },
+      { "tytul": "Układy HUD", "opis": "PvP, Kopanie, Budowanie i własne. Przełączasz je klawiszem, a kodem wysyłasz znajomemu." },
+      { "tytul": "Waypoint śmierci", "opis": "Gra sama zaznacza, gdzie zginąłeś." },
+      { "tytul": "Zasięg i cooldowny", "opis": "Zasięg widać tylko kilka sekund po trafieniu. Cooldowny ustawisz pionowo albo poziomo, a te bez końca już się nie pokazują." }
+    ]
+  },
+  {
     "wersja": "2.30",
     "data": "2026-12-25",
     "zmiany": [
