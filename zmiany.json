@@ -6,6 +6,7 @@
       { "tytul": "Discord powie, że konto wypadło", "opis": "W profilu Multikonta wklej w Ustawieniach adres webhooka. Launcher napisze na kanale, które konto wypadło z serwera i dlaczego." },
       { "tytul": "Podsumowanie sesji", "opis": "Na stronie Start zobaczysz dla każdego multikonta czas gry, czas na serwerze, wypadnięcia i to, ile wykopało." },
       { "tytul": "Własny nick w Ukrytym nicku", "opis": "W menu Black Panther, w Ukrytym nicku, wpiszesz nick, który ma być widać zamiast prawdziwego. Zmienia się tylko na Twoim ekranie." },
+      { "tytul": "Auto water", "opis": "Przy groźnym upadku samo wylewa wodę z wiadra i ją zbiera. Włączysz je w Ustawieniach, na własną odpowiedzialność." },
       { "tytul": "Motion blur", "opis": "Rozmywa świat przy szybkim ruchu, a HUD zostaje ostry. Włączysz go w Modułach, w zakładce Wizualne, i ustawisz tam siłę." },
       { "tytul": "Autoclicker do 100 kliknięć", "opis": "Limit wzrósł z 50 do 100 na sekundę i zniknęły napisy nad paskiem przedmiotów. Usunęliśmy też Krąg skoku, bo nie działał jak trzeba." }
     ]
