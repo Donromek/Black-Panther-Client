@@ -1,5 +1,12 @@
 [
   {
+    "wersja": "2.37",
+    "data": "2026-12-25",
+    "zmiany": [
+      { "tytul": "Nowe logo", "opis": "Nowa pantera w launcherze, w grze i na stronie. Jest prostsza i wyraźna także na małych ikonach." }
+    ]
+  },
+  {
     "wersja": "2.36",
     "data": "2026-12-25",
     "zmiany": [
