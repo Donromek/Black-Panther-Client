@@ -42,11 +42,7 @@
     { "id": "logical_zoom", "name": "logical_zoom-0.0.34.jar", "size": 118787, "sha1": "08bbec0b82731ee87d4a98ad2bcd456364c02c90", "unless": ["zoomify", "ok_zoomer", "wi_zoom", "justzoom"],
       "url": "https://cdn.modrinth.com/data/8bOImuGU/versions/BZnk4yTe/logical_zoom-0.0.34.jar" },
     { "id": "shulkerboxtooltip", "name": "shulkerboxtooltip-fabric-5.2.16+1.21.11.jar", "size": 389259, "sha1": "3f889de77a0aec69ffcfd28bf6fb2c077443788a",
-      "url": "https://cdn.modrinth.com/data/2M01OLQq/versions/rZovgkWT/shulkerboxtooltip-fabric-5.2.16%2B1.21.11.jar" },
-    { "id": "forgeconfigapiport", "name": "ForgeConfigAPIPort-v21.11.1-mc1.21.11-Fabric.jar", "size": 598009, "sha1": "61aa1b5fafd75afc44552d0213cac39bc938bc2d",
-      "url": "https://cdn.modrinth.com/data/ohNO6lps/versions/uXrWPsCu/ForgeConfigAPIPort-v21.11.1-mc1.21.11-Fabric.jar" },
-    { "id": "rrls", "name": "rrlsFabric-5.1.15+mc.1.21.11.jar", "size": 198379, "sha1": "7101fc7a030925eb22781320476515f408bbe5f4", "unless": ["dynamic_fps", "dynamicfps"],
-      "url": "https://cdn.modrinth.com/data/ZP7xHXtw/versions/TCSbq6jC/rrlsFabric-5.1.15%2Bmc.1.21.11.jar" }
+      "url": "https://cdn.modrinth.com/data/2M01OLQq/versions/rZovgkWT/shulkerboxtooltip-fabric-5.2.16%2B1.21.11.jar" }
   ],
   "multi": {
     "use": ["fabric-api", "sodium", "lithium", "ferritecore", "immediatelyfast", "entityculling"],

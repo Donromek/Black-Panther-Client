@@ -92,7 +92,6 @@ Wbudowany profil **Multikonta** pozwala włączyć tę samą grę kilka razy nar
 - **Fullbright** i **Cooldowny** są na początku wyłączone. Oba włączysz w zakładce Moduły, a Fullbright także własnym klawiszem ze sterowania. Cooldowny ustawisz pionowo albo poziomo.
 - Przytrzymaj **C**, żeby przybliżyć obraz. Najedź na shulkera z wciśniętym **Shift**, żeby zobaczyć, co ma w środku.
 - W paczce są też mody dające więcej FPS: Sodium, Lithium, FerriteCore, ImmediatelyFast, EntityCulling, BadOptimizations, MoreCulling, ModernFix i Ixeris. Jeśli masz już własną wersję któregoś z nich, launcher jej nie rusza.
-- Paczki zasobów, także te z serwerów, wczytują się w tle. Nie musisz czekać na czerwonym ekranie.
 - **Wygląd** zmienia styl HUD (Nowy albo Klasyczny), rozmiar menu, HUD i interfejsu gry, kolor akcentu, krycie oraz animacje.
 - Animowane tło ekranu głównego, listy światów i listy serwerów zmienisz przyciskiem **Zmień tło**. Własne obrazy wrzuć do `game/tla`, a ich ostrość ustawisz suwakiem.
 - Black Panther Miner i autosprint mogą łamać regulamin niektórych serwerów. Sprawdź go, zanim ich użyjesz.
