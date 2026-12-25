@@ -102,6 +102,12 @@ Wbudowany profil **Multikonta** pozwala włączyć tę samą grę kilka razy nar
 
 Nad przyciskiem **Graj** dodasz ulubione serwery. Launcher co 30 sekund sprawdza, czy działają i ile osób gra. Kliknij serwer, a gra się włączy. Zaloguj się w niej na konto, a sama wejdzie na serwer. Lista jest w profilach z modami Black Panther, bez Multikont.
 
+## Zrzuty ekranu i kopia zapasowa
+
+- **Zrzuty** pokazuje zrzuty ekranu z wybranego profilu. **Kopiuj** wkłada obraz do schowka, więc wkleisz go na Discordzie przez Ctrl+V.
+- **Naprawa**, część **Kopia zapasowa**: **Zrób kopię** zapisuje światy, ustawienia gry i modów oraz listę serwerów profilu w folderze `kopie`. Zapisanych kont i samych modów w niej nie ma.
+- **Przywróć** wczytuje wybraną kopię. To, co zastąpi, znajdziesz potem w folderze gry, w `przed-przywroceniem`.
+
 ## Gdy gra się wywali
 
 Launcher otworzy się sam i napisze, co się stało i co z tym zrobić. **Kopiuj raport** kopiuje opis awarii bez nicków, czatu, adresów serwerów i koordynatów. Ostatnią awarię obejrzysz też w zakładce **Naprawa**, przycisk **Wyjaśnij ostatni crash**.

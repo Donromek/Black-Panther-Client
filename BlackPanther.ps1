@@ -2820,7 +2820,7 @@ function Update-Risk {
     $ui.FarmPart.Visibility = & $show $settings.farm
     if ($script:grid) { if ($settings.console) { [BpGrid]::Console([BpMulti]::Sender($multiDir), [BpMulti]::Reporter($multiDir)) } else { [BpGrid]::Console($null, $null) } }
     $win.UpdateLayout()
-    foreach ($q in 'Play', 'Profiles', 'Mods', 'Console', 'Settings', 'Repair') { if ($ui["Nav$q"].IsChecked) { Move-Lamp $ui["Nav$q"] } }
+    foreach ($q in 'Play', 'Profiles', 'Mods', 'Shots', 'Console', 'Settings', 'Repair') { if ($ui["Nav$q"].IsChecked) { Move-Lamp $ui["Nav$q"] } }
 }
 
 # Instaluje mody z manifestu (URL) albo z folderu "mods" obok launchera i z mods.json.
@@ -3916,6 +3916,7 @@ $xaml = @'
         <DockPanel Width="230">
           <Ellipse x:Name="dot" Width="6" Height="6" Fill="#6B7178" Margin="0,1,10,0" VerticalAlignment="Center"/>
           <TextBlock x:Name="side" DockPanel.Dock="Right" FontSize="14" Foreground="#B4BAC1" VerticalAlignment="Center" Margin="10,0,0,0"/>
+          <TextBlock x:Name="ping" DockPanel.Dock="Right" FontSize="13" Foreground="#8C9198" VerticalAlignment="Center" Margin="10,0,0,0"/>
           <TextBlock x:Name="title" FontSize="16" FontWeight="SemiBold" Foreground="#ECEEF1" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
         </DockPanel>
       </Button>
@@ -3966,6 +3967,30 @@ $xaml = @'
           <TextBlock x:Name="nick" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Bottom" Margin="10,0,9,4"/>
         </Grid>
       </Button>
+    </DataTemplate>
+    <DataTemplate x:Key="ShotCard">
+      <StackPanel Width="250" Margin="0,0,12,16">
+        <Button x:Name="open" Cursor="Hand" ToolTip="Otwórz" FocusVisualStyle="{StaticResource Focus}">
+          <Button.Template><ControlTemplate TargetType="Button">
+            <Border x:Name="b" Height="141" Background="#101214" BorderBrush="#30FFFFFF" BorderThickness="1"><ContentPresenter/></Border>
+            <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#D5DAE0"/></Trigger></ControlTemplate.Triggers>
+          </ControlTemplate></Button.Template>
+          <Image x:Name="picture" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
+        </Button>
+        <DockPanel Margin="0,8,0,0">
+          <Button x:Name="copy" DockPanel.Dock="Right" Padding="12,6" FontSize="13" Content="Kopiuj"/>
+          <TextBlock x:Name="time" FontSize="13" Foreground="#B4BAC1" VerticalAlignment="Center"/>
+        </DockPanel>
+      </StackPanel>
+    </DataTemplate>
+    <DataTemplate x:Key="BackupRow">
+      <DockPanel Margin="0,0,12,12">
+        <Button x:Name="pick" DockPanel.Dock="Right" Padding="12,6" FontSize="13" Content="Przywróć" Margin="12,0,0,0"/>
+        <StackPanel VerticalAlignment="Center">
+          <TextBlock x:Name="title" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+          <TextBlock x:Name="text" FontSize="13" Foreground="#8C9198" TextTrimming="CharacterEllipsis"/>
+        </StackPanel>
+      </DockPanel>
     </DataTemplate>
     <DataTemplate x:Key="ConsoleRow">
       <Button Margin="0,0,8,6" Padding="0" HorizontalContentAlignment="Stretch" ToolTip="Wpisz ponownie">
@@ -4070,6 +4095,7 @@ $xaml = @'
             <RadioButton x:Name="NavPlay" Style="{StaticResource Nav}" Tag="top" Content="Start" IsChecked="True"/>
             <RadioButton x:Name="NavProfiles" Style="{StaticResource Nav}" Tag="top" Content="Profile"/>
             <RadioButton x:Name="NavMods" Style="{StaticResource Nav}" Tag="top" Content="Mody"/>
+            <RadioButton x:Name="NavShots" Style="{StaticResource Nav}" Tag="top" Content="Zrzuty"/>
             <RadioButton x:Name="NavConsole" Style="{StaticResource Nav}" Tag="top" Content="Konsola"/>
             <RadioButton x:Name="NavSettings" Style="{StaticResource Nav}" Tag="top" Content="Ustawienia"/>
             <RadioButton x:Name="NavRepair" Style="{StaticResource Nav}" Tag="top" Content="Naprawa"/>
@@ -4211,6 +4237,20 @@ $xaml = @'
             <ScrollViewer x:Name="ModScroll" VerticalScrollBarVisibility="Auto"><StackPanel x:Name="ModList"/></ScrollViewer>
           </DockPanel>
 
+          <DockPanel x:Name="PageShots" Visibility="Collapsed">
+            <DockPanel DockPanel.Dock="Top" Margin="0,0,8,14" LastChildFill="False">
+              <StackPanel>
+                <TextBlock Text="Zrzuty ekranu" FontWeight="SemiBold" FontSize="24"/>
+                <TextBlock x:Name="ShotsText" FontSize="14" Foreground="#8C9198"/>
+              </StackPanel>
+              <Button x:Name="OpenShots" DockPanel.Dock="Right" Content="Otwórz folder" VerticalAlignment="Center"/>
+            </DockPanel>
+            <ScrollViewer x:Name="ShotScroll" VerticalScrollBarVisibility="Auto"><StackPanel>
+              <WrapPanel x:Name="ShotList"/>
+              <Button x:Name="MoreShots" Content="Pokaż starsze" HorizontalAlignment="Center" Margin="0,6,0,6" Visibility="Collapsed"/>
+            </StackPanel></ScrollViewer>
+          </DockPanel>
+
           <DockPanel x:Name="PageSettings" Visibility="Collapsed">
             <DockPanel DockPanel.Dock="Bottom" Margin="0,14,0,0" LastChildFill="False">
               <Button x:Name="Save" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Zapisz ustawienia"/>
@@ -4302,6 +4342,14 @@ $xaml = @'
               <Button x:Name="Explain" Content="Wyjaśnij ostatni crash" Margin="10,0,0,0"/>
               <Button x:Name="ShowNews" Content="Co nowego" Margin="10,0,0,0"/>
             </StackPanel>
+            <DockPanel x:Name="BackupPart" Margin="0,24,0,0">
+              <Button x:Name="Restore" DockPanel.Dock="Right" Content="Przywróć" VerticalAlignment="Center" Margin="10,0,0,0"/>
+              <Button x:Name="Backup" DockPanel.Dock="Right" Content="Zrób kopię" VerticalAlignment="Center" Margin="16,0,0,0"/>
+              <StackPanel VerticalAlignment="Center">
+                <TextBlock Text="Kopia zapasowa" FontSize="17" FontWeight="SemiBold"/>
+                <TextBlock Text="Światy i ustawienia tego profilu w jednym pliku, bez zapisanych kont." FontSize="14" Foreground="#8C9198" TextWrapping="Wrap"/>
+              </StackPanel>
+            </DockPanel>
           </StackPanel>
         </Grid>
       </Border>
@@ -4662,10 +4710,11 @@ function Update-ServerRow($row) {
     $side = $row.FindName('side'); $title = $row.FindName('title')
     $title.Text = $server.name
     $title.Foreground = if ($state -and -not $state.on) { '#8C9198' } else { '#ECEEF1' }
+    $row.FindName('ping').Text = if ($state.on -and -not ($script:join -and $script:join.address -eq $server.address)) { "$($state.ms) ms" } else { '' }
     $row.FindName('dot').Fill = if ($state.on) { '#C6D478' } else { '#6B7178' }
     $row.Tag = if ($script:join -and $script:join.address -eq $server.address) { 'join' } else { $null }
     $side.Foreground = if ($row.Tag) { '#C6D478' } elseif ($row.IsMouseOver) { '#FFFFFF' } else { '#B4BAC1' }
-    $side.Text = if ($row.Tag) { 'Łączę...' } elseif ($row.IsMouseOver) { "$(if ($state.on) { "$($state.ms) ms   " })Dołącz $([char]0x2192)" }
+    $side.Text = if ($row.Tag) { 'Łączę...' } elseif ($row.IsMouseOver) { "Dołącz $([char]0x2192)" }
         elseif (-not $state) { '...' } elseif (-not $state.on) { 'nie działa' } elseif ($state.players -eq 1) { '1 gracz' } else { "$($state.players) graczy" }
 }
 function Update-ServerRows { foreach ($row in $ui.ServerList.Children) { Update-ServerRow $row } }
@@ -4768,7 +4817,7 @@ function Show-Page($name) {
     $new = $ui["Page$name"].Visibility -ne 'Visible'
     $opened = $name -ne 'Play' -and $ui.Sheet.Visibility -ne 'Visible'
     $ui.Shade.Visibility = $ui.Sheet.Visibility = if ($name -eq 'Play') { 'Collapsed' } else { 'Visible' }
-    foreach ($p in 'Play', 'Profiles', 'New', 'Mods', 'Console', 'Settings', 'Repair') { $ui["Page$p"].Visibility = if ($p -eq $name) { 'Visible' } else { 'Collapsed' } }
+    foreach ($p in 'Play', 'Profiles', 'New', 'Mods', 'Shots', 'Console', 'Settings', 'Repair') { $ui["Page$p"].Visibility = if ($p -eq $name) { 'Visible' } else { 'Collapsed' } }
     $nav = if ($name -eq 'New') { 'Profiles' } else { $name }
     $ui["Nav$nav"].IsChecked = $true
     Move-Lamp $ui["Nav$nav"]
@@ -4809,6 +4858,23 @@ public static class BpIcons {
     static void Put(Task<BitmapSource> task, Image picture, TextBlock letter) {
         if (task.Result == null) return;
         picture.Source = task.Result; letter.Visibility = Visibility.Hidden;
+    }
+    public static void Thumb(string file, Image picture) {
+        string key = file + "|" + File.GetLastWriteTimeUtc(file).Ticks;
+        var task = all.GetOrAdd(key, k => new Lazy<Task<BitmapSource>>(() => Small(k, file))).Value;
+        if (task.IsCompleted) { picture.Source = task.Result; return; }
+        task.ContinueWith(t => picture.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => { picture.Source = t.Result; })));
+    }
+    static async Task<BitmapSource> Small(string key, string file) {
+        await slots.WaitAsync().ConfigureAwait(false);
+        try {
+            return await Task.Run(() => {
+                using (var data = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) {
+                    var image = new BitmapImage(); image.BeginInit(); image.CacheOption = BitmapCacheOption.OnLoad; image.DecodePixelWidth = 400; image.StreamSource = data; image.EndInit(); image.Freeze();
+                    return (BitmapSource)image;
+                }
+            }).ConfigureAwait(false);
+        } catch (Exception) { Lazy<Task<BitmapSource>> gone; all.TryRemove(key, out gone); return null; } finally { slots.Release(); }
     }
     static async Task<BitmapSource> Load(string url, string folder) {
         await slots.WaitAsync().ConfigureAwait(false);
@@ -4851,6 +4917,7 @@ function Update-ProfileUi {
     # multikonta mają być jak najlżejsze i każde konto ma osobne ustawienia, więc bez paczek i shaderów
     $ui.KindRow.Visibility = if ($current.multi) { 'Collapsed' } else { 'Visible' }
     if ($current.multi) { $script:addKind = 'mod'; $ui.KindMod.IsChecked = $true }
+    $ui.BackupPart.Visibility = if ($current.multi) { 'Collapsed' } else { 'Visible' }
     $ui.RepairText.Text = "Dotyczy profilu $($current.name)."
     if (-not $current.client -and $ui.TabBuiltIn.IsChecked) { $ui.TabUser.IsChecked = $true }
     if ($current.multi) { Read-Slots } else { $slots.Clear() }
@@ -5484,6 +5551,176 @@ function Invoke-Repair {
     Set-Done 'Naprawione. Brakujące pliki pobiorą się przy następnym uruchomieniu.'
 }
 
+# ---------------------------------------------------------------- kopia zapasowa
+# Kopie leżą w folderze "kopie" obok launchera, więc da się je też przenieść na inny komputer.
+$backupDir = "$root\kopie"
+$backupCode = @'
+using System; using System.Collections.Generic; using System.IO; using System.IO.Compression; using System.Linq; using System.Text; using System.Threading.Tasks;
+public static class BpBackup {
+    public static volatile int Percent; public static volatile bool Stop;
+    // tylko to, co wymienione: konta gracza leżą w innych folderach gry albo w plikach config\ias*
+    static bool Allowed(string path) {
+        var parts = path.Split('/');
+        foreach (var p in parts) if (p.Trim().Length == 0 || p.EndsWith(".") || p.EndsWith(" ") || p.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return false;
+        if (parts.Length == 1) return new[] { "options.txt", "optionsof.txt", "optionsshaders.txt", "servers.dat", "crosshair_config.ccmcfg" }.Contains(path.ToLowerInvariant());
+        if (parts[0] == "config") return !parts[1].StartsWith("ias", StringComparison.OrdinalIgnoreCase);
+        return parts[0] == "saves" && parts.Length > 2 && parts[parts.Length - 1] != "session.lock";
+    }
+    static void Find(string dir, string name, List<string> list) {
+        foreach (var f in Directory.GetFiles(dir)) { string n = name + Path.GetFileName(f); if (Allowed(n)) list.Add(n); }
+        foreach (var d in Directory.GetDirectories(dir)) {
+            if ((File.GetAttributes(d) & FileAttributes.ReparsePoint) != 0) continue;
+            string n = name + Path.GetFileName(d) + "/";
+            if (name.Length > 0 || n == "saves/" || n == "config/") Find(d, n, list);
+        }
+    }
+    static void Copy(Stream from, Stream to, byte[] part, ref long done, long total) {
+        int n;
+        while ((n = from.Read(part, 0, part.Length)) > 0) { if (Stop) throw new OperationCanceledException(); to.Write(part, 0, n); done += n; Percent = (int)(100 * done / Math.Max(1, total)); }
+    }
+    static void NeedSpace(string folder, long size) {
+        var drive = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(folder)));
+        if (drive.AvailableFreeSpace < size + (200L << 20)) throw new IOException("Na dysku " + drive.Name + " jest za mało miejsca. Zwolnij około " + (size + (200L << 20) - drive.AvailableFreeSpace + (1 << 20) - 1) / (1 << 20) + " MB i spróbuj ponownie.");
+    }
+    public static Task<bool> Save(string game, string file, string minecraft) {
+        Percent = 0; Stop = false;
+        return Task.Run(() => {
+            var list = new List<string>(); Find(game, "", list);
+            long total = 0, done = 0; foreach (var n in list) total += new FileInfo(game + "\\" + n).Length;
+            Directory.CreateDirectory(Path.GetDirectoryName(file));
+            NeedSpace(file, total);
+            string tmp = file + ".tmp"; var part = new byte[1 << 17];
+            try {
+                using (var data = File.Create(tmp)) using (var zip = new ZipArchive(data, ZipArchiveMode.Create)) {
+                    using (var w = new StreamWriter(zip.CreateEntry("kopia.txt").Open(), new UTF8Encoding(false))) w.Write(minecraft);
+                    foreach (var n in list) {
+                        var entry = zip.CreateEntry(n, CompressionLevel.Fastest);
+                        var time = File.GetLastWriteTime(game + "\\" + n); if (time.Year >= 1980 && time.Year < 2108) entry.LastWriteTime = time;
+                        using (var from = new FileStream(game + "\\" + n, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) using (var to = entry.Open()) Copy(from, to, part, ref done, total);
+                    }
+                }
+                File.Move(tmp, file);
+            } catch { File.Delete(tmp); throw; }
+            return true;
+        });
+    }
+    // wersja Minecrafta i nazwy światów
+    public static object[] Read(string file) {
+        try {
+            using (var zip = ZipFile.OpenRead(file)) {
+                var note = zip.GetEntry("kopia.txt"); if (note == null) throw new InvalidDataException();
+                using (var r = new StreamReader(note.Open(), Encoding.UTF8)) return new object[] { r.ReadToEnd().Trim(), zip.Entries.Select(e => e.FullName).Where(n => n.StartsWith("saves/") && Allowed(n)).Select(n => n.Split('/')[1]).Distinct().ToArray() };
+            }
+        } catch (InvalidDataException) { throw new InvalidDataException("Ten plik nie jest kopią zapasową z Black Panther albo jest uszkodzony."); }
+    }
+    static bool Exists(string p) { return File.Exists(p) || Directory.Exists(p); }
+    static void Move(string from, string to) { Directory.CreateDirectory(Path.GetDirectoryName(to)); if (Directory.Exists(from)) Directory.Move(from, to); else File.Move(from, to); }
+    // Najpierw rozpakowuje wszystko obok, dopiero potem podmienia. Przy błędzie wraca to, co było.
+    public static Task<bool> Restore(string file, string game, string old) {
+        Percent = 0; Stop = false;
+        return Task.Run(() => {
+            string stage = game + "\\.kopia"; if (Directory.Exists(stage)) Directory.Delete(stage, true);
+            var units = new List<string>(); var part = new byte[1 << 17];
+            try {
+                using (var zip = ZipFile.OpenRead(file)) {
+                    var list = zip.Entries.Where(e => Allowed(e.FullName)).ToList();
+                    long total = list.Sum(e => e.Length), done = 0; NeedSpace(game, total);
+                    foreach (var e in list) {
+                        string to = stage + "\\" + e.FullName.Replace('/', '\\'); Directory.CreateDirectory(Path.GetDirectoryName(to));
+                        using (var from = e.Open()) using (var data = File.Create(to)) Copy(from, data, part, ref done, total);
+                        File.SetLastWriteTime(to, e.LastWriteTime.LocalDateTime);
+                        // świat podmieniany jest w całości, ustawienia plik po pliku
+                        string unit = e.FullName.StartsWith("saves/") ? "saves\\" + e.FullName.Split('/')[1] : e.FullName.Replace('/', '\\');
+                        if (!units.Contains(unit, StringComparer.OrdinalIgnoreCase)) units.Add(unit);
+                    }
+                }
+                var undo = new Stack<string[]>();
+                try {
+                    foreach (var u in units) {
+                        if (Exists(game + "\\" + u)) { Move(game + "\\" + u, old + "\\" + u); undo.Push(new[] { old + "\\" + u, game + "\\" + u }); }
+                        Move(stage + "\\" + u, game + "\\" + u); undo.Push(new[] { game + "\\" + u, stage + "\\" + u });
+                    }
+                } catch { while (undo.Count > 0) { var m = undo.Pop(); Move(m[0], m[1]); } throw; }
+            } finally { try { if (Directory.Exists(stage)) Directory.Delete(stage, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+            return true;
+        });
+    }
+}
+'@
+function Initialize-Backup {
+    if (-not ('BpBackup' -as [type])) { Add-Type -ReferencedAssemblies System.IO.Compression, System.IO.Compression.FileSystem, System.Core -TypeDefinition $backupCode }
+    foreach ($world in Get-SubFolders "$game\saves") { if ([BpServers]::InUse($world.FullName)) { throw "Świat $($world.Name) jest teraz otwarty w innej grze. Wyjdź z niego i spróbuj ponownie." } }
+}
+function Wait-Backup($task, $label) {
+    $ui.Progress.Value = 0; $ui.Progress.Visibility = 'Visible'
+    try {
+        Set-Status $label
+        Wait-Until { $task.IsCompleted } { $ui.Progress.Value = [BpBackup]::Percent }
+    } catch { [BpBackup]::Stop = $true; try { $task.Wait() } catch { }; throw } finally { $ui.Progress.Visibility = 'Collapsed' }
+    if ($task.IsFaulted) { throw $task.Exception.Flatten().InnerExceptions[0].GetBaseException().Message }
+    $task.Result
+}
+function New-Backup {
+    Invoke-Busy {
+        if (-not (Test-GameFolder $game)) { throw 'Najpierw uruchom grę przyciskiem Graj.' }
+        Initialize-Backup
+        $name = "$(($current.name -replace '[\\/:*?"<>|]', '_').Trim()) $((Get-Date).ToString('yyyy-MM-dd HH.mm.ss')).zip"
+        [void](Wait-Backup ([BpBackup]::Save($game, "$backupDir\$name", $current.minecraft)) 'Robię kopię zapasową...')
+        Set-Done "Kopia zapasowa gotowa ($(Format-Size (Get-Item -LiteralPath "$backupDir\$name").Length))."
+    }
+}
+function Restore-Backup {
+    Assert-Closed
+    $files = @(if (Test-Path -LiteralPath $backupDir) { Get-ChildItem -LiteralPath $backupDir -Filter *.zip | Sort-Object LastWriteTime -Descending })
+    if (-not $files) { throw 'Nie ma jeszcze żadnej kopii. Zrób ją przyciskiem Zrób kopię.' }
+    $script:backupPick = $null
+    $rows = foreach ($file in $files) {
+        $row = New-Row 'BackupRow'
+        $row.FindName('title').Text = $file.BaseName -replace ' \d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d$'
+        $row.FindName('text').Text = "$($file.LastWriteTime.ToString('dd.MM.yyyy, HH:mm')), $(Format-Size $file.Length)"
+        $pick = $row.FindName('pick')
+        $pick.Tag = $file.FullName
+        $pick.Add_Click({ param($sender) $script:backupPick = $sender.Tag; Close-Dialog $true })
+        $row
+    }
+    $folder = Show-Dialog '' 'Którą kopię przywrócić?' @($rows) 'Otwórz folder' 'Zamknij'
+    if (-not $script:backupPick) { if ($folder) { Start-Process explorer.exe "`"$backupDir`"" }; return }
+    Initialize-Backup
+    $minecraft, $worlds = [BpBackup]::Read($script:backupPick)
+    if (Test-Newer @{ Version = $minecraft }) { throw "Ta kopia jest z Minecrafta $minecraft, a profil $($current.name) ma starszą wersję. Świat mógłby się zepsuć. Wybierz profil z taką samą albo nowszą wersją." }
+    $list = @(if ($worlds) { @{ title = 'Światy'; text = $worlds -join ', ' } }) + @{ title = 'Ustawienia'; text = 'Gra, mody i lista serwerów.' }
+    if (-not (Confirm-Action 'Obecne światy i ustawienia, które kopia zastąpi, trafią do folderu przed-przywroceniem w folderze gry. Reszta zostanie bez zmian.' 'Przywróć' 'Anuluj' "Przywrócić do profilu $($current.name)?" $list)) { return }
+    Invoke-Busy {
+        [void](Wait-Backup ([BpBackup]::Restore($script:backupPick, $game, "$game\przed-przywroceniem\$((Get-Date).ToString('yyyy-MM-dd HH.mm.ss'))")) 'Przywracam kopię zapasową...')
+        Set-Done 'Kopia przywrócona.'
+    }
+}
+
+# ---------------------------------------------------------------- zrzuty ekranu
+function Show-Shots([switch]$more) {
+    if (-not $more) { $script:shotCount = 30; $ui.ShotScroll.ScrollToTop() } else { $script:shotCount += 30 }
+    $files = @(Get-GameDirs | ForEach-Object { "$_\screenshots" } | Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object { Get-ChildItem -LiteralPath $_ -Filter *.png -File } | Sort-Object LastWriteTime -Descending)
+    $ui.ShotsText.Text = if ($files) { "Profil $($current.name). Skopiowany zrzut wkleisz na Discordzie przez Ctrl+V." } else { '' }
+    $ui.ShotList.Children.Clear()
+    $ui.MoreShots.Visibility = if ($files.Count -gt $script:shotCount) { 'Visible' } else { 'Collapsed' }
+    if (-not $files) { Add-Message $ui.ShotList 'Nie ma jeszcze zrzutów. W grze zrobisz je klawiszem F2.'; return }
+    foreach ($file in $files | Select-Object -First $script:shotCount) {
+        $card = New-Row 'ShotCard'
+        $card.FindName('time').Text = $file.LastWriteTime.ToString('dd.MM.yyyy, HH:mm')
+        $open = $card.FindName('open'); $copy = $card.FindName('copy')
+        $open.Tag = $copy.Tag = $file.FullName
+        $open.Add_Click({ param($sender) Invoke-Safe { Start-Process -FilePath $sender.Tag } })
+        $copy.Add_Click({ param($sender) Invoke-Safe {
+            # bez przezroczystości, bo część programów wkleiłaby czarny obraz
+            $image = New-Object Windows.Media.Imaging.FormatConvertedBitmap (Get-Picture $sender.Tag), ([Windows.Media.PixelFormats]::Bgr24), $null, 0
+            [Windows.Clipboard]::SetImage($image)
+            Set-Done 'Skopiowano zrzut. Wklej go przez Ctrl+V.'
+        } })
+        [BpIcons]::Thumb($file.FullName, $card.FindName('picture'))
+        [void]$ui.ShotList.Children.Add($card)
+    }
+}
+
 # ---------------------------------------------------------------- zdarzenia
 $ui.TitleBar.Add_MouseLeftButtonDown({ $win.DragMove() })
 $ui.Min.Add_Click({ $win.WindowState = 'Minimized' })
@@ -5502,6 +5739,17 @@ $ui.Toast.Add_MouseLeftButtonDown({ $toastTimer.Stop(); $ui.Toast.Visibility = '
 $ui.NavPlay.Add_Click({ Show-Page 'Play' })
 $ui.NavSettings.Add_Click({ Show-Page 'Settings'; Show-Fps })
 $ui.NavRepair.Add_Click({ Show-Page 'Repair' })
+$ui.NavShots.Add_Click({ Show-Page 'Shots'; Invoke-Safe { Show-Shots } })
+$ui.MoreShots.Add_Click({ Invoke-Safe { Show-Shots -more } })
+$ui.OpenShots.Add_Click({ Invoke-Safe {
+    # przy multikontach folder konta, z którego jest najnowszy zrzut
+    $newest = @($ui.ShotList.Children | Where-Object { $_ -is [Windows.Controls.StackPanel] })[0]
+    $folder = if ($newest) { Split-Path -Parent $newest.FindName('open').Tag } else { "$game\screenshots" }
+    if (-not $newest) { Assert-Prepared; [void][IO.Directory]::CreateDirectory($folder) }
+    Start-Process explorer.exe "`"$folder`""
+} })
+$ui.Backup.Add_Click({ Invoke-Safe { New-Backup } })
+$ui.Restore.Add_Click({ Invoke-Safe { Restore-Backup } })
 $ui.NavConsole.Add_Click({ Show-Page 'Console'; Invoke-Safe { Show-History; Show-Farm }; [void]$ui.ConsoleText.Focus() })
 $ui.NavProfiles.Add_Click({ Show-Page 'Profiles'; Invoke-Safe { Update-ProfileList } })
 $ui.PickProfile.Add_Click({ Show-Page 'Profiles'; Invoke-Safe { Update-ProfileList } })
@@ -5723,8 +5971,8 @@ $serverTimer.Start()
 
 $win.Add_Loaded({
     $win.FindResource('Still').RenderAtScale = [Windows.PresentationSource]::FromVisual($win).CompositionTarget.TransformToDevice.M11
-    foreach ($p in 'Play', 'Profiles', 'Mods', 'Console', 'Settings', 'Repair') {
-        $ui["Nav$p"].Add_SizeChanged({ foreach ($q in 'Play', 'Profiles', 'Mods', 'Console', 'Settings', 'Repair') { if ($ui["Nav$q"].IsChecked) { Move-Lamp $ui["Nav$q"] } } })
+    foreach ($p in 'Play', 'Profiles', 'Mods', 'Shots', 'Console', 'Settings', 'Repair') {
+        $ui["Nav$p"].Add_SizeChanged({ foreach ($q in 'Play', 'Profiles', 'Mods', 'Shots', 'Console', 'Settings', 'Repair') { if ($ui["Nav$q"].IsChecked) { Move-Lamp $ui["Nav$q"] } } })
         if ($ui["Nav$p"].IsChecked) { Move-Lamp $ui["Nav$p"] }
     }
     try { Start-Intro } catch { Disable-Eyes }

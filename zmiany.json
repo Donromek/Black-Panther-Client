@@ -1,5 +1,14 @@
 [
   {
+    "wersja": "2.32",
+    "data": "2026-12-25",
+    "zmiany": [
+      { "tytul": "Zakładka Zrzuty", "opis": "Wszystkie zrzuty ekranu z profilu w jednym miejscu. Przycisk Kopiuj i Ctrl+V, a obraz jest na Discordzie." },
+      { "tytul": "Kopia zapasowa", "opis": "W zakładce Naprawa zapiszesz światy i ustawienia jednym kliknięciem i tak samo je przywrócisz. Zapisane konta nie trafiają do kopii." },
+      { "tytul": "Ping ulubionych serwerów", "opis": "Widać go od razu obok liczby graczy, bez najeżdżania myszą." }
+    ]
+  },
+  {
     "wersja": "2.31",
     "data": "2026-12-25",
     "zmiany": [
