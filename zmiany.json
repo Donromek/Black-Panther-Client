@@ -1,5 +1,12 @@
 [
   {
+    "wersja": "2.40.1",
+    "data": "2026-12-26",
+    "zmiany": [
+      { "tytul": "Litera m na czacie", "opis": "Przy zmienionej wielkości czatu niektóre litery traciły pierwszą kreskę, przez co m wyglądało jak n. Teraz są całe." }
+    ]
+  },
+  {
     "wersja": "2.40",
     "data": "2026-12-26",
     "zmiany": [
