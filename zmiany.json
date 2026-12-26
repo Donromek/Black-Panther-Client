@@ -1,5 +1,12 @@
 [
   {
+    "wersja": "2.40.2",
+    "data": "2026-12-26",
+    "zmiany": [
+      { "tytul": "Autoclicker na blokach", "opis": "Lewy przycisk klika teraz także wtedy, gdy celujesz w blok. Jeśli wolisz zwykłe kopanie, włącz w ustawieniach autoclickera „Na blokach kop normalnie”." }
+    ]
+  },
+  {
     "wersja": "2.40.1",
     "data": "2026-12-26",
     "zmiany": [
