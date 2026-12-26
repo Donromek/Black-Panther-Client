@@ -2,7 +2,7 @@
 
 Launcher Minecrafta. Główny profil to Minecraft 1.21.11 z Fabric i naszymi modami, a obok możesz mieć profile z innymi wersjami i modpackami. Launcher sam pobiera grę, Javę i mod do logowania, a potem sam się aktualizuje.
 
-Strona klienta: https://donromek.github.io/Black-Panther-Client/ (pliki w `docs`). Numer wersji i listę zmian bierze sama z `zmiany.json`.
+Strona klienta: https://donromek.github.io/Black-Panther-Client/ (pliki w `docs`). Numer wersji i listę zmian bierze sama z `zmiany.json`. Są tam też krótkie filmy: [HUD](https://donromek.github.io/Black-Panther-Client/#hud), [radar](https://donromek.github.io/Black-Panther-Client/#radar) i [multikonta](https://donromek.github.io/Black-Panther-Client/#multikonta).
 
 ## Jak zacząć
 
