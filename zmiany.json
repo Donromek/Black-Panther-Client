@@ -1,5 +1,12 @@
 [
   {
+    "wersja": "2.39.2",
+    "data": "2026-12-26",
+    "zmiany": [
+      { "tytul": "Ostre litery i cyfry na czacie", "opis": "Przy zmienionej wielkości czatu brzegi liter dalej były przezroczyste. Teraz są pełne, a kreski mają równą grubość." }
+    ]
+  },
+  {
     "wersja": "2.39.1",
     "data": "2026-12-26",
     "zmiany": [
