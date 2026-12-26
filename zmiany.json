@@ -1,5 +1,12 @@
 [
   {
+    "wersja": "2.40.3",
+    "data": "2026-12-26",
+    "zmiany": [
+      { "tytul": "Mniejsze okno dodawania modułów", "opis": "Prawy przycisk przy układaniu HUD otwiera teraz małe okienko z zakładkami HUD, PvP i Utility. Listę przewijasz kółkiem, więc nie zasłania już całego ekranu." }
+    ]
+  },
+  {
     "wersja": "2.40.2",
     "data": "2026-12-26",
     "zmiany": [

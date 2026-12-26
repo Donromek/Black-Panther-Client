@@ -78,7 +78,7 @@ Wbudowany profil **Multikonta** pozwala włączyć tę samą grę kilka razy nar
 ## W grze
 
 - **Prawy Shift** otwiera menu Black Panther: moduły HUD (FPS, TPS, ping, zbroja, efekty mikstur z czasem, tablica wyników, cooldowny i inne), przełączniki modów, tła i wygląd.
-- **Układanie HUD:** otwórz czat i kliknij prawym przyciskiem w dowolne miejsce, żeby dodać tam moduł. Moduł przeciągniesz lewym przyciskiem, a rozmiar zmienisz, ciągnąc za róg, jak okno na komputerze. Prawy przycisk na module otwiera ustawienia i usuwanie.
+- **Układanie HUD:** otwórz czat i kliknij prawym przyciskiem w dowolne miejsce, żeby dodać tam moduł. Moduły są w trzech zakładkach, a listę przewijasz kółkiem. Moduł przeciągniesz lewym przyciskiem, a rozmiar zmienisz, ciągnąc za róg, jak okno na komputerze. Prawy przycisk na module otwiera ustawienia i usuwanie.
 - **Radar** pokazuje znajomych, którzy są online, na ekranie i na liście po lewej. W zakładce Radar włączysz koordynaty przy znacznikach i na liście oraz ustawisz ich rozmiar. Cały radar włączysz i wyłączysz też klawiszem: ustaw go w zakładce Radar, pozycja **Klawisz radaru**.
 - **Pinezka:** klawisz **G** zaznacza miejsce, na które patrzysz. Przez 12 sekund widzą je znajomi z radaru, którzy są na tym samym serwerze. Klawisz zmienisz w ustawieniach sterowania.
 - **Lepszy czat** łączy powtórzone wiadomości, na przykład (x4). W otwartym czacie **Ctrl+F** szuka, a **Ctrl** i kliknięcie kopiuje wiadomość.
