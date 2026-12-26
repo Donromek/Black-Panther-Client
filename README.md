@@ -92,6 +92,7 @@ Wbudowany profil **Multikonta** pozwala włączyć tę samą grę kilka razy nar
 - **Waypoint śmierci** sam zaznacza, gdzie zginąłeś. Zostają trzy ostatnie. Wyłączysz go w zakładce Utility.
 - **Blokada Q** (Utility) nie pozwala wyrzucić przedmiotu z wybranych miejsc paska, a **Ukryty nick** pokazuje na Twoim ekranie inny nick zamiast Twojego, np. na nagraniach. Własny wpiszesz w ustawieniach tego kafelka.
 - **Muzyka** (zakładka Moduły, na początku wyłączona): okładka, tytuł, wykonawca i pasek utworu, który gra na komputerze, np. w Spotify albo przeglądarce. Czyta to z Windowsa 10 lub 11 skrypt `muzyka.ps1`, tylko przy włączonym module i grze uruchomionej z launchera. Nic nie wysyła do internetu.
+- **Celownik** (zakładka Moduły, PvP): w **Prosty** ustawisz kształt, rozmiar, kolor, krycie i obrys, w **Gotowe** wybierzesz jeden z 18 wzorów, a w **Rysuj** zrobisz własny na siatce 15 na 15. Lewy przycisk rysuje, prawy zmazuje, a **Lustro** powtarza kreskę po obu stronach. Celownik może mieć inny kolor, gdy celujesz w gracza albo moba. Ikonami obok zakładek skopiujesz i wkleisz kod celownika. Włączenie go wyłącza celownik z moda Custom Crosshair.
 - **Motion blur** (zakładka Moduły, Wizualne) rozmywa świat przy szybkim ruchu, a HUD zostawia ostry. Siłę zmienisz w ustawieniach kafelka.
 - **Nick Pinger** (zakładka Moduły, Utility): ping i żółty nick, gdy ktoś napisze Twój nick na czacie.
 - **Alarm zbroi** ostrzega, gdy część zbroi ma mało wytrzymałości. Próg i dźwięk ustawisz w jego ustawieniach.

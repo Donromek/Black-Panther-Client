@@ -1,5 +1,13 @@
 [
   {
+    "wersja": "2.40",
+    "data": "2026-12-26",
+    "zmiany": [
+      { "tytul": "Własny celownik", "opis": "Prawy Shift, Moduły, Celownik: ustawisz kształt suwakami, wybierzesz jeden z 18 gotowych albo narysujesz swój na siatce." },
+      { "tytul": "Kolor na celu i kody", "opis": "Celownik może zmieniać kolor, gdy celujesz w gracza albo moba. Kodem przekażesz go znajomemu." }
+    ]
+  },
+  {
     "wersja": "2.39.1",
     "data": "2026-12-26",
     "zmiany": [
