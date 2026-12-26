@@ -1,5 +1,12 @@
 [
   {
+    "wersja": "2.39.1",
+    "data": "2026-12-26",
+    "zmiany": [
+      { "tytul": "Autoclicker tylko przy trzymanym skrócie", "opis": "Klika, gdy trzymasz naraz klawisz skrótu i przycisk myszy. Po puszczeniu klawisza od razu wraca zwykłe klikanie." }
+    ]
+  },
+  {
     "wersja": "2.39",
     "data": "2026-12-26",
     "zmiany": [
