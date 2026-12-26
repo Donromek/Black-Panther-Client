@@ -1169,7 +1169,7 @@ class GridForm : Form {
         this.ask = ask;
         Text = BpGrid.Title; BackColor = Color.FromArgb(6, 7, 8); AutoScaleMode = AutoScaleMode.None; StartPosition = FormStartPosition.Manual;
         SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-        try { Icon = new Icon(BpGrid.Art + "\\panther.ico"); } catch (Exception) { }
+        try { Icon = new Icon(BpGrid.Art + "\\ikona-fiolet.ico"); } catch (Exception) { }
         try { fonts.AddFontFile(BpGrid.Art + "\\ChakraPetch-SemiBold.ttf"); } catch (Exception) { }
         MinimumSize = new Size(640, 420);
         var area = Screen.PrimaryScreen.WorkingArea;
@@ -3916,7 +3916,7 @@ public static class BpShell {
         void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] System.Text.StringBuilder path, int size, IntPtr data, uint flags); void GetIDList(out IntPtr list); void SetIDList(IntPtr list);
         void GetDescription(IntPtr text, int size); void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string text); void GetWorkingDirectory(IntPtr text, int size); void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string path);
         void GetArguments(IntPtr text, int size); void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string text); void GetHotkey(out ushort key); void SetHotkey(ushort key); void GetShowCmd(out int show); void SetShowCmd(int show);
-        void GetIconLocation(IntPtr path, int size, out int index); void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string path, int index); void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string path, uint reserved);
+        void GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] System.Text.StringBuilder path, int size, out int index); void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string path, int index); void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string path, uint reserved);
         void Resolve(IntPtr window, uint flags); void SetPath([MarshalAs(UnmanagedType.LPWStr)] string path); }
     [ComImport, Guid("00021401-0000-0000-C000-000000000046")] class Link { }
     [DllImport("shell32.dll", PreserveSig = false)] static extern void SHGetPropertyStoreForWindow(IntPtr window, ref Guid id, out IStore store);
@@ -3941,18 +3941,34 @@ public static class BpShell {
         var link = (ILink)new Link(); ((IPersistFile)link).Load(file, 0);
         var path = new System.Text.StringBuilder(1024); link.GetPath(path, path.Capacity, IntPtr.Zero, 4); Marshal.ReleaseComObject(link); return path.ToString();
     }
+    public static string Icon(string file) {
+        var link = (ILink)new Link(); ((IPersistFile)link).Load(file, 0); int index;
+        var path = new System.Text.StringBuilder(1024); link.GetIconLocation(path, path.Capacity, out index); Marshal.ReleaseComObject(link); return path.ToString();
+    }
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern void SHChangeNotify(int what, uint flags, string item, IntPtr other);
+    // Plik się zmienił, więc pulpit i pasek zadań mają wczytać jego ikonę od nowa
+    public static void Changed(string file) { SHChangeNotify(0x2000, 0x1005, file, IntPtr.Zero); }
 }
 "@
 $appId = 'BlackPanther.Launcher'
 $exe = "$root\Black Panther.exe"
-$iconFile = if (Test-Path -LiteralPath "$root\tlo\panther.ico") { "$root\tlo\panther.ico" } else { $exe }
+# Windows zapamiętuje ikonę po nazwie pliku, więc nowe logo musi dostać nową nazwę
+$iconFile = if (Test-Path -LiteralPath "$root\tlo\ikona-fiolet.ico") { "$root\tlo\ikona-fiolet.ico" } else { $exe }
 $desktopLink = "$([Environment]::GetFolderPath('DesktopDirectory'))\Black Panther.lnk"
 $menuLink = "$([Environment]::GetFolderPath('Programs'))\Black Panther.lnk"
 function Save-Shortcut($file) { [BpShell]::Shortcut($file, $exe, $root, $iconFile, $appId, 'Black Panther Client') }
-# Po przeniesieniu folderu launchera jego skróty prowadzą donikąd, więc je poprawiamy
+# Po przeniesieniu folderu launchera jego skróty prowadzą donikąd, a po zmianie logo mają starą ikonę, więc je poprawiamy.
+# Na pasku zadań ruszamy tylko skróty do tego launchera.
+$pinned = "$([Environment]::GetFolderPath('ApplicationData'))\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"
 function Repair-Shortcuts {
-    foreach ($file in $desktopLink, $menuLink) {
-        try { if ((Test-Path -LiteralPath $file) -and -not (Test-Path -LiteralPath ([BpShell]::Target($file)))) { Save-Shortcut $file } } catch { }
+    $pins = @(Get-ChildItem -LiteralPath $pinned -Filter *.lnk -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+    foreach ($file in @($desktopLink, $menuLink) + $pins) {
+        try {
+            if (-not (Test-Path -LiteralPath $file)) { continue }
+            $target = [BpShell]::Target($file)
+            $lost = $pins -notcontains $file -and -not (Test-Path -LiteralPath $target)
+            if ($lost -or ($target -eq $exe -and [BpShell]::Icon($file) -ne $iconFile)) { Save-Shortcut $file; [BpShell]::Changed($file) }
+        } catch { }
     }
 }
 
@@ -4787,7 +4803,7 @@ function Get-Picture($path) {
 $win.FontFamily = if (Test-Path -LiteralPath "$art\ChakraPetch-Medium.ttf") {
     New-Object Windows.Media.FontFamily ([Uri]"$art\"), './#Chakra Petch, Segoe UI'
 } else { New-Object Windows.Media.FontFamily 'Bahnschrift, Segoe UI' }
-if (Test-Path -LiteralPath "$art\panther.ico") { $win.Icon = Get-Picture "$art\panther.ico" }
+if (Test-Path -LiteralPath "$art\ikona-fiolet.ico") { $win.Icon = Get-Picture "$art\ikona-fiolet.ico" }
 if (Test-Path -LiteralPath "$art\logo.png") { $ui.Logo.Source = $ui.DialogLogo.Source = $ui.ToastLogo.Source = Get-Picture "$art\logo.png" }
 if (Test-Path -LiteralPath "$art\pantera.jpg") {
     $ui.Hero.Background = New-Object Windows.Media.ImageBrush (Get-Picture "$art\pantera.jpg") -Property @{ Stretch = 'UniformToFill' }

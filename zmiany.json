@@ -1,5 +1,12 @@
 [
   {
+    "wersja": "2.38.1",
+    "data": "2026-12-26",
+    "zmiany": [
+      { "tytul": "Nowe logo także na pasku zadań", "opis": "Launcher sam podmienia starą ikonę w skrótach na pulpicie, w menu Start i na pasku zadań." }
+    ]
+  },
+  {
     "wersja": "2.38",
     "data": "2026-12-25",
     "zmiany": [
