@@ -126,7 +126,7 @@ function Assert-CanPlay {
 # ---------------------------------------------------------------- ustawienia
 $settingsFile = "$root\settings.json"
 $firstRun = -not (Test-Path -LiteralPath $settingsFile)
-$settings = @{ ram = 4096; altRam = 2048; oneWindow = $false; gridSlots = @(1, 2, 3, 4); width = 1280; height = 720; jvm = ''; prelaunch = ''; gpu = $false; discord = $true; console = $false; farm = $false; clicker = $false; animation = $null; lang = ''; profile = ''; seen = ''; servers = @(); webhook = ''; clash = '' }
+$settings = @{ ram = 4096; altRam = 2048; oneWindow = $false; gridSlots = @(1, 2, 3, 4); width = 1280; height = 720; jvm = ''; prelaunch = ''; gpu = $false; discord = $true; console = $false; farm = $false; clicker = $false; animation = $null; lang = ''; profile = ''; seen = ''; servers = @(); webhook = ''; clash = ''; color = '' }
 if (Test-Path -LiteralPath "$root\ram.txt") { $settings.ram = [int](Get-Content -LiteralPath "$root\ram.txt") }
 if (Test-Path -LiteralPath $settingsFile) {
     try {
@@ -134,6 +134,10 @@ if (Test-Path -LiteralPath $settingsFile) {
         foreach ($k in @($settings.Keys)) { if ($null -ne $saved.$k) { $settings[$k] = $saved.$k } }
     } catch { }
 }
+
+# Kolor przycisków, przełączników i oczu pantery: fiolet z logo albo dawna limonka z ustawień
+$lime = $settings.color -eq 'limonka'
+$accent = if ($lime) { '#C6D478' } else { '#A17CF3' }
 
 # 2.6 zapisywała limit 512 MB, za mały na serwery z wieloma graczami
 if ($settings.altRam -lt 1024) { $settings.altRam = 2048 }
@@ -1090,6 +1094,7 @@ using System.Windows.Forms;
 // Jedno okno na wszystkie konta. Gry zostają osobnymi oknami (mysz i klawiatura działają zwyczajnie),
 // tylko bez ramek i ustawione dokładnie na polach tego okna.
 public static class BpGrid {
+    public static Color Accent = Color.FromArgb(161, 124, 243);
     internal static volatile int[][] Wanted = new int[0][];
     internal static volatile string Note = "";
     internal static volatile bool CanAdd, Leaving;
@@ -1384,7 +1389,7 @@ class GridForm : Form {
         var o = PointToScreen(Point.Empty);
         // ramka wokół konta, na którym teraz grasz
         var on = tiles.FirstOrDefault(t => t.N == active);
-        if (on != null && tiles.Count > 1) { var r = on.Rect; r.Offset(-o.X, -o.Y); r.Inflate(S(2), S(2)); using (var b = new SolidBrush(Color.FromArgb(198, 212, 120))) g.FillRectangle(b, r); }
+        if (on != null && tiles.Count > 1) { var r = on.Rect; r.Offset(-o.X, -o.Y); r.Inflate(S(2), S(2)); using (var b = new SolidBrush(BpGrid.Accent)) g.FillRectangle(b, r); }
         using (var f = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
         {
         // pod grą jej obraz albo nick; gołe okno widać tylko w podglądzie i podczas przesuwania
@@ -1524,6 +1529,7 @@ function Update-Grid {
         Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing, System.Core, PresentationFramework, PresentationCore, WindowsBase, System.Xaml -TypeDefinition $gridCode
         [BpGrid]::Setup("$root\tlo", "Minecraft $($current.minecraft) | Black Panther Client | Multikonta", $ui.Play)
         [BpGrid]::T = [BpLang]::Get()
+        [BpGrid]::Accent = [Drawing.ColorTranslator]::FromHtml($accent)
         if ($settings.console) { [BpGrid]::Console([BpMulti]::Sender($multiDir), [BpMulti]::Reporter($multiDir)) }
         $script:grid = $true
     }
@@ -1620,7 +1626,7 @@ $script:pick = 0
 $slotTiles = @{}
 $tileStates = @{
     'loguje' = 'loguje się', '#F2A65A', 'Loguje się na ostatnie konto.'; 'menu' = 'w menu', '#D5DAE0', 'Jest w menu gry.'; 'laczy' = 'łączy się', '#F2A65A', 'Łączy się z serwerem.'
-    'serwer' = 'na serwerze', '#C6D478', 'Jest na serwerze'; 'swiat' = 'w świecie', '#C6D478', 'Jest w świecie.'; 'odrzucone' = 'odrzucone', '#E5736B', 'Nie weszło na serwer'
+    'serwer' = 'na serwerze', $accent, 'Jest na serwerze'; 'swiat' = 'w świecie', $accent, 'Jest w świecie.'; 'odrzucone' = 'odrzucone', '#E5736B', 'Nie weszło na serwer'
     'niezalogowane' = 'bez konta', '#F2A65A', 'Wybierz konto ikoną kont w menu gry.'
 }
 function Update-Tiles {
@@ -1648,7 +1654,7 @@ function Update-Tiles {
         $tile.FindName('number').Foreground = if ($on) { '#ECEEF1' } else { '#8C9198' }
         $tile.FindName('nick').Text = if ($nick) { $nick } elseif ($on) { "Konto $n" } else { 'Wolne' }
         $tile.FindName('nick').Foreground = if ($on) { '#ECEEF1' } else { '#8C9198' }
-        $tile.BorderBrush = if (-not $on) { '#26FFFFFF' } elseif ($state -in 'serwer', 'swiat') { '#80C6D478' } elseif ($state -eq 'odrzucone') { '#80E5736B' } else { '#4DFFFFFF' }
+        $tile.BorderBrush = if (-not $on) { '#26FFFFFF' } elseif ($state -in 'serwer', 'swiat') { "#80$($accent.Substring(1))" } elseif ($state -eq 'odrzucone') { '#80E5736B' } else { '#4DFFFFFF' }
         $tile.Background = if ($on) { '#D9101214' } else { '#59101214' }
         $tile.ToolTip = if ($on -and $detail) { "${tip}: $detail" } else { $tip }
     }
@@ -1742,7 +1748,7 @@ function Update-Slots {
     $ui.Play.Tag = if ($current.multi) { $null } else { 'claws' }
     if ($current.multi) {
         $ui.LoginState.Text = if ($slots.Count) { "Włączone konta: $(($slots.Keys | Sort-Object) -join ', ')" } else { 'Żadne konto nie jest włączone.' }
-        $ui.LoginState.Foreground = if ($slots.Count) { '#C6D478' } else { '#8C9198' }
+        $ui.LoginState.Foreground = if ($slots.Count) { $accent } else { '#8C9198' }
     }
     Update-Film
     Update-Grid
@@ -2376,7 +2382,7 @@ function New-Bars($title, $bars) {
         $column = New-Object Windows.Controls.StackPanel -Property @{ ToolTip = $b.tip; Background = 'Transparent' }
         $place = New-Object Windows.Controls.Border -Property @{ Height = 60 }
         $height = if ($b.value -gt 0) { [Math]::Max(3, 60 * $b.value / $max) } else { 2 }
-        $place.Child = New-Object Windows.Controls.Border -Property @{ Height = $height; VerticalAlignment = 'Bottom'; Margin = '2,0'; CornerRadius = '2,2,0,0'; Background = $(if ($b.value -gt 0) { '#C6D478' } else { '#26FFFFFF' }) }
+        $place.Child = New-Object Windows.Controls.Border -Property @{ Height = $height; VerticalAlignment = 'Bottom'; Margin = '2,0'; CornerRadius = '2,2,0,0'; Background = $(if ($b.value -gt 0) { $accent } else { '#26FFFFFF' }) }
         [void]$column.Children.Add($place)
         [void]$column.Children.Add((New-Object Windows.Controls.TextBlock -Property @{ Text = [string]$b.label; FontSize = 11; Foreground = '#8C9198'; HorizontalAlignment = 'Center'; Margin = '-6,4,-6,0' }))
         [void]$grid.Children.Add($column)
@@ -3108,7 +3114,7 @@ function Update-Risk {
     $ui.FarmPart.Visibility = & $show $settings.farm
     if ($script:grid) { if ($settings.console) { [BpGrid]::Console([BpMulti]::Sender($multiDir), [BpMulti]::Reporter($multiDir)) } else { [BpGrid]::Console($null, $null) } }
     $win.UpdateLayout()
-    foreach ($q in 'Play', 'Profiles', 'Mods', 'Shots', 'Console', 'Settings', 'Repair') { if ($ui["Nav$q"].IsChecked) { Move-Lamp $ui["Nav$q"] } }
+    foreach ($q in 'Play', 'Profiles', 'Mods', 'Shots', 'Skins', 'Console', 'Settings', 'Repair') { if ($ui["Nav$q"].IsChecked) { Move-Lamp $ui["Nav$q"] } }
 }
 
 # Instaluje mody z manifestu (URL) albo z folderu "mods" obok launchera i z mods.json.
@@ -3890,7 +3896,7 @@ function Install-Switcher {
 
 function Update-LoginPanel {
     $text, $color = switch (Get-SwitcherState) {
-        'on'      { 'Mod do logowania jest gotowy.', '#C6D478' }
+        'on'      { 'Mod do logowania jest gotowy.', $accent }
         'off'     { 'Mod do logowania jest wyłączony. Włączysz go w zakładce Mody.', '#F2A65A' }
         'missing' { 'Mod do logowania zainstaluje się po kliknięciu Graj.', '#8C9198' }
         'none'    { 'Ten profil działa bez konta.', '#F2A65A' }
@@ -3978,7 +3984,7 @@ $shell = Add-Type -Name Shell -Namespace BlackPanther -PassThru -MemberDefinitio
 [void]$shell::SetCurrentProcessExplicitAppUserModelID($appId)
 # Zaokrąglone rogi okna w Windows 11; w Windows 10 zostają proste
 $dwm = Add-Type -Name Dwm -Namespace BlackPanther -PassThru -MemberDefinition '[DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);'
-# Kolory z futra pantery: czerń #060708, grafit #101214, dym #8C9198, srebro #D5DAE0, oczy #C6D478
+# Kolory z futra pantery: czerń #060708, grafit #101214, dym #8C9198, srebro #D5DAE0, oczy #C6D478, po zmianie koloru na fioletowy #A17CF3
 $xaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Black Panther" Width="1260" Height="760" WindowStyle="None" Background="#060708" UseLayoutRounding="True"
@@ -4342,6 +4348,16 @@ $xaml = @'
         </DockPanel>
       </StackPanel>
     </DataTemplate>
+    <DataTemplate x:Key="SkinCard">
+      <StackPanel Width="148" Margin="0,0,14,18">
+        <Border Height="186" CornerRadius="5" BorderThickness="1" BorderBrush="#26FFFFFF" Background="#14FFFFFF"><ContentControl x:Name="view" Focusable="False" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+        <TextBlock x:Name="title" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,8,0,8"/>
+        <DockPanel>
+          <Button x:Name="remove" DockPanel.Dock="Right" Padding="9,6" FontSize="13" Content="&#x2715;" ToolTip="Usuń" Margin="6,0,0,0"/>
+          <Button x:Name="wear" Padding="10,6" FontSize="13" Content="Załóż"/>
+        </DockPanel>
+      </StackPanel>
+    </DataTemplate>
     <DataTemplate x:Key="BackupRow">
       <DockPanel Margin="0,0,12,12">
         <Button x:Name="pick" DockPanel.Dock="Right" Padding="12,6" FontSize="13" Content="Przywróć" Margin="12,0,0,0"/>
@@ -4456,6 +4472,7 @@ $xaml = @'
             <RadioButton x:Name="NavProfiles" Style="{StaticResource Nav}" Tag="top" Content="Profile"/>
             <RadioButton x:Name="NavMods" Style="{StaticResource Nav}" Tag="top" Content="Mody"/>
             <RadioButton x:Name="NavShots" Style="{StaticResource Nav}" Tag="top" Content="Zrzuty"/>
+            <RadioButton x:Name="NavSkins" Style="{StaticResource Nav}" Tag="top" Content="Skiny"/>
             <RadioButton x:Name="NavConsole" Style="{StaticResource Nav}" Tag="top" Content="Konsola"/>
             <RadioButton x:Name="NavSettings" Style="{StaticResource Nav}" Tag="top" Content="Ustawienia"/>
             <RadioButton x:Name="NavRepair" Style="{StaticResource Nav}" Tag="top" Content="Naprawa"/>
@@ -4619,6 +4636,20 @@ $xaml = @'
             </StackPanel></ScrollViewer>
           </DockPanel>
 
+          <DockPanel x:Name="PageSkins" Visibility="Collapsed">
+            <StackPanel DockPanel.Dock="Top" Margin="0,0,8,14">
+              <TextBlock Text="Skiny" FontWeight="SemiBold" FontSize="24"/>
+              <TextBlock Text="Zapisz tu swoje skiny. Wybrany założy sama gra, na koncie, na którym w niej jesteś." FontSize="14" Foreground="#8C9198" TextWrapping="Wrap"/>
+              <DockPanel Margin="0,14,0,0">
+                <Button x:Name="SkinFile" DockPanel.Dock="Right" Content="Dodaj z pliku" Margin="10,0,0,0"/>
+                <Button x:Name="SkinAdd" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Zapisz skin gracza" Margin="10,0,0,0"/>
+                <TextBox x:Name="SkinNick" MaxLength="16" Tag="Nick gracza"/>
+              </DockPanel>
+              <TextBlock x:Name="SkinNote" FontSize="14" Foreground="#C6D478" TextWrapping="Wrap" Margin="0,10,0,0" Visibility="Collapsed"/>
+            </StackPanel>
+            <ScrollViewer x:Name="SkinScroll" VerticalScrollBarVisibility="Auto"><WrapPanel x:Name="SkinList"/></ScrollViewer>
+          </DockPanel>
+
           <DockPanel x:Name="PageSettings" Visibility="Collapsed">
             <DockPanel DockPanel.Dock="Bottom" Margin="0,14,0,0" LastChildFill="False">
               <Button x:Name="Save" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Zapisz ustawienia"/>
@@ -4648,6 +4679,8 @@ $xaml = @'
             </DockPanel>
             <TextBlock Text="Język launchera i gry" Margin="0,14,0,6"/>
             <ComboBox x:Name="Lang" Width="230" HorizontalAlignment="Left"/>
+            <TextBlock Text="Kolor launchera" Margin="0,14,0,6"/>
+            <ComboBox x:Name="Color" Width="230" HorizontalAlignment="Left"/>
             <TextBlock Text="Argumenty JVM" Margin="0,14,0,6"/>
             <TextBox x:Name="Jvm"/>
             <TextBlock Text="Komenda przed uruchomieniem" Margin="0,14,0,6"/>
@@ -4782,10 +4815,19 @@ $xaml = @'
         </DockPanel>
       </Border>
     </Grid>
+    <!-- maska składana z płytek przy starcie -->
+    <Grid x:Name="Mask" Background="#060708" IsHitTestVisible="False" Visibility="Collapsed" RenderTransformOrigin="0.5,0.47">
+      <Grid.RenderTransform><ScaleTransform x:Name="MaskZoom"/></Grid.RenderTransform>
+      <Viewbox Width="330" Height="330"><Canvas x:Name="MaskPlates" Width="512" Height="512">
+        <Canvas.Resources><LinearGradientBrush x:Key="plate" MappingMode="Absolute" StartPoint="0,60" EndPoint="0,460"><GradientStop Color="#9A72F0" Offset="0"/><GradientStop Color="#7A4FD6" Offset="0.45"/><GradientStop Color="#43248A" Offset="1"/></LinearGradientBrush></Canvas.Resources>
+        <Path x:Name="MaskEyes" Opacity="0" Fill="#F3ECFF" Data="M140 222 L196 246 L226 284 L182 276 L154 254 Z M372 222 L316 246 L286 284 L330 276 L358 254 Z"><Path.Effect><DropShadowEffect Color="#A783FF" BlurRadius="46" ShadowDepth="0"/></Path.Effect></Path>
+      </Canvas></Viewbox>
+    </Grid>
   </Grid>
 </Window>
 '@
 
+if (-not $lime) { $xaml = $xaml.Replace('C6D478', 'A17CF3').Replace('E2EBA6', 'CDB9FF').Replace('B9C862', '8A60E6') }
 try { $win = [Windows.Markup.XamlReader]::Parse($xaml) }
 catch { [Windows.MessageBox]::Show($_.Exception.Message, 'Black Panther') | Out-Null; exit 1 }
 [BpLang]::Attach($win)
@@ -4794,6 +4836,7 @@ foreach ($m in [regex]::Matches($xaml, 'x:Name="([A-Z][a-z]\w*)"')) { $n = $m.Gr
 
 # Obrazy, czcionka i film leżą w folderze "tlo". Bez nich (świeża aktualizacja) okno jest po prostu czarne.
 $art = "$root\tlo"
+$eyeColor = if ($lime -or -not (Test-Path -LiteralPath "$art\pantera-fiolet.jpg")) { '' } else { '-fiolet' }
 function Get-Picture($path) {
     # OnLoad nie blokuje pliku, więc aktualizacja może go podmienić
     $image = New-Object Windows.Media.Imaging.BitmapImage
@@ -4805,8 +4848,8 @@ $win.FontFamily = if (Test-Path -LiteralPath "$art\ChakraPetch-Medium.ttf") {
 } else { New-Object Windows.Media.FontFamily 'Bahnschrift, Segoe UI' }
 if (Test-Path -LiteralPath "$art\ikona-fiolet.ico") { $win.Icon = Get-Picture "$art\ikona-fiolet.ico" }
 if (Test-Path -LiteralPath "$art\logo.png") { $ui.Logo.Source = $ui.DialogLogo.Source = $ui.ToastLogo.Source = Get-Picture "$art\logo.png" }
-if (Test-Path -LiteralPath "$art\pantera.jpg") {
-    $ui.Hero.Background = New-Object Windows.Media.ImageBrush (Get-Picture "$art\pantera.jpg") -Property @{ Stretch = 'UniformToFill' }
+if (Test-Path -LiteralPath "$art\pantera$eyeColor.jpg") {
+    $ui.Hero.Background = New-Object Windows.Media.ImageBrush (Get-Picture "$art\pantera$eyeColor.jpg") -Property @{ Stretch = 'UniformToFill' }
 }
 # Animowane tło wyłącza przycisk kamery; dopóki gracz go nie kliknie, decyduje ustawienie animacji w Windows
 $script:motion = if ($null -ne $settings.animation) { [bool]$settings.animation } else { [Windows.SystemParameters]::ClientAreaAnimation }
@@ -4824,10 +4867,10 @@ function Disable-Eyes {
 }
 function Initialize-Eyes {
     if ($script:eyeFrames.Count) { $script:eyes = $true; return }
-    foreach ($file in 'oczy.jpg', 'mrok.png', 'pantera.jpg') { if (-not (Test-Path -LiteralPath "$art\$file")) { return } }
+    foreach ($file in "oczy$eyeColor.jpg", 'mrok.png', "pantera$eyeColor.jpg") { if (-not (Test-Path -LiteralPath "$art\$file")) { return } }
     try {
         $ui.EyesDark.Source = Get-Picture "$art\mrok.png"
-        $sheet = Get-Picture "$art\oczy.jpg"
+        $sheet = Get-Picture "$art\oczy$eyeColor.jpg"
         $all = foreach ($k in 0..47) {
             $image = New-Object Windows.Controls.Image -Property @{ Width = 510; Height = 220; Opacity = [int](-not $k) }
             $image.Source = New-Object Windows.Media.Imaging.CroppedBitmap $sheet, (New-Object Windows.Int32Rect (510 * ($k % 8)), (220 * [Math]::Floor($k / 8)), 510, 220)
@@ -4903,6 +4946,7 @@ function Move-Lamp($nav) {
     Start-Glide $script:lamp.place ([Windows.Media.TranslateTransform]::XProperty) $null $x $seconds
 }
 $fade = [Windows.UIElement]::OpacityProperty
+$moveX = [Windows.Media.TranslateTransform]::XProperty; $moveY = [Windows.Media.TranslateTransform]::YProperty
 # Prowadzi oczy przez klatki: pary czas, numer klatki. Każda klatka przykrywa poprzednią, więc wystarczy ją łagodnie odsłonić albo schować.
 function Move-Frames([double[]]$path) {
     foreach ($k in 1..($script:eyeFrames.Count - 1)) {
@@ -4921,13 +4965,51 @@ function Move-Frames([double[]]$path) {
     }
     $script:frame = $path[-1]
 }
+# Maska z logo: płytki zlatują się z boków, zapalają się oczy, a potem widać już panterę
+$maskPlates = @(
+    'M110 78 L152 108 L172 172 L222 206 L246 262 L204 232 L138 198 L122 236 L106 206 Z'
+    'M402 78 L360 108 L340 172 L290 206 L266 262 L308 232 L374 198 L390 236 L406 206 Z'
+    'M108 238 L136 268 L174 294 L226 302 L210 326 L166 322 L182 356 L142 342 L114 300 Z'
+    'M404 238 L376 268 L338 294 L286 302 L302 326 L346 322 L330 356 L370 342 L398 300 Z'
+    'M132 354 L186 372 L192 424 L158 400 Z'
+    'M380 354 L326 372 L320 424 L354 400 Z'
+    'M204 340 L226 344 L249 366 L249 398 L228 390 L212 442 L198 392 Z'
+    'M308 340 L286 344 L263 366 L263 398 L284 390 L300 442 L314 392 Z'
+    'M256 98 L216 116 L168 112 L186 164 L236 198 L256 240 L276 198 L326 164 L344 112 L296 116 Z'
+    'M256 414 L234 404 L226 440 L256 458 L286 440 L278 404 Z'
+    'M256 258 L240 290 L226 328 L256 354 L286 328 L272 290 Z'
+)
+function Start-Mask {
+    $ui.Mask.Visibility = 'Visible'
+    $n = 0
+    foreach ($data in $maskPlates) {
+        $plate = New-Object Windows.Shapes.Path -Property @{ Data = [Windows.Media.Geometry]::Parse($data); Fill = $ui.MaskPlates.FindResource('plate') }
+        $box = $plate.Data.Bounds
+        $move = New-Object Windows.Media.TranslateTransform
+        $plate.RenderTransform = $move
+        # pary płytek po obu stronach lecą razem
+        $delay = 0.05 + 0.09 * [Math]::Floor($n / 2)
+        Start-Glide $move $moveX (1.3 * ($box.X + $box.Width / 2 - 256)) 0 0.55 $delay
+        Start-Glide $move $moveY (1.3 * ($box.Y + $box.Height / 2 - 262)) 0 0.55 $delay
+        Start-Glide $plate $fade 0 1 0.35 $delay
+        $ui.MaskPlates.Children.Insert($n, $plate)
+        $n++
+    }
+    Start-Motion $ui.MaskEyes $fade (0, 0, 0.8, 0, 0.92, 1, 1.0, 0.35, 1.12, 1)
+    Start-Motion $ui.Mask $fade (0, 1, 1.35, 1, 1.7, 0)
+    foreach ($p in [Windows.Media.ScaleTransform]::ScaleXProperty, [Windows.Media.ScaleTransform]::ScaleYProperty) { Start-Motion $ui.MaskZoom $p (0, 1, 1.3, 1.03, 1.7, 1.3) }
+    $script:maskTimer = New-Object Windows.Threading.DispatcherTimer -Property @{ Interval = [TimeSpan]::FromSeconds(2.5) }
+    $script:maskTimer.Add_Tick({ $script:maskTimer.Stop(); $ui.Mask.Visibility = 'Collapsed'; $ui.MaskPlates.Children.Clear() })
+    $script:maskTimer.Start()
+}
 function Start-Intro {
     if (-not $script:eyes) { return }
+    Start-Mask
     $ui.Eyes.Visibility = 'Visible'
-    # powolne otwarcie, chwila spojrzenia, mrugnięcie; potem na futro pada światło
-    Move-Frames (0, 0, 0.4, 0, 1.5, 19, 1.9, 19, 1.99, 1, 2.05, 1, 2.3, 19)
-    Start-Motion $ui.EyesGlow $fade (0, 0, 0.5, 0, 1.5, 0.5, 1.9, 0.5, 1.99, 0, 2.05, 0, 2.3, 0.5)
-    Start-Motion $ui.EyesDark $fade (0, 1, 1.5, 1, 2.6, 0) -release
+    # powolne otwarcie, a potem na futro pada światło
+    Move-Frames (0, 0, 1.35, 0, 2.2, 19)
+    Start-Motion $ui.EyesGlow $fade (0, 0, 1.4, 0, 2.2, 0.5)
+    Start-Motion $ui.EyesDark $fade (0, 1, 1.9, 1, 2.8, 0) -release
     foreach ($part in 'TitleBar', 'Body', 'Bottom') { Start-Motion $ui[$part] $fade (0, 0, 1.9, 0, 2.5, 1) -release }
     Start-Motion $ui.Eyes $fade (0, 1, 2.7, 1, 3.5, 0)
 }
@@ -4970,7 +5052,6 @@ function Start-Sway($target, $property, [double]$size, [double]$seconds) {
     }
     $target.BeginAnimation($property, $motion)
 }
-$moveX = [Windows.Media.TranslateTransform]::XProperty; $moveY = [Windows.Media.TranslateTransform]::YProperty
 $script:sway = $false
 function Set-Sway([bool]$on) {
     if ($on -eq $script:sway) { return }
@@ -4997,9 +5078,9 @@ $ui.Film.Add_MediaOpened({
 $ui.Film.Add_MediaEnded({ $ui.Film.Position = [TimeSpan]::FromMilliseconds(1); $ui.Film.Play() })
 $ui.Film.Add_MediaFailed({ $ui.Film.Visibility = 'Collapsed' })
 function Start-Film {
-    if (-not (Test-Path -LiteralPath "$art\pantera.mp4")) { return }
+    if (-not (Test-Path -LiteralPath "$art\pantera$eyeColor.mp4")) { return }
     $script:film = $true
-    if (-not $ui.Film.Source) { $ui.Film.Source = [Uri]"$art\pantera.mp4" }
+    if (-not $ui.Film.Source) { $ui.Film.Source = [Uri]"$art\pantera$eyeColor.mp4" }
     $ui.Film.Play()
     if ($script:filmOpen) { Start-Motion $ui.Film $fade (0.8, 1) }
 }
@@ -5037,8 +5118,8 @@ $win.Add_SourceInitialized({
     try { [BpShell]::Window($handle, $appId, "`"$exe`"", 'Black Panther', "$iconFile,0") } catch { }
 })
 # Pantera na pasku nowego profilu: wycinek z oczami
-if (Test-Path -LiteralPath "$art\pantera.jpg") {
-    $ui.Banner.Background = New-Object Windows.Media.ImageBrush (Get-Picture "$art\pantera.jpg") -Property @{ Stretch = 'UniformToFill'; Viewbox = '0.3,0.3,0.6,0.32'; AlignmentY = 'Center' }
+if (Test-Path -LiteralPath "$art\pantera$eyeColor.jpg") {
+    $ui.Banner.Background = New-Object Windows.Media.ImageBrush (Get-Picture "$art\pantera$eyeColor.jpg") -Property @{ Stretch = 'UniformToFill'; Viewbox = '0.3,0.3,0.6,0.32'; AlignmentY = 'Center' }
 }
 $ui.Width.Text = "$($settings.width)"; $ui.Height.Text = "$($settings.height)"
 $ui.Webhook.Text = $settings.webhook; $ui.Jvm.Text = $settings.jvm; $ui.PreLaunch.Text = $settings.prelaunch
@@ -5055,6 +5136,7 @@ $ui.OneWindow.Add_Click({ $ui.GridPick.Visibility = if ($ui.OneWindow.IsChecked)
 $ui.GridPick.Visibility = if ($settings.oneWindow) { 'Visible' } else { 'Collapsed' }
 $ui.Discord.IsChecked = [bool]$settings.discord
 foreach ($l in $languages.Keys) { [void]$ui.Lang.Items.Add((New-Object Windows.Controls.ComboBoxItem -Property @{ Content = $languages[$l]; Tag = $l; IsSelected = $l -eq $settings.lang })) }
+foreach ($c in @('', 'Fioletowy'), @('limonka', 'Limonkowy')) { [void]$ui.Color.Items.Add((New-Object Windows.Controls.ComboBoxItem -Property @{ Content = $c[1]; Tag = $c[0]; IsSelected = $lime -eq [bool]$c[0] })) }
 if ($cfg.discordId -notmatch '^\d{15,22}$') { $ui.Discord.Visibility = 'Collapsed' }
 
 # Uruchamia akcję i pokazuje błąd w okienku
@@ -5088,9 +5170,9 @@ function Update-ServerRow($row) {
     $title.Text = $server.name
     $title.Foreground = if ($state -and -not $state.on) { '#8C9198' } else { '#ECEEF1' }
     $row.FindName('ping').Text = if ($state.on -and -not ($script:join -and $script:join.address -eq $server.address)) { "$($state.ms) ms" } else { '' }
-    $row.FindName('dot').Fill = if ($state.on) { '#C6D478' } else { '#6B7178' }
+    $row.FindName('dot').Fill = if ($state.on) { $accent } else { '#6B7178' }
     $row.Tag = if ($script:join -and $script:join.address -eq $server.address) { 'join' } else { $null }
-    $side.Foreground = if ($row.Tag) { '#C6D478' } elseif ($row.IsMouseOver) { '#FFFFFF' } else { '#B4BAC1' }
+    $side.Foreground = if ($row.Tag) { $accent } elseif ($row.IsMouseOver) { '#FFFFFF' } else { '#B4BAC1' }
     $side.Text = if ($row.Tag) { 'Łączę...' } elseif ($row.IsMouseOver) { "Dołącz $([char]0x2192)" }
         elseif (-not $state) { '...' } elseif (-not $state.on) { 'nie działa' } elseif ($state.players -eq 1) { '1 gracz' } else { "$($state.players) graczy" }
 }
@@ -5240,7 +5322,7 @@ function Show-Page($name) {
     $new = $ui["Page$name"].Visibility -ne 'Visible'
     $opened = $name -ne 'Play' -and $ui.Sheet.Visibility -ne 'Visible'
     $ui.Shade.Visibility = $ui.Sheet.Visibility = if ($name -eq 'Play') { 'Collapsed' } else { 'Visible' }
-    foreach ($p in 'Play', 'Profiles', 'New', 'Mods', 'Shots', 'Console', 'Settings', 'Repair') { $ui["Page$p"].Visibility = if ($p -eq $name) { 'Visible' } else { 'Collapsed' } }
+    foreach ($p in 'Play', 'Profiles', 'New', 'Mods', 'Shots', 'Skins', 'Console', 'Settings', 'Repair') { $ui["Page$p"].Visibility = if ($p -eq $name) { 'Visible' } else { 'Collapsed' } }
     $nav = if ($name -eq 'New') { 'Profiles' } else { $name }
     $ui["Nav$nav"].IsChecked = $true
     Move-Lamp $ui["Nav$nav"]
@@ -5253,7 +5335,7 @@ function Show-Page($name) {
 }
 
 # Podpowiedź w pustym polu wyszukiwania
-foreach ($box in $ui.PackQuery, $ui.ModQuery) {
+foreach ($box in $ui.PackQuery, $ui.ModQuery, $ui.SkinNick) {
     $hint = New-Object Windows.Controls.TextBlock -Property @{ FontFamily = $win.FontFamily; FontSize = 15; Text = [BpLang]::T($box.Tag); Foreground = '#8C9198'; Margin = '2,0,0,0' }
     $brush = New-Object Windows.Media.VisualBrush $hint -Property @{ Stretch = 'None'; AlignmentX = 'Left' }
     $box.Tag = $brush
@@ -5367,7 +5449,7 @@ function Update-ProfileList {
         $main.Tag = $folder.Tag = $export.Tag = $remove.Tag = $share.Tag = $p
         if ($p.id -eq $current.id) {
             $main.Content = 'Wybrany'; $main.IsEnabled = $false
-            $row.BorderBrush = '#C6D478'
+            $row.BorderBrush = $accent
         } else { $main.Content = 'Wybierz' }
         if ($p.builtIn) { $remove.Visibility = 'Collapsed' }
         if ($p.multi) { $export.Visibility = $share.Visibility = 'Collapsed' }
@@ -5762,7 +5844,7 @@ function Show-ModList {
         if ($builtIn -and -not $item.icon) { $row.FindName('icon').Source = $ui.Logo.Source } else { Set-RowIcon $row $item.icon $item.title }
         $main = $row.FindName('main'); $remove = $row.FindName('remove'); $toggle = $row.FindName('toggle')
         if ($item.new) {
-            $row.FindName('number').Foreground = '#C6D478'
+            $row.FindName('number').Foreground = $accent
             $main.Content = 'Aktualizuj'; $main.Tag = $item.sum
             $main.Add_Click({ param($sender) Invoke-Safe { Update-UserMods @($sender.Tag); Update-ModList } })
         } else { $main.Visibility = 'Collapsed' }
@@ -5826,7 +5908,7 @@ function Show-PackList {
         Set-RowIcon $row $item.info.icon $item.title
         $main = $row.FindName('main'); $remove = $row.FindName('remove'); $toggle = $row.FindName('toggle')
         if ($item.new) {
-            $row.FindName('number').Foreground = '#C6D478'
+            $row.FindName('number').Foreground = $accent
             $main.Content = 'Aktualizuj'; $main.Tag = $item.sum
             $main.Add_Click({ param($sender) Invoke-Safe { Update-UserPacks $addKind @($sender.Tag); Update-ModList } })
         } else { $main.Visibility = 'Collapsed' }
@@ -6170,6 +6252,126 @@ function Show-Shots([switch]$more) {
     }
 }
 
+# ---------------------------------------------------------------- skiny
+# Zapisane skiny to pliki w folderze "skiny": nazwa.png, a z wąskimi rękami nazwa.slim.png.
+# Launcher nie zna logowania gracza, więc wybrany skin zostawia w folderze gry, a zakłada go mod klienta.
+$skinDir = "$root\skiny"
+# Z pamięci, nie ze ścieżki: Windows pamięta obraz po ścieżce i pod tą samą nazwą pokazałby stary skin
+function Read-Skin([byte[]]$data) {
+    $image = New-Object Windows.Media.Imaging.BitmapImage
+    try { $image.BeginInit(); $image.CacheOption = 'OnLoad'; $image.StreamSource = New-Object IO.MemoryStream (, $data); $image.EndInit() } catch { throw 'To nie jest skin. Plik musi mieć 64 na 64 piksele.' }
+    return $image
+}
+function Test-SlimSkin([byte[]]$data) {
+    $image = Read-Skin $data
+    if ($image.PixelWidth -ne 64 -or $image.PixelHeight -notin 64, 32) { throw 'To nie jest skin. Plik musi mieć 64 na 64 piksele.' }
+    if ($image.PixelHeight -eq 32) { return $false }
+    # przy wąskich rękach czwarta kolumna ręki jest pusta
+    $pixel = New-Object byte[] 4
+    (New-Object Windows.Media.Imaging.FormatConvertedBitmap $image, ([Windows.Media.PixelFormats]::Bgra32), $null, 0).CopyPixels((New-Object Windows.Int32Rect 54, 20, 1, 1), $pixel, 4, 0)
+    return $pixel[3] -eq 0
+}
+# Postać od przodu, złożona z kawałków obrazu skina
+function New-SkinView($path, [bool]$slim, $size = 5) {
+    $image = Read-Skin ([IO.File]::ReadAllBytes($path))
+    $old = $image.PixelHeight -eq 32
+    $arm = if ($slim) { 3 } else { 4 }
+    # x i y na obrazie, szerokość, wysokość, miejsce na podglądzie, odbicie
+    $parts = @(@(4, 20, 4, 12, 4, 20), @(20, 20, 8, 12, 4, 8), @(44, 20, $arm, 12, (4 - $arm), 8), @(8, 8, 8, 8, 4, 0))
+    $parts += if ($old) { @(4, 20, 4, 12, 8, 20, 1), @(44, 20, 4, 12, 12, 8, 1) } else {
+        @(20, 52, 4, 12, 8, 20), @(36, 52, $arm, 12, 12, 8), @(4, 36, 4, 12, 4, 20), @(4, 52, 4, 12, 8, 20), @(20, 36, 8, 12, 4, 8), @(44, 36, $arm, 12, (4 - $arm), 8), @(52, 52, $arm, 12, 12, 8)
+    }
+    $parts += , @(40, 8, 8, 8, 4, 0)
+    $view = New-Object Windows.Controls.Canvas -Property @{ Width = 16 * $size; Height = 32 * $size }
+    foreach ($p in $parts) {
+        $piece = New-Object Windows.Controls.Image -Property @{ Width = $p[2] * $size; Height = $p[3] * $size; Stretch = 'Fill' }
+        $piece.Source = New-Object Windows.Media.Imaging.CroppedBitmap $image, (New-Object Windows.Int32Rect $p[0], $p[1], $p[2], $p[3])
+        [Windows.Media.RenderOptions]::SetBitmapScalingMode($piece, 'NearestNeighbor')
+        if ($p.Count -gt 6) { $piece.RenderTransformOrigin = '0.5,0.5'; $piece.RenderTransform = New-Object Windows.Media.ScaleTransform -1, 1 }
+        [Windows.Controls.Canvas]::SetLeft($piece, $p[4] * $size); [Windows.Controls.Canvas]::SetTop($piece, $p[5] * $size)
+        [void]$view.Children.Add($piece)
+    }
+    return $view
+}
+function Get-SkinName($path) { [IO.Path]::GetFileName($path) -replace '(\.slim)?\.png$', '' }
+function Get-SkinFiles { if (Test-Path -LiteralPath $skinDir) { Get-ChildItem -LiteralPath $skinDir -Filter *.png -File | Sort-Object CreationTime -Descending } }
+function Save-Skin([byte[]]$data, $name) {
+    [void][IO.Directory]::CreateDirectory($skinDir)
+    $end = if (Test-SlimSkin $data) { '.slim.png' } else { '.png' }
+    $name = ($name -replace '[^\p{L}\p{N} _\-]', '').Trim()
+    if (-not $name) { $name = 'Skin' }
+    if ($name.Length -gt 40) { $name = $name.Substring(0, 40) }
+    $used = @(Get-SkinFiles | ForEach-Object { Get-SkinName $_.FullName })
+    $free = $name
+    for ($n = 2; $used -contains $free; $n++) { $free = "$name $n" }
+    [IO.File]::WriteAllBytes("$skinDir\$free$end", $data)
+}
+# Publiczny skin dowolnego gracza prosto od Mojang
+function Add-PlayerSkin($nick) {
+    if ($nick -notmatch '^[A-Za-z0-9_]{2,16}\z') { throw 'Wpisz nick gracza.' }
+    $ui.SkinAdd.IsEnabled = $false
+    try {
+        Set-Status "Szukam skina gracza $nick..."
+        $player = try { Invoke-Web "https://api.mojang.com/users/profiles/minecraft/$nick" } catch { if ($_.Exception.Message -notmatch ' 404\.$') { throw }; $null }
+        if (-not $player.id) { throw "Nie ma konta $nick." }
+        $profile = Invoke-Web "https://sessionserver.mojang.com/session/minecraft/profile/$($player.id)"
+        $value = @($profile.properties | Where-Object { $_.name -eq 'textures' })[0].value
+        $skin = ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($value)) | ConvertFrom-Json).textures.SKIN
+        if ($skin.url -notmatch '^https?://textures\.minecraft\.net/texture/[0-9a-f]+\z') { throw "Gracz $nick ma zwykły skin z gry." }
+        $task = $web.GetByteArrayAsync($skin.url -replace '^http:', 'https:')
+        Wait-Until { $task.IsCompleted }
+        if ($task.Status -ne 'RanToCompletion') { throw 'Nie udało się pobrać skina. Spróbuj ponownie.' }
+        Save-Skin $task.Result ([string]$player.name)
+        $ui.SkinNick.Text = ''
+        Show-Skins
+        Set-Done "Zapisano skin gracza $($player.name)."
+    } finally { $ui.SkinAdd.IsEnabled = $true }
+}
+function Set-Skin($path) {
+    if ($current.multi) { throw 'Skin zmienisz na zwykłym profilu, nie na multikontach.' }
+    if (-not $current.client) { throw 'Skin zakłada mod Black Panther Client, a ten profil go nie ma. Wybierz inny profil.' }
+    $config = "$game\config"
+    [void][IO.Directory]::CreateDirectory($config)
+    Remove-Item -LiteralPath "$config\blackpanther-skin-wynik.json", "$config\blackpanther-skin.json" -ErrorAction SilentlyContinue
+    [IO.File]::Copy($path, "$config\blackpanther-skin.png", $true)
+    [IO.File]::WriteAllText("$config\blackpanther-skin.json", (@{ slim = $path -like '*.slim.png'; name = (Get-SkinName $path) } | ConvertTo-Json), $utf8)
+    Update-SkinNote
+}
+function Update-SkinNote {
+    $text = ''
+    try {
+        $config = "$game\config"
+        if (Test-Path -LiteralPath "$config\blackpanther-skin.json") {
+            $text = "Skin $(([IO.File]::ReadAllText("$config\blackpanther-skin.json") | ConvertFrom-Json).name) założy się, gdy wejdziesz do gry na swoim koncie."
+        } elseif (Test-Path -LiteralPath "$config\blackpanther-skin-wynik.json") {
+            $answer = [IO.File]::ReadAllText("$config\blackpanther-skin-wynik.json") | ConvertFrom-Json
+            $text = if ($answer.ok) { "Skin zmieniony na koncie $($answer.nick)." } else { "Nie udało się zmienić skina na koncie $($answer.nick). Spróbuj ponownie." }
+        }
+    } catch { }
+    if ($ui.SkinNote.Text -ne $text) { $ui.SkinNote.Text = $text }
+    $ui.SkinNote.Visibility = if ($text) { 'Visible' } else { 'Collapsed' }
+}
+function Show-Skins {
+    Update-SkinNote
+    $ui.SkinList.Children.Clear()
+    $files = @(Get-SkinFiles)
+    if (-not $files) { Add-Message $ui.SkinList 'Nie masz jeszcze zapisanych skinów. Wpisz swój nick, żeby zapisać obecny.'; return }
+    foreach ($file in $files) {
+        $card = New-Row 'SkinCard'
+        $card.FindName('title').Text = Get-SkinName $file.FullName
+        try { $card.FindName('view').Content = New-SkinView $file.FullName ($file.Name -like '*.slim.png') } catch { continue }
+        $wear = $card.FindName('wear'); $remove = $card.FindName('remove')
+        $wear.Tag = $remove.Tag = $file.FullName
+        $wear.Add_Click({ param($sender) Invoke-Safe { Set-Skin $sender.Tag } })
+        $remove.Add_Click({ param($sender) Invoke-Safe {
+            if (-not (Confirm-Action "Usunąć skin $(Get-SkinName $sender.Tag)?" 'Usuń')) { return }
+            Remove-Item -LiteralPath $sender.Tag
+            Show-Skins
+        } })
+        [void]$ui.SkinList.Children.Add($card)
+    }
+}
+
 # ---------------------------------------------------------------- zdarzenia
 $ui.TitleBar.Add_MouseLeftButtonDown({ $win.DragMove() })
 $ui.Min.Add_Click({ $win.WindowState = 'Minimized' })
@@ -6189,6 +6391,15 @@ $ui.NavPlay.Add_Click({ Show-Page 'Play' })
 $ui.NavSettings.Add_Click({ Show-Page 'Settings'; Show-Fps })
 $ui.NavRepair.Add_Click({ Show-Page 'Repair' })
 $ui.NavShots.Add_Click({ Show-Page 'Shots'; Invoke-Safe { Show-Shots } })
+$ui.NavSkins.Add_Click({ Show-Page 'Skins'; Invoke-Safe { Show-Skins } })
+$ui.SkinAdd.Add_Click({ Invoke-Safe { Add-PlayerSkin $ui.SkinNick.Text.Trim() } })
+$ui.SkinNick.Add_KeyDown({ param($sender, $e) if ($e.Key -eq 'Return' -and $ui.SkinAdd.IsEnabled) { $e.Handled = $true; Invoke-Safe { Add-PlayerSkin $ui.SkinNick.Text.Trim() } } })
+$ui.SkinFile.Add_Click({ Invoke-Safe {
+    $dialog = New-Object Windows.Forms.OpenFileDialog -Property @{ Title = [BpLang]::T('Wybierz skin'); Filter = 'Skin (*.png)|*.png'; Multiselect = $true }
+    if ($dialog.ShowDialog() -ne 'OK') { return }
+    foreach ($file in $dialog.FileNames) { Save-Skin ([IO.File]::ReadAllBytes($file)) ([IO.Path]::GetFileNameWithoutExtension($file)) }
+    Show-Skins
+} })
 $ui.MoreShots.Add_Click({ Invoke-Safe { Show-Shots -more } })
 $ui.OpenShots.Add_Click({ Invoke-Safe {
     # przy multikontach folder konta, z którego jest najnowszy zrzut
@@ -6386,6 +6597,16 @@ $ui.Lang.Add_SelectionChanged({ Invoke-Safe {
     Start-Process "$root\Black Panther.exe" -WorkingDirectory $root
     $win.Close()
 } })
+# kolory też są ustalane przy budowaniu okna
+$ui.Color.Add_SelectionChanged({ Invoke-Safe {
+    $new = [string]$ui.Color.SelectedItem.Tag
+    if ([bool]$new -eq $lime) { return }
+    if ($script:busy) { $ui.Color.SelectedItem = @($ui.Color.Items | Where-Object { [bool]$_.Tag -eq $lime })[0]; throw 'Poczekaj, aż launcher skończy.' }
+    $settings.color = $new
+    Write-Settings
+    Start-Process "$root\Black Panther.exe" -WorkingDirectory $root
+    $win.Close()
+} })
 $ui.FarmStart.Add_Click({ Invoke-Safe { Send-Farm $false } })
 $ui.FarmStop.Add_Click({ Invoke-Safe { Send-Farm $true } })
 $ui.FarmPlant.Add_KeyDown({ param($sender, $e) if ($e.Key -eq 'Return') { $e.Handled = $true; Invoke-Safe { Send-Farm $false } } })
@@ -6457,6 +6678,7 @@ $slotTimer.Add_Tick({
     if (-not $script:closed) { Update-Drops }
     if ($ui.PageConsole.Visibility -eq 'Visible' -and $script:historyAt -ne [BpMulti]::HistoryTime($multiDir)) { Show-History }
     if ($ui.PageConsole.Visibility -eq 'Visible') { Show-Farm }
+    if ($ui.PageSkins.Visibility -eq 'Visible') { Update-SkinNote }
     if ($script:consoleWatch) {
         $note = [BpMulti]::Report($multiDir)
         if ($note) { $ui.ConsoleNote.Text = $note }
@@ -6473,11 +6695,11 @@ $serverTimer.Start()
 
 $win.Add_Loaded({
     $win.FindResource('Still').RenderAtScale = [Windows.PresentationSource]::FromVisual($win).CompositionTarget.TransformToDevice.M11
-    foreach ($p in 'Play', 'Profiles', 'Mods', 'Shots', 'Console', 'Settings', 'Repair') {
-        $ui["Nav$p"].Add_SizeChanged({ foreach ($q in 'Play', 'Profiles', 'Mods', 'Shots', 'Console', 'Settings', 'Repair') { if ($ui["Nav$q"].IsChecked) { Move-Lamp $ui["Nav$q"] } } })
+    foreach ($p in 'Play', 'Profiles', 'Mods', 'Shots', 'Skins', 'Console', 'Settings', 'Repair') {
+        $ui["Nav$p"].Add_SizeChanged({ foreach ($q in 'Play', 'Profiles', 'Mods', 'Shots', 'Skins', 'Console', 'Settings', 'Repair') { if ($ui["Nav$q"].IsChecked) { Move-Lamp $ui["Nav$q"] } } })
         if ($ui["Nav$p"].IsChecked) { Move-Lamp $ui["Nav$p"] }
     }
-    try { Start-Intro } catch { Disable-Eyes }
+    try { Start-Intro } catch { $ui.Mask.Visibility = 'Collapsed'; Disable-Eyes }
     Update-Film
 })
 $win.Add_ContentRendered({

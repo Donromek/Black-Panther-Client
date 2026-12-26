@@ -99,12 +99,15 @@ Wbudowany profil **Multikonta** pozwala włączyć tę samą grę kilka razy nar
 - Przytrzymaj **C**, żeby przybliżyć obraz. Najedź na shulkera z wciśniętym **Shift**, żeby zobaczyć, co ma w środku.
 - W paczce są też mody dające więcej FPS: Sodium, Lithium, FerriteCore, ImmediatelyFast, EntityCulling, BadOptimizations, MoreCulling, ModernFix i Ixeris. Jeśli masz już własną wersję któregoś z nich, launcher jej nie rusza.
 - **Wygląd** zmienia styl HUD (Nowy albo Klasyczny), rozmiar menu, HUD i interfejsu gry, kolor akcentu, krycie oraz animacje.
+- **Znaczek i peleryna** (Wizualne): gracze klienta widzą u siebie małą panterę przy nicku i fioletową pelerynę. W tym celu gra co kilka minut pyta serwer radaru, kto z graczy na serwerze ma klienta. Lista graczy nie jest tam zapisywana, a po wyłączeniu znaczka gra o nic nie pyta i nikt Cię nie widzi. Peleryna z konta Minecraft ma pierwszeństwo.
 - Animowane tło ekranu głównego, listy światów i listy serwerów zmienisz przyciskiem **Zmień tło**. Własne obrazy wrzuć do `game/tla`, a ich ostrość ustawisz suwakiem.
 - Black Panther Miner i autosprint mogą łamać regulamin niektórych serwerów. Sprawdź go, zanim ich użyjesz.
 
 ## Znajomi i czas gry
 
 - Strona startowa pokazuje, którzy znajomi z radaru teraz grają. Widać tylko osoby, które też Cię dodały, bez ich pozycji i serwera. Żeby to działało, wejdź raz na serwer na swoim koncie z włączonym radarem. Launcher pamięta to przez 30 dni od ostatniego grania.
+- **Skiny:** zakładka zapisuje skiny z nicku gracza albo z pliku PNG. Przycisk Załóż przekazuje skin grze, a ona zmienia go w Mojang na koncie, na którym grasz. Launcher nie zna Twojego logowania.
+- **Kolor launchera** (fioletowy albo limonkowy) zmienisz w Ustawieniach.
 - **Czas gry** liczy się osobno dla każdego profilu, bez multikont. Kliknij go na stronie startowej, żeby zobaczyć szczegóły. Dane są tylko na Twoim komputerze, w pliku `czas-gry.json`.
 - Wykresy w tym oknie pokazują ostatnie 7 i 30 dni.
 

@@ -1,5 +1,16 @@
 [
   {
+    "wersja": "2.39",
+    "data": "2026-12-26",
+    "zmiany": [
+      { "tytul": "Wyraźne litery na czacie", "opis": "Przy skali 1,5 albo zmniejszonym czacie litery były częściowo przezroczyste i nierówne. Teraz każda kreska jest pełna." },
+      { "tytul": "Fioletowy motyw", "opis": "Przyciski, przełączniki i oczy pantery są w kolorze logo. Limonkę przywrócisz w Ustawieniach launchera, a w grze w Wyglądzie." },
+      { "tytul": "Nowy start launchera i gry", "opis": "Maska składa się z płytek i zapala oczy, a przy wczytywaniu gry zamiast logo Mojang jest nasza pantera." },
+      { "tytul": "Peleryna i znaczek przy nicku", "opis": "Gracze klienta widzą u siebie nawzajem fioletową pelerynę i małą panterę przy nicku. Wyłączysz to w Wizualnych." },
+      { "tytul": "Skiny w launcherze", "opis": "Nowa zakładka zapisuje Twoje skiny, także z nicku gracza. Wybrany założy gra, gdy wejdziesz na swoje konto." }
+    ]
+  },
+  {
     "wersja": "2.38.1",
     "data": "2026-12-26",
     "zmiany": [
