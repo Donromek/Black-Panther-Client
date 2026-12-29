@@ -24,7 +24,7 @@ Gra zamknęła się podczas startu (kod {0}). Przyczynę znajdziesz w zakładce 
 Wiele serwerów zabrania takich funkcji i może za nie zbanować. Sprawdź regulamin serwera, na którym grasz. => Many servers forbid such features and may ban you for them. Check the rules of the server you play on.
 Zaktualizuj sterownik ze strony producenta karty: NVIDIA, AMD albo Intel. Potem uruchom komputer ponownie. => Update the driver from the card maker's site: NVIDIA, AMD or Intel. Then restart the computer.
 Nie znam jeszcze Twojego FPS. Żeby zobaczyć różnicę, zagraj najpierw parę minut i dopiero wtedy to włącz. => I don't know your FPS yet. To see the difference, play a few minutes first and then turn this on.
-Konto Microsoft podłączysz w menu gry przez In-Game Account Switcher. Każdy profil ma osobne logowanie. => Connect your Microsoft account in the game menu with In-Game Account Switcher. Each profile signs in separately.
+Konto Microsoft podłączysz w menu gry przez In-Game Account Switcher. Konta są wspólne dla profili z Minecraftem 1.18.2 i nowszym. => Connect your Microsoft account in the game menu with In-Game Account Switcher. Accounts are shared by profiles with Minecraft 1.18.2 and newer.
 W paczce nie ma kont, światów ani ustawień. Kumpel wczyta ją w zakładce Profile: Nowy profil, Z pliku. => The pack has no accounts, worlds or settings. A friend can load it under Profiles: New profile, From a file.
 Brakującego moda dodasz w zakładce Mody. Tam też wyłączysz albo zaktualizujesz ten, który nie pasuje. => Add the missing mod in the Mods tab. You can also turn off or update the one that doesn't fit there.
 Razem wykopane przedmioty: {0}. Wypadnięcia z serwera: {1}. Każde konto liczy się od ostatniego włączenia. => Items mined in total: {0}. Drops from the server: {1}. Each account counts from its last start.
@@ -251,7 +251,7 @@ Profil Tiery => Tiers profile
 Do testów i dueli: bez autoclickera, kopacza i farmienia => For tests and duels: no autoclicker, miner or farming
 Minecraft {0} z {1}, bez autoclickera => Minecraft {0} with {1}, no autoclicker
 Profil Tiery jest gotowy => The Tiers profile is ready
-Nie ma w nim autoclickera, kopacza ani farmienia. Ustawienia gry, HUD i serwery są z głównego profilu, a konto wybierzesz w menu gry. => It has no autoclicker, miner or farming. Game settings, HUD and servers come from the main profile, and you pick the account in the game menu.
+Nie ma w nim autoclickera, kopacza ani farmienia. Ustawienia gry, HUD i serwery są z głównego profilu, a konta i paczki zasobów są wspólne. => It has no autoclicker, miner or farming. Game settings, HUD and servers come from the main profile, and accounts and resource packs are shared.
 Przed testem sprawdź jeszcze, co dopuszcza regulamin tierlisty. => Before a test, also check what the tier list rules allow.
 Tiery => Tiers
 Minecraft {0} z {1}, radar, HUD i tła => Minecraft {0} with {1}, radar, HUD and backgrounds

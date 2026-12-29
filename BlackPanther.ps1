@@ -960,8 +960,8 @@ function Select-Profile($p) {
 }
 
 # ---------------------------------------------------------------- multikonta
-# Mody są wspólne (folder game), a każde okno ma swój folder konto-N: logowanie, ustawienia i logi.
-# Dzięki temu okna nie nadpisują sobie nawzajem zapisanych kont.
+# Mody są wspólne (folder game), a każde okno ma swój folder konto-N: wybrane konto, ustawienia i logi.
+# Listę zapisanych kont łączy launcher (BpKonta), bo okna nadpisywałyby sobie nawzajem jeden plik.
 $slots = @{}     # numer konta -> działająca gra
 function Get-SlotDir($n) { "$multiDir\konto-$n" }
 function Get-GameDirs { if (-not $current.multi) { $game } else { @(1..$multiMax | ForEach-Object { Get-SlotDir $_ } | Where-Object { Test-Path -LiteralPath $_ }) } }
@@ -2067,10 +2067,161 @@ function Sync-GameLanguage($folder, $minecraft) {
     [IO.File]::WriteAllText($mark, $settings.lang, $utf8)
 }
 
+# Wspólne konta i paczki. Każda gra ma swój plik kont, bo kilka gier naraz nadpisywałoby sobie wspólny.
+# Launcher porównuje go z tym, co gra dostała ostatnio, i zmiany (dodane, usunięte, nowe tokeny) przenosi na wspólną listę.
+# Same konta zostają zaszyfrowane, launcher widzi tylko nazwy.
+Add-Type -TypeDefinition @'
+using System; using System.Collections.Generic; using System.IO; using System.IO.Compression; using System.Linq; using System.Security.Cryptography; using System.Text;
+public static class BpKonta {
+    class Entry { public string Key, Copy; public byte[] Raw; }
+    const string Dir = @"_IAS_ACCOUNTS_DO_NOT_SEND_TO_ANYONE\.hidden", Name = "accounts_v1.do_not_send_to_anyone", Base = "bp-wspolne", Seen = "game_disclaimer_shown";
+
+    class Reader {
+        public byte[] Data; public int At;
+        public int Take(int n) { int from = At; if (n < 0 || from + n > Data.Length) throw new EndOfStreamException(); At += n; return from; }
+        public int Short() { int i = Take(2); return Data[i] << 8 | Data[i + 1]; }
+        public string Text() { int n = Short(); return Encoding.UTF8.GetString(Data, Take(n), n); }
+    }
+    static List<Entry> Parse(byte[] packed) {
+        var all = new MemoryStream();
+        using (var z = new DeflateStream(new MemoryStream(packed, 2, packed.Length - 2), CompressionMode.Decompress)) z.CopyTo(all);
+        var r = new Reader { Data = all.ToArray() }; var list = new List<Entry>();
+        for (int left = r.Short(); left > 0; left--) {
+            int start = r.At; var e = new Entry(); string type = r.Text();
+            if (type == "ias:microsoft_v1") {
+                r.Take(1); e.Key = "m:" + BitConverter.ToString(r.Data, r.Take(16), 16); r.Text();
+                int end = r.Short(); end += r.At; r.Text();
+                // pod tą nazwą mod Black Panther trzyma kopię konta zabezpieczoną przez Windows
+                using (var sha = SHA256.Create()) e.Copy = "bp-" + BitConverter.ToString(sha.ComputeHash(r.Data, r.At, end - r.At), 0, 16).Replace("-", "").ToLowerInvariant();
+                r.Take(end - r.At);
+            } else if (type == "ias:offline_v1" || type == "ias:offline_v2") {
+                e.Key = "o:" + r.Text();
+                if (type == "ias:offline_v2" && r.Data[r.Take(1)] != 0) r.Take(16);
+            } else throw new NotSupportedException(type);
+            e.Raw = r.Data.Skip(start).Take(r.At - start).ToArray();
+            list.RemoveAll(o => o.Key == e.Key); list.Add(e);
+        }
+        return list;
+    }
+    static byte[] Pack(List<Entry> list) {
+        var all = new MemoryStream(); all.WriteByte((byte)(list.Count >> 8)); all.WriteByte((byte)list.Count);
+        foreach (var e in list) all.Write(e.Raw, 0, e.Raw.Length);
+        var data = all.ToArray(); var o = new MemoryStream(); o.WriteByte(0x78); o.WriteByte(0x9C);
+        using (var z = new DeflateStream(o, CompressionMode.Compress, true)) z.Write(data, 0, data.Length);
+        uint a = 1, b = 0; foreach (byte x in data) { a = (a + x) % 65521; b = (b + a) % 65521; }
+        foreach (uint x in new[] { b >> 8, b, a >> 8, a }) o.WriteByte((byte)x);
+        return o.ToArray();
+    }
+    // Brak pliku albo plik ucięty daje null, a nieznany rodzaj konta przerywa pracę z tym folderem
+    static List<Entry> Read(string file) {
+        if (!File.Exists(file)) return null;
+        try { return Parse(File.ReadAllBytes(file)); }
+        catch (NotSupportedException) { throw; } catch (IOException) { } catch (InvalidDataException) { } catch (ArgumentException) { } catch (OverflowException) { }
+        return null;
+    }
+    static void Write(string file, byte[] data) {
+        if (File.Exists(file) && File.ReadAllBytes(file).SequenceEqual(data)) return;
+        string part = file + ".bp-nowy"; File.WriteAllBytes(part, data);
+        if (File.Exists(file)) File.Replace(part, file, null); else File.Move(part, file);
+    }
+    static void Copies(string from, string to, List<Entry> list) {
+        foreach (string f in list.Select(e => e.Copy).Concat(new[] { Seen })) if (f != null && File.Exists(Path.Combine(from, f)) && !File.Exists(Path.Combine(to, f))) File.Copy(Path.Combine(from, f), Path.Combine(to, f));
+    }
+    static bool Same(Entry a, Entry b) { return a != null && b != null && a.Raw.SequenceEqual(b.Raw); }
+
+    // games: wszystkie foldery gry, target: folder gry, która zaraz wystartuje (albo pusty). Do działającej gry nic nie zapisujemy.
+    public static void Sync(string store, string[] games, string target) {
+        string main = Path.Combine(store, "lista");
+        var shared = Read(main); bool fresh = shared == null; if (fresh) shared = new List<Entry>();
+        var skip = new HashSet<string>();
+        foreach (string dir in games.Select(g => Path.Combine(g, Dir)).Where(d => File.Exists(Path.Combine(d, Name))).OrderBy(d => File.GetLastWriteTimeUtc(Path.Combine(d, Name)))) try {
+            var mine = Read(Path.Combine(dir, Name)) ?? Read(Path.Combine(dir, "bp-lista")); if (mine == null) continue;
+            var old = fresh ? null : Read(Path.Combine(dir, Base)); if (old == null) old = new List<Entry>();
+            foreach (var e in mine) {
+                if (Same(e, old.Find(o => o.Key == e.Key))) continue;
+                int i = shared.FindIndex(o => o.Key == e.Key); if (i < 0) shared.Add(e); else shared[i] = e;
+            }
+            // kilka kont znikających naraz do zera to uszkodzony plik, a nie decyzja gracza
+            if (mine.Count > 0 || old.Count == 1) shared.RemoveAll(e => old.Exists(o => o.Key == e.Key) && !mine.Exists(o => o.Key == e.Key));
+            if (old.Count > 0 && !mine.Where(e => old.Exists(o => o.Key == e.Key)).Select(e => e.Key).SequenceEqual(old.Where(e => mine.Exists(o => o.Key == e.Key)).Select(e => e.Key)))
+                shared = mine.Select(e => shared.Find(o => o.Key == e.Key)).Where(e => e != null).Concat(shared.Where(e => !mine.Exists(o => o.Key == e.Key))).ToList();
+            Directory.CreateDirectory(store); Copies(dir, store, mine);
+            Write(main, Pack(shared)); Write(Path.Combine(dir, Base), Pack(mine));
+        } catch (NotSupportedException) { skip.Add(dir); }
+        if (Directory.Exists(store)) foreach (string f in Directory.GetFiles(store, "bp-*")) if (!shared.Exists(e => e.Copy == Path.GetFileName(f))) File.Delete(f);
+        if (string.IsNullOrEmpty(target)) return;
+        string to = Path.Combine(target, Dir);
+        if (skip.Contains(to) || (shared.Count == 0 && !File.Exists(Path.Combine(to, Name)))) return;
+        Directory.CreateDirectory(to); Copies(store, to, shared);
+        // najpierw plik gry: przerwany zapis nie może wyglądać jak usunięcie kont
+        Write(Path.Combine(to, Name), Pack(shared)); Write(Path.Combine(to, Base), Pack(shared));
+    }
+}
+'@
+
+# Paczki zasobów wszystkich profili leżą w folderze głównego. Modpacki mają swoje, bo bez nich mogą nie działać.
+function Get-SharedPacks($p) { if (-not $p.modpack -and (Test-Path -LiteralPath "$root\game")) { "$root\game\resourcepacks" } }
+function Get-PackLines($lines) { @($lines | Where-Object { $_ -match '^(incompatibleR|r)esourcePacks:' }) }
+function Get-PackKey($lines) { @(Read-PackLine $lines 'resourcePacks' | Where-Object { if (Get-PackMark) { $_ -like 'file/*' } else { $_ -and $_ -ne 'vanilla' } }) -join "`n" }
+# Włączone paczki są wspólne dla profili z tą samą wersją gry. Liczy się ostatnia zmiana, w grze albo w launcherze.
+function Sync-PackList {
+    if ($current.multi -or $current.modpack) { return }
+    $store = "$root\konta\paczki-$($current.minecraft).txt"
+    $before = $lines = @(if (Test-Path -LiteralPath $store) { [IO.File]::ReadAllLines($store) })
+    $group = @(Get-Profiles | Where-Object { -not $_.multi -and -not $_.modpack -and $_.minecraft -eq $current.minecraft -and (Test-Path -LiteralPath "$($_.game)\options.txt") })
+    $known, $new = $group.Where({ Test-Path -LiteralPath "$($_.game)\config\bp-paczki.txt" }, 'Split')
+    foreach ($p in @($known | Sort-Object { (Get-Item -LiteralPath "$($_.game)\options.txt").LastWriteTimeUtc }) + @($new)) {
+        $mark = "$($p.game)\config\bp-paczki.txt"
+        $mine = Get-PackLines ([IO.File]::ReadAllLines("$($p.game)\options.txt")); $key = Get-PackKey $mine
+        if (Test-Path -LiteralPath $mark) { if ($mine -and [IO.File]::ReadAllText($mark) -ne $key) { $lines = $mine } }
+        elseif (-not $lines -and $key) { $lines = $mine }
+        [void][IO.Directory]::CreateDirectory("$($p.game)\config")
+        [IO.File]::WriteAllText($mark, $key, $utf8)
+    }
+    if (-not $lines) { return }
+    if (($lines -join "`n") -ne ($before -join "`n")) { [void][IO.Directory]::CreateDirectory("$root\konta"); [IO.File]::WriteAllLines($store, [string[]]$lines, $utf8) }
+    $key = Get-PackKey $lines
+    $mine = if (Test-Path -LiteralPath "$game\options.txt") { Get-PackKey ([IO.File]::ReadAllLines("$game\options.txt")) } else { '' }
+    if ($mine -eq $key) { return }
+    $change = [ordered]@{}
+    foreach ($line in $lines) { $i = $line.IndexOf(':'); $change[$line.Substring(0, $i)] = $line.Substring($i + 1) }
+    [void](Set-GameOptions $change)
+    [IO.File]::WriteAllText("$game\config\bp-paczki.txt", $key, $utf8)
+}
+# $folder: gra, która zaraz wystartuje. Bez niego tylko zbiera zmiany z profili.
+function Sync-Shared($folder = '') {
+    $plain = @(Get-Profiles | Where-Object { -not $_.multi })
+    try {
+        $all = @($plain | ForEach-Object { $_.game }) + @(1..$multiMax | ForEach-Object { Get-SlotDir $_ })
+        [BpKonta]::Sync("$root\konta", [string[]]$all, $folder)
+    } catch { }
+    # gra zaloguje się na konto użyte ostatnio w którymkolwiek profilu; multikonta mają każde swoje
+    try {
+        $last = @($plain | ForEach-Object { "$($_.game)\config\bp-konto.txt" } | Where-Object { Test-Path -LiteralPath $_ } | Sort-Object { (Get-Item -LiteralPath $_).LastWriteTimeUtc })[-1]
+        if ($folder -and $folder -eq $game -and $current.client -and $last -and $last -ne "$folder\config\bp-konto.txt") {
+            [void][IO.Directory]::CreateDirectory("$folder\config")
+            Copy-Item -LiteralPath $last -Destination "$folder\config\bp-konto.txt" -Force
+        }
+    } catch { }
+    # włączonej grze nie można zabrać paczek ani zmienić ustawień
+    if (Get-Process javaw -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith("$runtime\java", [StringComparison]::OrdinalIgnoreCase) }) { return }
+    foreach ($p in $plain) {
+        $to = Get-SharedPacks $p; $from = "$($p.game)\resourcepacks"
+        if (-not $to -or $to -eq $from -or -not (Test-Path -LiteralPath $from)) { continue }
+        foreach ($item in Get-ChildItem -LiteralPath $from) { try {
+            [void][IO.Directory]::CreateDirectory($to)
+            # paczka o tej samej nazwie zostaje w profilu, nic nie jest kasowane
+            if (-not (Test-Path -LiteralPath "$to\$($item.Name)")) { Move-Item -LiteralPath $item.FullName -Destination "$to\$($item.Name)" }
+        } catch { } }
+    }
+    try { Sync-PackList } catch { }
+}
+
 # Gra startuje bez konta: użytkownik loguje się w menu przez In-Game Account Switcher
 function Start-Game($info, $folder = $game, $slot = 0) {
     # plik uszkodzony przy poprzednim starcie zatrzymywałby grę za każdym razem
     try { [void][BpMulti]::Repair($folder) } catch { }
+    Sync-Shared $folder
     try { Sync-GameLanguage $folder $info.minecraft } catch { }
     $values = @{
         auth_player_name = 'Player'; auth_uuid = '00000000000000000000000000000000'; auth_access_token = '0'; auth_session = '0'
@@ -2088,6 +2239,8 @@ function Start-Game($info, $folder = $game, $slot = 0) {
         $i = [Array]::IndexOf($gameArgs, $skip)
         if ($i -ge 0) { $gameArgs = @($gameArgs | Select-Object -Index (@(0..($gameArgs.Count - 1)) -ne $i -ne ($i + 1))) }
     }
+    $packs = Get-SharedPacks $current
+    if ($packs) { [void][IO.Directory]::CreateDirectory($packs); $gameArgs = @($gameArgs) + @('--resourcePackDir', $packs) }
     # Multikonta: Java trzyma mało pamięci na zapas i oddaje wolną, sprząta jednym wątkiem, najwyżej dwa rdzenie na okno i prostsza kompilacja kodu
     $memory = if ($slot) { "-Xms192M", '-XX:TieredStopAtLevel=1', '-XX:ReservedCodeCacheSize=96M', '-Xss512k', "-Xmx$(Get-Ram)M", '-XX:+UseSerialGC', '-XX:MaxNewSize=64M', '-XX:MinHeapFreeRatio=20', '-XX:MaxHeapFreeRatio=40', '-XX:ActiveProcessorCount=2', "-Dbp.konto=$slot", "-Dfabric.modsFolder=$game\mods" } else { "-Xms1024M", "-Xmx$(Get-Ram)M" }
     $size = if ($slot) { 854, 480 } else { $settings.width, $settings.height }
@@ -2846,6 +2999,8 @@ function Copy-Game($source, $want) {
         $ui.Progress.Visibility = 'Collapsed'
         if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue }
     }
+    # w drugim profilu paczki przechodzą od razu do wspólnego folderu
+    Sync-Shared
     return $done
 }
 # Odczytuje identyfikator moda z pliku jar; pusty, gdy to nie jest mod Fabric
@@ -3467,8 +3622,12 @@ $kinds = @{
     resourcepack = @{ folder = 'resourcepacks'; loaders = @('minecraft'); yours = 'Twoje paczki'; none = 'Nie masz jeszcze paczek zasobów. Znajdziesz je w zakładce Dodaj z Modrinth.'; what = 'Paczki' }
     shader = @{ folder = 'shaderpacks'; loaders = @('iris'); yours = 'Twoje shadery'; none = 'Nie masz jeszcze shaderów. Znajdziesz je w zakładce Dodaj z Modrinth.'; what = 'Shadery' }
 }
+function Get-PackDir($kind) {
+    $shared = if ($kind -eq 'resourcepack') { Get-SharedPacks $current }
+    if ($shared) { $shared } else { "$game\$($kinds[$kind].folder)" }
+}
 function Get-Packs($kind) {
-    $dir = "$game\$($kinds[$kind].folder)"
+    $dir = Get-PackDir $kind
     if (-not (Test-Path -LiteralPath $dir)) { return }
     foreach ($f in Get-ChildItem -LiteralPath $dir) {
         if ($f.PSIsContainer) { if (Test-Path -LiteralPath "$($f.FullName)\$(if ($kind -eq 'shader') { 'shaders' } else { 'pack.mcmeta' })") { $f } }
@@ -3552,24 +3711,24 @@ function Get-PackZip($version) {
 }
 # Pobiera paczki i dopiero gotowe wkłada do folderu. $replace: projekt -> stary plik, który odkładamy do paczki-zastapione.
 function Install-Packs($kind, $versions, $replace = @{}) {
-    $folder = $kinds[$kind].folder; $stage = "$runtime\paczki"
+    $folder = Get-PackDir $kind; $stage = "$runtime\paczki"
     $fetch = New-Object BpFetcher $stage
     foreach ($v in $versions) { $f = Get-PackZip $v; $fetch.Add($f.url, "$($v.project_id)/$($f.filename)", $f.hashes.sha1, $f.size) }
     Wait-Fetch $fetch "Pobieram $($kinds[$kind].what.ToLower())"
-    [void][IO.Directory]::CreateDirectory("$game\$folder")
+    [void][IO.Directory]::CreateDirectory($folder)
     foreach ($v in $versions) {
         $name = (Get-PackZip $v).filename; $old = $replace[$v.project_id]
-        foreach ($gone in @($old, $name | Where-Object { $_ -and (Test-Path -LiteralPath "$game\$folder\$_") } | Select-Object -Unique)) {
+        foreach ($gone in @($old, $name | Where-Object { $_ -and (Test-Path -LiteralPath "$folder\$_") } | Select-Object -Unique)) {
             [void][IO.Directory]::CreateDirectory("$game\paczki-zastapione")
             $away = "$game\paczki-zastapione\$gone"
             if (Test-Path -LiteralPath $away) { Remove-Item -LiteralPath $away -Recurse -Force }
-            Move-Item -LiteralPath "$game\$folder\$gone" -Destination $away
+            Move-Item -LiteralPath "$folder\$gone" -Destination $away
         }
-        Move-Item -LiteralPath "$stage\$($v.project_id)\$name" -Destination "$game\$folder\$name"
+        Move-Item -LiteralPath "$stage\$($v.project_id)\$name" -Destination "$folder\$name"
         if (-not $old -or $old -eq $name) { continue }
         # nowa wersja ma inną nazwę pliku, a ma zostać włączona i z ustawieniami gracza
         if ($kind -eq 'shader') {
-            if ((Test-Path -LiteralPath "$game\$folder\$old.txt") -and -not (Test-Path -LiteralPath "$game\$folder\$name.txt")) { Move-Item -LiteralPath "$game\$folder\$old.txt" -Destination "$game\$folder\$name.txt" }
+            if ((Test-Path -LiteralPath "$folder\$old.txt") -and -not (Test-Path -LiteralPath "$folder\$name.txt")) { Move-Item -LiteralPath "$folder\$old.txt" -Destination "$folder\$name.txt" }
             if ((Get-ActivePacks 'shader') -eq $old) { Write-Iris $name $true }
         } else { [void](Edit-PackLines { param($list) foreach ($n in $list) { if ($n -in $old, "file/$old") { $n.Substring(0, $n.Length - $old.Length) + $name } else { $n } } }) }
     }
@@ -3907,7 +4066,7 @@ function Update-LoginPanel {
     $ui.LoginHelp.Text = if ($current.multi) { 'W każdym koncie wybierz raz inne konto Microsoft. Potem gra sama się na nie zaloguje.' }
         elseif ($current.loader -eq 'vanilla') { 'Czysty Minecraft nie obsługuje moda do logowania, więc zagrasz tylko w trybie jednoosobowym. Do serwerów online wybierz profil z Fabric.' }
         elseif ($current.client) { 'Konto Microsoft wybierzesz w menu gry, ikoną kont pod przyciskami. Następnym razem gra zaloguje się na nie sama.' }
-        else { 'Konto Microsoft podłączysz w menu gry przez In-Game Account Switcher. Każdy profil ma osobne logowanie.' }
+        else { 'Konto Microsoft podłączysz w menu gry przez In-Game Account Switcher. Konta są wspólne dla profili z Minecraftem 1.18.2 i nowszym.' }
     Update-Slots
 }
 
@@ -5437,6 +5596,7 @@ function Update-RamText { $ui.RamText.Text = "Pamięć RAM $(if ($current.multi)
 function Switch-Profile($p) {
     if ($script:busy) { throw 'Poczekaj, aż launcher skończy.' }
     Select-Profile $p
+    Sync-Shared
     Update-ProfileUi
     $ui.Status.Text = "Wybrano profil $($p.name)."
 }
@@ -5499,12 +5659,13 @@ function Select-Tiers {
         }
     }
     if ($p.id -ne $current.id) { Switch-Profile $p }
-    if ($new) { Show-Info "Nie ma w nim autoclickera, kopacza ani farmienia. Ustawienia gry, HUD i serwery są z głównego profilu, a konto wybierzesz w menu gry.`n`nPrzed testem sprawdź jeszcze, co dopuszcza regulamin tierlisty." 'Profil Tiery jest gotowy' }
+    if ($new) { Show-Info "Nie ma w nim autoclickera, kopacza ani farmienia. Ustawienia gry, HUD i serwery są z głównego profilu, a konta i paczki zasobów są wspólne.`n`nPrzed testem sprawdź jeszcze, co dopuszcza regulamin tierlisty." 'Profil Tiery jest gotowy' }
 }
 function Remove-Profile($p) {
     if ($p.builtIn) { throw 'Wbudowanego profilu nie da się usunąć.' }
     Assert-Closed
     if (-not (Confirm-Action 'Jego mody, światy i ustawienia trafią do Kosza.' 'Usuń' 'Anuluj' "Usunąć profil $($p.name)?")) { return }
+    Sync-Shared
     if ($p.id -eq $current.id) { Switch-Profile @(Get-Profiles)[0] }
     Add-Type -AssemblyName Microsoft.VisualBasic
     [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($p.dir, 'OnlyErrorDialogs', 'SendToRecycleBin')
@@ -5935,7 +6096,7 @@ function Show-PackList {
         $remove.Add_Click({ param($sender) Invoke-Safe {
             Assert-Closed
             if (-not (Confirm-Action $sender.Tag 'Usuń' 'Anuluj' $(if ($addKind -eq 'shader') { 'Usunąć ten shader?' } else { 'Usunąć tę paczkę?' }))) { return }
-            $name = $sender.Tag; $path = "$game\$($kinds[$addKind].folder)\$name"
+            $name = $sender.Tag; $path = "$(Get-PackDir $addKind)\$name"
             if ((Get-ActivePacks $addKind) -contains $name) { [void](Set-Pack $addKind $name $false) }
             Add-Type -AssemblyName Microsoft.VisualBasic
             if (Test-Path -LiteralPath $path -PathType Container) { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($path, 'OnlyErrorDialogs', 'SendToRecycleBin') }
@@ -6520,9 +6681,9 @@ function Assert-Prepared { if (-not (Test-Path -LiteralPath "$game\mods")) { thr
 
 $ui.OpenFolder.Add_Click({ Invoke-Safe {
     Assert-Prepared
-    $folder = if ($addKind -eq 'mod') { 'mods' } else { $kinds[$addKind].folder }
-    [void][IO.Directory]::CreateDirectory("$game\$folder")
-    Start-Process explorer.exe "`"$game\$folder`""
+    $folder = if ($addKind -eq 'mod') { "$game\mods" } else { Get-PackDir $addKind }
+    [void][IO.Directory]::CreateDirectory($folder)
+    Start-Process explorer.exe "`"$folder`""
 } })
 
 $ui.AddMods.Add_Click({ Invoke-Safe {
@@ -6530,7 +6691,7 @@ $ui.AddMods.Add_Click({ Invoke-Safe {
     if ($addKind -ne 'mod') {
         $dialog = New-Object Windows.Forms.OpenFileDialog -Property @{ Title = [BpLang]::T("Wybierz $($kinds[$addKind].what.ToLower())"); Filter = 'Paczki (*.zip)|*.zip'; Multiselect = $true }
         if ($dialog.ShowDialog() -ne 'OK') { return }
-        $folder = "$game\$($kinds[$addKind].folder)"
+        $folder = Get-PackDir $addKind
         [void][IO.Directory]::CreateDirectory($folder)
         foreach ($f in $dialog.FileNames) { Copy-Item -LiteralPath $f -Destination $folder -Force }
         Update-ModList
@@ -6736,6 +6897,7 @@ $win.Add_ContentRendered({
 # ostatnio wybrany profil; usunięty ręcznie z dysku zastępuje główny
 $list = @(Get-Profiles)
 Select-Profile @(@($list | Where-Object { $_.id -eq $settings.profile }) + $list)[0]
+Sync-Shared
 Update-ProfileUi
 Update-Risk
 Update-PlayTime

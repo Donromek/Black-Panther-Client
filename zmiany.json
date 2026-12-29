@@ -1,5 +1,13 @@
 [
   {
+    "wersja": "2.43",
+    "data": "2026-12-29",
+    "zmiany": [
+      { "tytul": "Wspólne konta", "opis": "Konto dodane raz działa w każdym profilu i w multikontach. Nie trzeba już logować się w każdym osobno." },
+      { "tytul": "Wspólne paczki zasobów", "opis": "Paczki i ich włączenie są takie same w profilach z tą samą wersją gry. Własne paczki mają tylko modpacki." }
+    ]
+  },
+  {
     "wersja": "2.42",
     "data": "2026-12-29",
     "zmiany": [
