@@ -929,10 +929,10 @@ $multiMax = 16
 
 function Get-Profiles {
     [pscustomobject]@{ id = $builtInId; name = 'Black Panther'; minecraft = $cfg.minecraft; loader = 'fabric'; loaderVersion = ''; ram = 0
-        client = $true; modpack = ''; icon = ''; warned = $false; dir = $root; game = "$root\game"; launch = "$runtime\launch.json"; builtIn = $true; multi = $false }
+        client = $true; modpack = ''; icon = ''; warned = $false; dir = $root; game = "$root\game"; launch = "$runtime\launch.json"; builtIn = $true; multi = $false; tiers = $false }
     # ta sama wersja gry co główny profil, więc niczego nie pobiera drugi raz
     [pscustomobject]@{ id = 'multikonta'; name = 'Multikonta'; minecraft = $cfg.minecraft; loader = 'fabric'; loaderVersion = ''; ram = 0
-        client = $true; modpack = ''; icon = ''; warned = $false; dir = $multiDir; game = "$multiDir\game"; launch = "$runtime\launch.json"; builtIn = $true; multi = $true }
+        client = $true; modpack = ''; icon = ''; warned = $false; dir = $multiDir; game = "$multiDir\game"; launch = "$runtime\launch.json"; builtIn = $true; multi = $true; tiers = $false }
     if (-not (Test-Path -LiteralPath $profilesDir)) { return }
     foreach ($d in Get-ChildItem -LiteralPath $profilesDir -Directory | Sort-Object CreationTime) {
         $file = "$($d.FullName)\profile.json"
@@ -941,12 +941,12 @@ function Get-Profiles {
         if (-not $loaderNames.ContainsKey([string]$p.loader) -or $p.minecraft -notmatch '^[\w\.\- ]+$') { continue }
         [pscustomobject]@{ id = $d.Name; name = [string]$p.name; minecraft = [string]$p.minecraft; loader = [string]$p.loader; loaderVersion = [string]$p.loaderVersion
             ram = [int]$p.ram; client = [bool]$p.client; modpack = [string]$p.modpack; icon = [string]$p.icon; warned = [bool]$p.warned
-            dir = $d.FullName; game = "$($d.FullName)\game"; launch = "$($d.FullName)\launch.json"; builtIn = $false }
+            tiers = [bool]$p.tiers; dir = $d.FullName; game = "$($d.FullName)\game"; launch = "$($d.FullName)\launch.json"; builtIn = $false }
     }
 }
 function Save-Profile($p) {
     if ($p.builtIn) { return }
-    [IO.File]::WriteAllText("$($p.dir)\profile.json", ($p | Select-Object name, minecraft, loader, loaderVersion, ram, client, modpack, icon, warned | ConvertTo-Json), $utf8)
+    [IO.File]::WriteAllText("$($p.dir)\profile.json", ($p | Select-Object name, minecraft, loader, loaderVersion, ram, client, modpack, icon, warned, tiers | ConvertTo-Json), $utf8)
 }
 function Get-LoaderText($p) { if ($p.loader -eq 'vanilla') { 'bez modów' } else { "z $($loaderNames[$p.loader])" } }
 function Get-Ram { if ($current.multi) { $settings.altRam } elseif ($current.builtIn -or $current.ram -lt 1024) { $settings.ram } else { $current.ram } }
@@ -1812,7 +1812,7 @@ function New-Profile($data, [scriptblock]$fill) {
         if ($fill) { & $fill "$stage\game" }
         $dir = New-ProfileDir $name
         $p = [pscustomobject]@{ name = $name; minecraft = $data.minecraft; loader = $data.loader; loaderVersion = [string]$data.loaderVersion; ram = [int]$data.ram
-            client = [bool]$data.client; modpack = [string]$data.modpack; icon = [string]$data.icon; warned = $false; dir = $stage; builtIn = $false }
+            client = [bool]$data.client; modpack = [string]$data.modpack; icon = [string]$data.icon; warned = $false; tiers = [bool]$data.tiers; dir = $stage; builtIn = $false }
         Save-Profile $p
         Move-Item -LiteralPath $stage -Destination $dir
     } catch {
@@ -2093,6 +2093,7 @@ function Start-Game($info, $folder = $game, $slot = 0) {
     $size = if ($slot) { 854, 480 } else { $settings.width, $settings.height }
     # moda BlackPanther-Client: po zalogowaniu wejdź na ten serwer
     if ($script:join -and -not $slot) { $memory = @($memory) + "-Dbp.serwer=$($script:join.address)" }
+    if ($current.tiers) { $memory = @($memory) + '-Dbp.tiery=1' }
     $before = @($memory) + @($info.jvm) + @($info.log | Where-Object { $_ })
     $after = @($info.mainClass) + $gameArgs + @('--width', "$($size[0])", '--height', "$($size[1])")
     $line = (@($before | ForEach-Object { ConvertTo-Argument (& $fill $_) }) + @($settings.jvm | Where-Object { $_ -and -not $slot }) +
@@ -3023,8 +3024,8 @@ function Get-ModIds($path) {
 }
 
 # Multikonta dostają mody zmniejszające zużycie komputera, kopanie oraz konsolę i farmienie, które są tylko dla nich.
-# W głównym profilu kopanie jest już w środku Black Panther Client.
-function Get-OwnJars { @(Get-ChildItem -LiteralPath "$root\mods" -Filter *.jar | Where-Object { if ($current.multi) { $_.Name -match '^BlackPanther-(Multi|Miner|Farmienie)-' } else { $_.Name -notmatch '^BlackPanther-(Multi|Miner|Farmienie)-' } }) }
+# W głównym profilu kopanie jest już w środku Black Panther Client. Profil Tiery nie ma clickera, a kopanie wyłącza mu -Dbp.tiery.
+function Get-OwnJars { @(Get-ChildItem -LiteralPath "$root\mods" -Filter *.jar | Where-Object { if ($current.multi) { $_.Name -match '^BlackPanther-(Multi|Miner|Farmienie)-' } else { $_.Name -notmatch "^BlackPanther-(Multi|Miner|Farmienie$(if ($current.tiers) { '|Clicker' }))-" } }) }
 function Get-PackMods($pack) { if ($current.multi) { @($pack.mods | Where-Object { $pack.multi.use -contains $_.id }) + @($pack.multi.mods | Where-Object { $_ }) } else { $pack.mods } }
 
 # Dokłada mody z mods.json (pobierane od ich autorów z Modrinth, w sprawdzonych wersjach).
@@ -4544,6 +4545,7 @@ $xaml = @'
                 <TextBlock Text="Każdy ma własną wersję gry, mody, światy i ustawienia." FontSize="14" Foreground="#8C9198" MaxWidth="250" TextWrapping="Wrap"/>
               </StackPanel>
               <Button x:Name="AddProfile" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Nowy profil" VerticalAlignment="Center"/>
+              <Button x:Name="AddTiers" DockPanel.Dock="Right" Content="Profil Tiery" VerticalAlignment="Center" Margin="0,0,10,0" ToolTip="Do testów i dueli: bez autoclickera, kopacza i farmienia"/>
               <Button x:Name="MoveIn" DockPanel.Dock="Right" Content="Przenieś z innego launchera" VerticalAlignment="Center" Margin="0,0,10,0"/>
             </DockPanel>
             <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="ProfileList"/></ScrollViewer>
@@ -5419,6 +5421,7 @@ function Update-ProfileUi {
     $ui.Discord.Visibility = if ($current.multi -or $cfg.discordId -notmatch '^\d{15,22}$') { 'Collapsed' } else { 'Visible' }
     $ui.GridBox.Visibility = $ui.WebhookBox.Visibility = $ui.SessionRow.Visibility = if ($current.multi) { 'Visible' } else { 'Collapsed' }
     $ui.FixMods.Visibility = if ($current.client) { 'Visible' } else { 'Collapsed' }
+    $ui.RiskClicker.Visibility = if ($current.tiers) { 'Collapsed' } else { 'Visible' }
     # multikonta mają być jak najlżejsze i każde konto ma osobne ustawienia, więc bez paczek i shaderów
     $ui.KindRow.Visibility = if ($current.multi) { 'Collapsed' } else { 'Visible' }
     if ($current.multi) { $script:addKind = 'mod'; $ui.KindMod.IsChecked = $true }
@@ -5442,7 +5445,7 @@ function Update-ProfileList {
     foreach ($p in Get-Profiles) {
         $row = New-Row 'ProfileRow'
         $row.FindName('title').Text = $p.name
-        $row.FindName('text').Text = "Minecraft $($p.minecraft) $(Get-LoaderText $p)$(if ($p.modpack) { ", modpack $($p.modpack)" } elseif ($p.multi) { ', kilka kont naraz' } elseif ($p.builtIn) { ', radar, HUD i tła' })"
+        $row.FindName('text').Text = "Minecraft $($p.minecraft) $(Get-LoaderText $p)$(if ($p.modpack) { ", modpack $($p.modpack)" } elseif ($p.multi) { ', kilka kont naraz' } elseif ($p.tiers) { ', bez autoclickera' } elseif ($p.builtIn) { ', radar, HUD i tła' })"
         if ($p.builtIn) { $row.FindName('icon').Source = $ui.Logo.Source } else { Set-RowIcon $row $p.icon $p.name }
         $main = $row.FindName('main'); $folder = $row.FindName('folder'); $export = $row.FindName('export'); $remove = $row.FindName('remove')
         $share = $row.FindName('share')
@@ -5481,6 +5484,22 @@ function Update-ProfileList {
         $remove.Add_Click({ param($sender) Invoke-Safe { Remove-Profile $sender.Tag } })
         [void]$ui.ProfileList.Children.Add($row)
     }
+}
+# Osobny profil do testów na tiery i dueli. Zaczyna z ustawieniami gry i serwerami z głównego profilu.
+function Select-Tiers {
+    if ($script:busy) { throw 'Poczekaj, aż launcher skończy.' }
+    $p = @(Get-Profiles | Where-Object { $_.tiers })[0]
+    $new = -not $p
+    if ($new) {
+        $p = New-Profile @{ name = 'Tiery'; minecraft = $cfg.minecraft; loader = 'fabric'; client = $true; tiers = $true } { param($target)
+            New-Item -ItemType Directory -Force "$target\config" | Out-Null
+            foreach ($f in 'options.txt', 'servers.dat', 'config\friendradar.json') {
+                if (Test-Path -LiteralPath "$root\game\$f") { Copy-Item -LiteralPath "$root\game\$f" -Destination "$target\$f" }
+            }
+        }
+    }
+    if ($p.id -ne $current.id) { Switch-Profile $p }
+    if ($new) { Show-Info "Nie ma w nim autoclickera, kopacza ani farmienia. Ustawienia gry, HUD i serwery są z głównego profilu, a konto wybierzesz w menu gry.`n`nPrzed testem sprawdź jeszcze, co dopuszcza regulamin tierlisty." 'Profil Tiery jest gotowy' }
 }
 function Remove-Profile($p) {
     if ($p.builtIn) { throw 'Wbudowanego profilu nie da się usunąć.' }
@@ -6438,6 +6457,7 @@ $ui.CheckMods.Add_Click({ Invoke-Safe {
 } })
 $ui.UpdateAll.Add_Click({ Invoke-Safe { if ($addKind -eq 'mod') { Update-UserMods @((Get-Updates).Keys) } else { Update-UserPacks $addKind @((Get-PackUpdates).Keys) }; Update-ModList } })
 
+$ui.AddTiers.Add_Click({ Invoke-Safe { Select-Tiers; Update-ProfileList; Start-ModCheck } })
 $ui.AddProfile.Add_Click({ Show-Page 'New'; Invoke-Safe { Show-NewPage 'custom' } })
 $ui.MoveIn.Add_Click({ Invoke-Safe { Show-Move } })
 $ui.NewCustom.Add_Click({ Invoke-Safe { Show-NewPage 'custom' } })

@@ -1,5 +1,15 @@
 [
   {
+    "wersja": "2.42",
+    "data": "2026-12-29",
+    "zmiany": [
+      { "tytul": "Szybkie kryształy i trafienia", "opis": "Kryształ znika od razu po uderzeniu, a mignięcie i dźwięk ciosu nie czekają na serwer. Włączysz je w Moduły, PvP. Najpierw sprawdź regulamin serwera." },
+      { "tytul": "Stan tarczy i zużyte totemy", "opis": "Zielona tarcza blokuje, czerwona jest zbita. Przy nicku przeciwnika widać, ile totemów już zużył." },
+      { "tytul": "Płynność i trzęsienie ekranu", "opis": "Nowy moduł HUD pokazuje 1% low i przycięcia, a trzęsienie ekranu po trafieniu osłabisz suwakiem." },
+      { "tytul": "Profil Tiery", "opis": "Nowy przycisk w zakładce Profile tworzy profil do testów i dueli: bez autoclickera, kopacza i farmienia." }
+    ]
+  },
+  {
     "wersja": "2.41",
     "data": "2026-12-29",
     "zmiany": [
