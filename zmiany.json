@@ -1,5 +1,13 @@
 [
   {
+    "wersja": "2.41",
+    "data": "2026-12-29",
+    "zmiany": [
+      { "tytul": "Więcej FPS w dużych bitwach", "opis": "Gdy wokół jest co najmniej 15 graczy, gra sama odpuszcza to, czego w tłumie nie widać: połysk zaklęć i cząsteczki uderzeń z daleka, cienie oraz odległe przedmioty na ziemi. Gracze rysują się bez zmian. Wyłączysz to w module Duże bitwy." },
+      { "tytul": "Zwiększ FPS nie chowa graczy", "opis": "Przycisk w Ustawieniach launchera ustawia teraz widoczność graczy na 500%, zamiast ją zmniejszać." }
+    ]
+  },
+  {
     "wersja": "2.40.3",
     "data": "2026-12-26",
     "zmiany": [

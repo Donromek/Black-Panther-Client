@@ -3190,7 +3190,7 @@ function Get-Machine {
     [pscustomobject]@{ threads = [Environment]::ProcessorCount; ram = [int][Math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)
         card = $(if ($card) { $card } else { '?' }); video = [double]$memory[[string]$card]; dedicated = [bool]$strong; more = $strong.Count -and $names.Count -gt $strong.Count }
 }
-# Zawsze pod FPS. Mocniejszy komputer dostaje najwyżej większy zasięg widzenia, nigdy ładniejszą grafikę.
+# Zawsze pod FPS. Mocniejszy komputer dostaje najwyżej większy zasięg widzenia, nigdy ładniejszą grafikę. Graczy widać zawsze z największej odległości.
 function Get-FpsPlan($pc) {
     $level = if (-not $pc.dedicated -or $pc.ram -lt 8 -or $pc.threads -le 4) { 0 } elseif ($pc.ram -ge 15 -and $pc.threads -ge 8 -and $pc.video -ge 5.5) { 2 } else { 1 }
     $ram = if ($pc.ram -ge 15) { 4096 } elseif ($pc.ram -ge 7) { 3072 } else { 2048 }
@@ -3198,7 +3198,7 @@ function Get-FpsPlan($pc) {
     [pscustomobject]@{ distance = (6, 8, 10)[$level]; ram = [int][Math]::Max(2048, [Math]::Min([Math]::Max($settings.ram, $ram), [Math]::Floor($pc.ram / 2) * 1024))
         options = 'simulationDistance:5', 'enableVsync:false', 'maxFps:260', 'graphicsPreset:"custom"', 'ao:false', 'biomeBlendRadius:0', 'chunkSectionFadeInTime:0.0', 'cutoutLeaves:false',
             'entityShadows:false', 'maxAnisotropyBit:1', 'textureFiltering:0', 'improvedTransparency:false', 'renderClouds:"false"', 'vignette:false', 'weatherRadius:3', 'menuBackgroundBlurriness:0', 'prioritizeChunkUpdates:0',
-            "particles:$(if ($level) { 1 } else { 2 })", "entityDistanceScaling:$(if ($level) { '1.0' } else { '0.75' })" }
+            "particles:$(if ($level) { 1 } else { 2 })", 'entityDistanceScaling:5.0' }
 }
 # Zmienia w options.txt tylko podane wiersze i zwraca ich poprzednie wartości; $null usuwa wiersz
 function Set-GameOptions($changes, $folder = $game) {

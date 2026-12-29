@@ -15,7 +15,7 @@ W zakładce **Ustawienia** przycisk **Skrót na pulpicie i w menu Start** pozwal
 ## Język i FPS
 
 - **Język launchera i gry** zmienisz w **Ustawieniach**: polski, angielski, niemiecki, hiszpański, francuski, ukraiński i czeski. Rzadsze komunikaty w językach innych niż polski są po angielsku. Gra dostaje ten język przy najbliższym uruchomieniu; jeśli potem wybierzesz inny w samej grze, zostanie. Menu Black Panther w grze jest w tych samych siedmiu językach, a Black Panther Miner po polsku i angielsku. Tłumaczenia leżą w plikach `tlo/jezyk-*.txt`.
-- **Zwiększ FPS** w **Ustawieniach** sprawdza procesor, pamięć i kartę graficzną, a potem dobiera ustawienia gry, zawsze pod jak najwięcej klatek. Mocniejszy komputer dostaje tylko większy zasięg widzenia. Po paru minutach grania launcher pokazuje średni FPS przed zmianą i po niej. **Cofnij** przywraca poprzednie ustawienia. Pomiar zostaje na Twoim komputerze.
+- **Zwiększ FPS** w **Ustawieniach** sprawdza procesor, pamięć i kartę graficzną, a potem dobiera ustawienia gry, zawsze pod jak najwięcej klatek. Mocniejszy komputer dostaje tylko większy zasięg widzenia. Graczy zawsze widać z największej odległości (500%). Po paru minutach grania launcher pokazuje średni FPS przed zmianą i po niej. **Cofnij** przywraca poprzednie ustawienia. Pomiar zostaje na Twoim komputerze.
 
 ## Profile i modpacki
 
@@ -85,6 +85,7 @@ Wbudowany profil **Multikonta** pozwala włączyć tę samą grę kilka razy nar
 - W menu pod prawym Shiftem zacznij pisać, żeby znaleźć moduł.
 - **Układy HUD** (zakładka Moduły, ikona warstw): gotowe układy PvP, Kopanie i Budowanie oraz własne. Przełączysz je klawiszem, a kodem przekażesz znajomemu.
 - Rozmiar główek, strzałek, podpisów i listy znajomych zmienisz suwakami w ustawieniach radaru.
+- **Duże bitwy** (zakładka Moduły, PvP) włączają się same, gdy wokół jest co najmniej 15 graczy, i dają więcej FPS. Gracze rysują się bez zmian i z tej samej odległości. Znikają tylko: połysk zaklęć dalej niż 8 bloków, cząsteczki uderzeń dalej niż 12, przedmioty na ziemi dalej niż 20 oraz cienie.
 - **Autoclicker** włączysz w launcherze, w **Ustawieniach**, w części **Na własną odpowiedzialność**, gdy gra jest zamknięta. W grze trzymaj **R** razem z lewym (12-14 kliknięć na sekundę) albo prawym przyciskiem myszy (50). Suwakiem ustawisz do 100. Po puszczeniu **R** przestaje klikać, a **F8** całkiem go wyłącza. Lewy klika też na blokach, a zwykłe kopanie przywrócisz opcją **Na blokach kop normalnie**. Klawisze, tempo i kopanie bez trzymania myszy zmienisz pod prawym Shiftem, **Mody**, **Autoclicker**. Nie klika w ekwipunku i innych oknach. Wiele serwerów go zabrania. Tam, gdzie broń ma czas odnowienia (Minecraft 1.9 i nowsze), szybkie klikanie osłabia ciosy.
 - **Waypointy** (prawy Shift, zakładka Waypointy): wpisz nazwę i koordynaty albo kliknij **Tu stoję**. W świecie zobaczysz znacznik z nazwą i odległością. Kliknij waypoint na liście, żeby go zmienić, oko go chowa, a X usuwa. Każdy świat i serwer ma osobną listę, a znacznik widać tylko w wymiarze, w którym powstał.
 - W zakładce Waypointy przycisk **Opcje** zmienia rozmiar pinezki i napisów, widoczność, zasięg i słup światła. Klawisz **U** dodaje waypoint tam, gdzie stoisz (zmienisz go w sterowaniu gry).
