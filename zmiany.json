@@ -3,6 +3,7 @@
     "wersja": "2.43",
     "data": "2026-12-29",
     "zmiany": [
+      { "tytul": "Wspólne ustawienia", "opis": "Opcje gry, sterowanie, HUD, moduły i serwery są takie same w głównym profilu, w Tierach i w innych profilach z klientem. Zmiana w jednym działa wszędzie." },
       { "tytul": "Wspólne konta", "opis": "Konto dodane raz działa w każdym profilu i w multikontach. Nie trzeba już logować się w każdym osobno." },
       { "tytul": "Wspólne paczki zasobów", "opis": "Paczki i ich włączenie są takie same w profilach z tą samą wersją gry. Własne paczki mają tylko modpacki." }
     ]

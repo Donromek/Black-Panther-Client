@@ -2188,6 +2188,102 @@ function Sync-PackList {
     [void](Set-GameOptions $change)
     [IO.File]::WriteAllText("$game\config\bp-paczki.txt", $key, $utf8)
 }
+# Ustawienia gry, sterowanie, HUD, moduły i serwery są te same we wszystkich profilach z klientem. Wygrywa ostatnia zmiana, a na początku główny profil.
+Add-Type -TypeDefinition @'
+using System; using System.Collections.Generic; using System.IO; using System.Linq; using System.Security.Cryptography; using System.Text; using System.Text.RegularExpressions;
+public static class BpUstawienia {
+    const string Marks = @"config\bp-ustawienia.txt", Lines = @"config\bp-ustawienia-opcje.txt", Backup = "ustawienia-przed-polaczeniem";
+    // konta, skiny, statystyki, shader i znaczniki launchera należą do jednego profilu; paczki łączy Sync-PackList
+    static readonly Regex Own = new Regex(@"^config\\(ias|bp-(paczki|konto|fps|domyslnie|ustawienia|glowny|klawisze|multi)|blackpanther-skin|friendradar-launcher|kopaczlol-stats|iris\.properties|.*fingerprint)|\.(bak|old|tmp|log|bp-nowy)$", RegexOptions.IgnoreCase);
+    static readonly Regex Packs = new Regex("^(incompatibleR|r)esourcePacks:");
+
+    static string Hash(byte[] d) { using (var sha = SHA256.Create()) return BitConverter.ToString(sha.ComputeHash(d), 0, 12).Replace("-", ""); }
+    // plik pusty albo ucięty przez nagłe wyłączenie komputera nie może trafić do innych profili
+    static byte[] Good(string file) {
+        try {
+            if (new FileInfo(file).Length > 2000000) return null;
+            byte[] d = File.ReadAllBytes(file); if (d.Length == 0 || d[0] == 0) return null;
+            if (file.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) { int i = d.Length - 1; while (i > 0 && d[i] <= 32) i--; if (d[i] != '}' && d[i] != ']') return null; }
+            return d;
+        } catch (IOException) { return null; } catch (UnauthorizedAccessException) { return null; }
+    }
+    static void Write(string file, byte[] data) {
+        Directory.CreateDirectory(Path.GetDirectoryName(file));
+        string part = file + ".bp-nowy"; File.WriteAllBytes(part, data);
+        if (File.Exists(file)) File.Replace(part, file, null); else File.Move(part, file);
+    }
+    static IEnumerable<string> Files(string game) {
+        foreach (string f in new[] { "servers.dat", "crosshair_config.ccmcfg" }) if (File.Exists(Path.Combine(game, f))) yield return f;
+        string config = Path.Combine(game, "config"); if (!Directory.Exists(config)) yield break;
+        foreach (string f in Directory.GetFiles(config, "*", SearchOption.AllDirectories)) { string name = f.Substring(game.Length + 1); if (!Own.IsMatch(name)) yield return name; }
+    }
+    static Dictionary<string, string> Table(string file, char sep) {
+        var t = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (File.Exists(file)) foreach (string l in File.ReadAllLines(file, Encoding.UTF8)) { int i = l.IndexOf(sep); if (i > 0) t[l.Substring(0, i)] = l.Substring(i + 1); }
+        return t;
+    }
+    static void Save(string file, Dictionary<string, string> t, char sep) {
+        byte[] data = new UTF8Encoding(false).GetBytes(string.Concat(t.Select(p => p.Key + sep + p.Value + "\n")));
+        if (!File.Exists(file) || !File.ReadAllBytes(file).SequenceEqual(data)) Write(file, data);
+    }
+    static void Keep(string game, string name) {
+        string to = Path.Combine(game, Backup, name); if (File.Exists(to)) return;
+        Directory.CreateDirectory(Path.GetDirectoryName(to)); File.Copy(Path.Combine(game, name), to);
+    }
+
+    // games: foldery gry, główny pierwszy. Żadna z tych gier nie może teraz działać.
+    public static void Sync(string store, string[] games) {
+        games = games.Where(Directory.Exists).ToArray(); if (games.Length < 2 && !Directory.Exists(store)) return;
+        var marks = games.ToDictionary(g => g, g => Table(Path.Combine(g, Marks), '|'));
+        var first = games.Where(g => !File.Exists(Path.Combine(g, Marks))).ToList();
+        foreach (string name in games.SelectMany(Files).Distinct(StringComparer.OrdinalIgnoreCase).ToList()) try {
+            string common = Path.Combine(store, name); byte[] now = File.Exists(common) ? File.ReadAllBytes(common) : null, best = null; DateTime when = DateTime.MinValue;
+            foreach (string g in games) {
+                string file = Path.Combine(g, name), old; if (!File.Exists(file)) continue;
+                bool known = marks[g].TryGetValue(name, out old); if (!known && (now != null || best != null)) continue;
+                byte[] mine = Good(file); if (mine == null || (known && Hash(mine) == old)) continue;
+                DateTime time = File.GetLastWriteTimeUtc(file); if (time > when) { best = mine; when = time; }
+            }
+            if (best != null) { now = best; Write(common, now); }
+            if (now == null) continue;
+            string hash = Hash(now);
+            foreach (string g in games) try {
+                string file = Path.Combine(g, name);
+                if (!File.Exists(file) || Hash(File.ReadAllBytes(file)) != hash) { if (first.Contains(g) && File.Exists(file)) Keep(g, name); Write(file, now); }
+                marks[g][name] = hash;
+            } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        } catch (IOException) { } catch (UnauthorizedAccessException) { }
+
+        // options.txt łączy się wierszami: profil bez jakiegoś moda nie ma jego klawiszy, a inne nie mogą ich przez to stracić
+        string all = Path.Combine(store, "options.txt"); var shared = Table(all, ':');
+        foreach (string g in games.Where(g => File.Exists(Path.Combine(g, "options.txt"))).OrderBy(g => File.Exists(Path.Combine(g, Lines)) ? File.GetLastWriteTimeUtc(Path.Combine(g, "options.txt")) : DateTime.MinValue)) {
+            bool known = File.Exists(Path.Combine(g, Lines)); var old = Table(Path.Combine(g, Lines), ':'); string was;
+            foreach (var p in Table(Path.Combine(g, "options.txt"), ':')) {
+                if (Packs.IsMatch(p.Key + ":") || (known && old.TryGetValue(p.Key, out was) && was == p.Value)) continue;
+                if (known && old.ContainsKey(p.Key) || !shared.ContainsKey(p.Key)) shared[p.Key] = p.Value;
+            }
+        }
+        if (shared.Count > 0) {
+            Save(all, shared, ':');
+            foreach (string g in games) try {
+                string file = Path.Combine(g, "options.txt"); var lines = File.Exists(file) ? File.ReadAllLines(file, Encoding.UTF8).ToList() : new List<string>();
+                var left = new Dictionary<string, string>(shared, StringComparer.OrdinalIgnoreCase); bool changed = false; string now;
+                for (int i = 0; i < lines.Count; i++) {
+                    int at = lines[i].IndexOf(':'); if (at < 1 || !left.TryGetValue(lines[i].Substring(0, at), out now)) continue;
+                    left.Remove(lines[i].Substring(0, at)); string line = lines[i].Substring(0, at + 1) + now; if (line != lines[i]) { lines[i] = line; changed = true; }
+                }
+                // numer wersji musi być na początku
+                if (left.ContainsKey("version")) { lines.Insert(0, "version:" + left["version"]); left.Remove("version"); changed = true; }
+                foreach (var p in left) { lines.Add(p.Key + ":" + p.Value); changed = true; }
+                if (changed) { if (first.Contains(g) && File.Exists(file)) Keep(g, "options.txt"); Write(file, new UTF8Encoding(false).GetBytes(string.Join("\r\n", lines) + "\r\n")); }
+                Save(Path.Combine(g, Lines), shared, ':');
+            } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+        foreach (string g in games) Save(Path.Combine(g, Marks), marks[g], '|');
+    }
+}
+'@
+
 # $folder: gra, która zaraz wystartuje. Bez niego tylko zbiera zmiany z profili.
 function Sync-Shared($folder = '') {
     $plain = @(Get-Profiles | Where-Object { -not $_.multi })
@@ -2203,8 +2299,8 @@ function Sync-Shared($folder = '') {
             Copy-Item -LiteralPath $last -Destination "$folder\config\bp-konto.txt" -Force
         }
     } catch { }
-    # włączonej grze nie można zabrać paczek ani zmienić ustawień
-    if (Get-Process javaw -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith("$runtime\java", [StringComparison]::OrdinalIgnoreCase) }) { return }
+    # włączonej grze nie można zabrać paczek ani zmienić ustawień; przed startem zwykłej gry działać mogą tylko multikonta
+    if ($folder -ne $game -and (Get-Process javaw -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith("$runtime\java", [StringComparison]::OrdinalIgnoreCase) })) { return }
     foreach ($p in $plain) {
         $to = Get-SharedPacks $p; $from = "$($p.game)\resourcepacks"
         if (-not $to -or $to -eq $from -or -not (Test-Path -LiteralPath $from)) { continue }
@@ -2215,6 +2311,7 @@ function Sync-Shared($folder = '') {
         } catch { } }
     }
     try { Sync-PackList } catch { }
+    try { [BpUstawienia]::Sync("$root\ustawienia", [string[]]@($plain | Where-Object { $_.client -and -not $_.modpack } | ForEach-Object { $_.game })) } catch { }
 }
 
 # Gra startuje bez konta: użytkownik loguje się w menu przez In-Game Account Switcher
@@ -5659,7 +5756,7 @@ function Select-Tiers {
         }
     }
     if ($p.id -ne $current.id) { Switch-Profile $p }
-    if ($new) { Show-Info "Nie ma w nim autoclickera, kopacza ani farmienia. Ustawienia gry, HUD i serwery są z głównego profilu, a konta i paczki zasobów są wspólne.`n`nPrzed testem sprawdź jeszcze, co dopuszcza regulamin tierlisty." 'Profil Tiery jest gotowy' }
+    if ($new) { Show-Info "Nie ma w nim autoclickera, kopacza ani farmienia. Ustawienia gry, HUD, serwery, konta i paczki zasobów są wspólne z głównym profilem.`n`nPrzed testem sprawdź jeszcze, co dopuszcza regulamin tierlisty." 'Profil Tiery jest gotowy' }
 }
 function Remove-Profile($p) {
     if ($p.builtIn) { throw 'Wbudowanego profilu nie da się usunąć.' }
