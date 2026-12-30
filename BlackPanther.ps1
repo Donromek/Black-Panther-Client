@@ -843,10 +843,14 @@ public static class BpMulti {
         if (text.Length > 256) throw new ArgumentException("Najwyżej 256 znaków.");
         var slots = Listening(multi);
         if (slots.Length == 0) throw new ArgumentException("Żadne włączone konto nie ma jeszcze konsoli. Zamknij wszystkie konta i włącz je ponownie.");
-        string away = "";
-        if (!server) {
+        string away = ""; var states = slots.ToDictionary(n => n, n => Card(multi, n)[0]);
+        if (server) {
+            var busy = slots.Where(n => states[n] == "serwer" || states[n] == "laczy").ToArray();
+            if (busy.Length == slots.Length) throw new ArgumentException("Wszystkie włączone konta są już połączone. Żeby zmienić serwer, kliknij najpierw Wyjdź z serwera.");
+            if (busy.Length > 0) away = ". Pominięte, bo już połączone: " + string.Join(", ", busy);
+            slots = slots.Except(busy).ToArray();
+        } else {
             // konto, które się wczytuje albo jest w menu, zgubiłoby komendę bez śladu
-            var states = slots.ToDictionary(n => n, n => Card(multi, n)[0]);
             var there = slots.Where(n => states[n] == "serwer" || states[n] == "swiat").ToArray();
             if (there.Length == 0) throw new ArgumentException("Żadne konto nie jest jeszcze na serwerze. Poczekaj, aż wejdą, i wyślij ponownie.");
             if (there.Length < slots.Length) away = ". Nie są na serwerze: " + string.Join(", ", slots.Except(there));
@@ -863,6 +867,21 @@ public static class BpMulti {
         foreach (string file in ready) File.Move(file + ".tmp", file + ".txt");
         try { Remember(multi, server, text); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         return "Wysłano na konta: " + string.Join(", ", slots) + away;
+    }
+    // Wszystkie konta wychodzą z serwera naraz, także te, które dopiero się łączą
+    public static string Quit(string multi) {
+        var slots = Listening(multi); var there = slots.Where(n => { string s = Card(multi, n)[0]; return s == "serwer" || s == "laczy"; }).ToArray();
+        foreach (int n in slots) {
+            string file = Path.Combine(multi, "konto-" + n, "bp-konsola", DateTime.UtcNow.Ticks.ToString("d19"));
+            File.WriteAllText(file + ".tmp", "wyjscie"); File.Move(file + ".tmp", file + ".txt");
+        }
+        if (there.Length == 0) throw new ArgumentException("Żadne konto nie jest na serwerze.");
+        return "Wychodzą z serwera: " + string.Join(", ", there);
+    }
+    public static Func<string> Quitter(string multi) { return () => Quit(multi); }
+    // Wczytana gra co pół minuty odświeża datę przebiegu. Gdy przestaje, to się zawiesiła.
+    public static bool Frozen(string multi, int slot) {
+        var file = new FileInfo(Flow(multi, slot)); return Card(multi, slot)[0] != "" && file.Exists && file.LastWriteTimeUtc < DateTime.UtcNow.AddSeconds(-100);
     }
 }
 '@
@@ -1101,7 +1120,7 @@ public static class BpGrid {
     internal static System.Windows.Controls.Primitives.ButtonBase Play;
     internal static string Art, Title;
     internal static Func<bool, string, string> Send;
-    internal static Func<string> Report;
+    internal static Func<string> Report, Quit;
     public static Func<string, string> T = s => s;
     static Thread thread;
     static GridForm form;
@@ -1118,7 +1137,7 @@ public static class BpGrid {
     }
     public static void Setup(string art, string title, System.Windows.Controls.Primitives.ButtonBase play) { Art = art; Title = title; Play = play; }
     // Wysyłanie z pola na dole okna: czy to adres serwera i tekst
-    public static void Console(Func<bool, string, string> send, Func<string> report) { Report = report; Send = send; }
+    public static void Console(Func<bool, string, string> send, Func<string> report, Func<string> quit) { Report = report; Quit = quit; Send = send; }
     public static void Say(string text) { Note = T(text); }
     public static void Allow(bool add) { CanAdd = add; }
     // Kliknięty kafelek w launcherze: wspólne okno na wierzch, z tym kontem jako aktywnym
@@ -1356,8 +1375,8 @@ class GridForm : Form {
         foreach (var z in tabs) { int w = Math.Min(most, Wide(z.Text) + S(24)); z.R = new Rectangle(x, y, w, h); x += w + S(6); zones.Add(z); }
         if (BpGrid.Send != null) {
             y = ClientSize.Height - S(34); right = ClientSize.Width - S(8);
-            foreach (var z in new[] { new Zone { Id = -4, Text = BpGrid.T("Wejdź na serwer") }, new Zone { Id = -3, Text = BpGrid.T("Wyślij") } }) { int w = Wide(z.Text) + S(24); right -= w; z.R = new Rectangle(right, y, w, h); zones.Add(z); right -= S(8); }
-            if (sent != "") { int w = Math.Min(Wide(sent) + S(16), ClientSize.Width / 2); right -= w; zones.Add(new Zone { R = new Rectangle(right, y, w, h), Id = -2, Text = sent }); right -= S(8); }
+            foreach (var z in new[] { new Zone { Id = -5, Text = BpGrid.T("Wyjdź z serwera") }, new Zone { Id = -4, Text = BpGrid.T("Wejdź na serwer") }, new Zone { Id = -3, Text = BpGrid.T("Wyślij") } }) { int w = Wide(z.Text) + S(24); right -= w; z.R = new Rectangle(right, y, w, h); zones.Add(z); right -= S(8); }
+            if (sent != "") { int w = Math.Min(Wide(sent) + S(16), Math.Max(0, right - S(8)) / 2); right -= w; zones.Add(new Zone { R = new Rectangle(right, y, w, h), Id = -2, Text = sent }); right -= S(8); }
             line.Font = Face(); field = new Rectangle(S(8), y, Math.Max(S(80), right - S(8)), h);
             line.SetBounds(field.X + S(10), field.Y + (h - line.Height) / 2, field.Width - S(20), line.Height);
             if (!line.Visible) { line.Visible = true; SendCue(line.Handle, 0x1501, (IntPtr)1, BpGrid.T("Czat albo /komenda na wszystkie konta")); }
@@ -1368,6 +1387,11 @@ class GridForm : Form {
     DateTime watch, look;
     void Say(bool server) {
         try { sent = BpGrid.T(BpGrid.Send(server, line.Text)); line.Clear(); watch = server ? DateTime.UtcNow.AddMinutes(2) : DateTime.MinValue; look = DateTime.UtcNow.AddSeconds(1); } catch (Exception e) { sent = BpGrid.T(e.GetBaseException().Message); }
+        Arrange(); line.Focus();
+    }
+    void Quit() {
+        watch = DateTime.MinValue;
+        try { sent = BpGrid.T(BpGrid.Quit()); } catch (Exception e) { sent = BpGrid.T(e.GetBaseException().Message); }
         Arrange(); line.Focus();
     }
     static Rectangle Cell(Rectangle a, int c, int cols, int r, int rows, int gap) {
@@ -1419,13 +1443,14 @@ class GridForm : Form {
     Zone At(Point p) { return zones.FirstOrDefault(z => z.R.Contains(p)); }
     protected override void OnMouseMove(MouseEventArgs e) {
         var z = At(e.Location); int id = z == null ? -99 : z.Id;
-        if (id != hover) { hover = id; Cursor = id > -2 || id == -3 || id == -4 ? Cursors.Hand : Cursors.Default; Invalidate(); }
+        if (id != hover) { hover = id; Cursor = id > -2 || id <= -3 && id >= -5 ? Cursors.Hand : Cursors.Default; Invalidate(); }
     }
     protected override void OnMouseLeave(EventArgs e) { hover = -99; Invalidate(); }
     protected override void OnMouseUp(MouseEventArgs e) {
         var z = At(e.Location);
         if (BpGrid.Send != null && field.Contains(e.Location)) { line.Focus(); return; }
         if (z != null && (z.Id == -3 || z.Id == -4)) { Say(z.Id == -4); return; }
+        if (z != null && z.Id == -5) { Quit(); return; }
         if (z != null && z.Id == -1) {
             var play = BpGrid.Play;
             if (play != null) play.Dispatcher.BeginInvoke(new Action(() => { if (play.IsEnabled && BpGrid.CanAdd) play.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); }));
@@ -1530,7 +1555,7 @@ function Update-Grid {
         [BpGrid]::Setup("$root\tlo", "Minecraft $($current.minecraft) | Black Panther Client | Multikonta", $ui.Play)
         [BpGrid]::T = [BpLang]::Get()
         [BpGrid]::Accent = [Drawing.ColorTranslator]::FromHtml($accent)
-        if ($settings.console) { [BpGrid]::Console([BpMulti]::Sender($multiDir), [BpMulti]::Reporter($multiDir)) }
+        if ($settings.console) { [BpGrid]::Console([BpMulti]::Sender($multiDir), [BpMulti]::Reporter($multiDir), [BpMulti]::Quitter($multiDir)) }
         $script:grid = $true
     }
     [BpGrid]::Set([int[]]$on, [int[]]@($on | ForEach-Object { $slots[$_].Id }), [bool](Get-FreeSlot))
@@ -1627,7 +1652,7 @@ $slotTiles = @{}
 $tileStates = @{
     'loguje' = 'loguje się', '#F2A65A', 'Loguje się na ostatnie konto.'; 'menu' = 'w menu', '#D5DAE0', 'Jest w menu gry.'; 'laczy' = 'łączy się', '#F2A65A', 'Łączy się z serwerem.'
     'serwer' = 'na serwerze', $accent, 'Jest na serwerze'; 'swiat' = 'w świecie', $accent, 'Jest w świecie.'; 'odrzucone' = 'odrzucone', '#E5736B', 'Nie weszło na serwer'
-    'niezalogowane' = 'bez konta', '#F2A65A', 'Wybierz konto ikoną kont w menu gry.'
+    'niezalogowane' = 'bez konta', '#F2A65A', 'Wybierz konto ikoną kont w menu gry.'; 'zawieszone' = 'zawieszone', '#E5736B', 'Gra się zawiesiła. Zamknij ją krzyżykiem i kliknij kafelek, żeby włączyć konto od nowa.'
 }
 function Update-Tiles {
     if (-not $current.multi -or $ui.PagePlay.Visibility -ne 'Visible') { return }
@@ -1638,11 +1663,14 @@ function Update-Tiles {
             $tile.FindName('number').Text = "$n"
             $tile.DataContext = $n
             $tile.Add_Click({ param($sender) $slot = $sender.DataContext; Invoke-Safe { Open-Slot $slot } })
+            $tile.FindName('close').DataContext = $n
+            $tile.FindName('close').Add_Click({ param($sender, $e) $e.Handled = $true; $slot = $sender.DataContext; Invoke-Safe { Close-Slot $slot } })
             [void]$ui.SlotTiles.Children.Add($tile)
             $slotTiles[$n] = $tile
         }
         $on = $slots[$n] -and -not $slots[$n].HasExited
         $state, $detail, $nick = [BpMulti]::Card($multiDir, $n)
+        if ($on -and [BpMulti]::Frozen($multiDir, $n)) { $state = 'zawieszone'; $detail = '' }
         $key = "$([bool]$on)|$state|$detail|$nick"
         if ($tile.Tag -eq $key) { continue }
         $tile.Tag = $key
@@ -1650,14 +1678,34 @@ function Update-Tiles {
         $tile.FindName('state').Text = $word
         $tile.FindName('state').Foreground = $color
         $tile.FindName('dot').Fill = $color
-        $tile.FindName('dot').Visibility = if ($on) { 'Visible' } else { 'Collapsed' }
+        $tile.FindName('close').Visibility = $tile.FindName('dot').Visibility = if ($on) { 'Visible' } else { 'Collapsed' }
         $tile.FindName('number').Foreground = if ($on) { '#ECEEF1' } else { '#8C9198' }
         $tile.FindName('nick').Text = if ($nick) { $nick } elseif ($on) { "Konto $n" } else { 'Wolne' }
         $tile.FindName('nick').Foreground = if ($on) { '#ECEEF1' } else { '#8C9198' }
-        $tile.BorderBrush = if (-not $on) { '#26FFFFFF' } elseif ($state -in 'serwer', 'swiat') { "#80$($accent.Substring(1))" } elseif ($state -eq 'odrzucone') { '#80E5736B' } else { '#4DFFFFFF' }
+        $tile.BorderBrush = if (-not $on) { '#26FFFFFF' } elseif ($state -in 'serwer', 'swiat') { "#80$($accent.Substring(1))" } elseif ($state -in 'odrzucone', 'zawieszone') { '#80E5736B' } else { '#4DFFFFFF' }
         $tile.Background = if ($on) { '#D9101214' } else { '#59101214' }
         $tile.ToolTip = if ($on -and $detail) { "${tip}: $detail" } else { $tip }
     }
+}
+# Zamyka jedno konto. Zawieszona gra sama by się nie zamknęła i blokowała kafelek.
+$script:closing = 0
+function Close-Slot($n) {
+    $p = $slots[$n]
+    if (-not $p -or $p.HasExited -or $script:closing) { return }
+    if (-not (Confirm-Action 'Potem kliknij kafelek, żeby włączyć to konto od nowa.' 'Zamknij' 'Anuluj' "Zamknąć konto ${n}?")) { return }
+    $script:closing = $n
+    try {
+        Set-Status "Zamykam konto $n..."
+        $p.Refresh()
+        if (-not $p.HasExited -and -not [BpMulti]::Frozen($multiDir, $n) -and $p.CloseMainWindow()) {
+            $limit = (Get-Date).AddSeconds(8)
+            Wait-Until { $p.HasExited -or (Get-Date) -gt $limit }
+        }
+        if (-not $p.HasExited) { try { $p.Kill() } catch { }; [void]$p.WaitForExit(5000) }
+        if (-not $p.HasExited) { throw "Nie udało się zamknąć konta $n. Zamknij je w Menedżerze zadań." }
+        if ($slots[$n] -eq $p) { $slots.Remove($n) }
+        Set-Status "Konto $n jest zamknięte."
+    } finally { $script:closing = 0; if (-not $script:closed) { Update-Slots } }
 }
 function Open-Slot($n) {
     if ($slots[$n] -and -not $slots[$n].HasExited) {
@@ -1737,7 +1785,7 @@ function Show-Session {
 function Update-Slots {
     foreach ($n in @($slots.Keys)) { if ($slots[$n].HasExited) {
         # kod inny niż 0 to awaria albo zamknięcie siłą; zwykłe wyjście z gry nie jest zgłaszane
-        if ($slots[$n].ExitCode -and $settings.webhook) { $dropCheck.lines += "Konto $n$(Get-SlotNick $n) zamknęło się przez awarię gry." }
+        if ($slots[$n].ExitCode -and $settings.webhook -and $n -ne $script:closing) { $dropCheck.lines += "Konto $n$(Get-SlotNick $n) zamknęło się przez awarię gry." }
         $slots.Remove($n)
     } }
     $free = Get-FreeSlot
@@ -3365,7 +3413,7 @@ function Update-Risk {
     $ui.NavConsole.Visibility = & $show ($settings.console -or $settings.farm)
     $ui.ConsolePart.Visibility = $ui.HistoryPart.Visibility = $ui.HistoryScroll.Visibility = & $show $settings.console
     $ui.FarmPart.Visibility = & $show $settings.farm
-    if ($script:grid) { if ($settings.console) { [BpGrid]::Console([BpMulti]::Sender($multiDir), [BpMulti]::Reporter($multiDir)) } else { [BpGrid]::Console($null, $null) } }
+    if ($script:grid) { if ($settings.console) { [BpGrid]::Console([BpMulti]::Sender($multiDir), [BpMulti]::Reporter($multiDir), [BpMulti]::Quitter($multiDir)) } else { [BpGrid]::Console($null, $null, $null) } }
     $win.UpdateLayout()
     foreach ($q in 'Play', 'Profiles', 'Mods', 'Shots', 'Skins', 'Console', 'Settings', 'Repair') { if ($ui["Nav$q"].IsChecked) { Move-Lamp $ui["Nav$q"] } }
 }
@@ -4586,7 +4634,13 @@ $xaml = @'
             <Ellipse x:Name="dot" Width="6" Height="6" VerticalAlignment="Center" Margin="0,1,5,0"/>
             <TextBlock x:Name="state" FontSize="12"/>
           </StackPanel>
-          <TextBlock x:Name="nick" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Bottom" Margin="10,0,9,4"/>
+          <TextBlock x:Name="nick" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Bottom" Margin="10,0,24,4"/>
+          <Button x:Name="close" Width="22" Height="22" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,1,1" Cursor="Hand" ToolTip="Zamknij to konto" Visibility="Collapsed" FocusVisualStyle="{StaticResource Focus}">
+            <Button.Template><ControlTemplate TargetType="Button">
+              <Border Background="Transparent"><Path x:Name="x" Data="M0,0 L8,8 M8,0 L0,8" Stroke="#8C9198" StrokeThickness="1.4" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+              <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="x" Property="Stroke" Value="#E5736B"/></Trigger></ControlTemplate.Triggers>
+            </ControlTemplate></Button.Template>
+          </Button>
         </Grid>
       </Button>
     </DataTemplate>
@@ -4973,7 +5027,8 @@ $xaml = @'
               <TextBox x:Name="ConsoleText" MaxLength="256"/>
               <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
                 <Button x:Name="ConsoleSend" Style="{StaticResource Primary}" Content="Wyślij"/>
-                <Button x:Name="ConsoleJoin" Content="Wejdź na serwer" Margin="10,0,0,0"/>
+                <Button x:Name="ConsoleJoin" Content="Wejdź na serwer" Margin="10,0,0,0" ToolTip="Konta, które są już na serwerze, zostają tam, gdzie są."/>
+                <Button x:Name="ConsoleQuit" Content="Wyjdź z serwera" Margin="10,0,0,0" ToolTip="Wszystkie konta naraz wychodzą do menu gry."/>
               </StackPanel>
               <TextBlock x:Name="ConsoleNote" FontSize="14" Foreground="#C6D478" TextWrapping="Wrap" Margin="0,6,0,0"/>
               </StackPanel>
@@ -6860,6 +6915,7 @@ $ui.QueueStop.Add_Click({ $script:queueOn = $false; $ui.QueueText.Text = 'Kończ
 $ui.ConsoleClear.Add_Click({ Invoke-Safe { [BpMulti]::Forget($multiDir); Show-History } })
 $ui.ConsoleSend.Add_Click({ Invoke-Safe { Send-Console $false } })
 $ui.ConsoleJoin.Add_Click({ Invoke-Safe { Send-Console $true } })
+$ui.ConsoleQuit.Add_Click({ Invoke-Safe { $ui.ConsoleNote.Text = ''; $script:consoleWatch = $null; $ui.ConsoleNote.Text = [BpMulti]::Quit($multiDir) } })
 $ui.FpsBoost.Add_Click({ Invoke-Safe { Start-FpsBoost } })
 $ui.FpsUndo.Add_Click({ Invoke-Safe { Undo-FpsBoost } })
 $ui.RiskConsole.Add_Click({ param($sender) Invoke-Safe { try { [void](Switch-Risk 'console' $sender.IsChecked) } finally { Update-Risk } } })

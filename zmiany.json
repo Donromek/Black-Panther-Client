@@ -1,5 +1,14 @@
 [
   {
+    "wersja": "2.44",
+    "data": "2026-12-30",
+    "zmiany": [
+      { "tytul": "Zamykanie jednego konta", "opis": "Krzyżyk na kafelku zamyka konto, także zawieszone. Potem kliknij kafelek, żeby włączyć je od nowa." },
+      { "tytul": "Wyjdź z serwera", "opis": "Nowy przycisk w Konsoli i we wspólnym oknie. Wszystkie konta wychodzą naraz do menu gry." },
+      { "tytul": "Wejdź na serwer omija połączone konta", "opis": "Konta, które są już na serwerze, zostają na nim, a wchodzą tylko pozostałe." }
+    ]
+  },
+  {
     "wersja": "2.43",
     "data": "2026-12-29",
     "zmiany": [
