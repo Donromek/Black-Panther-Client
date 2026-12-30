@@ -54,7 +54,7 @@ Wbudowany profil **Multikonta** pozwala włączyć tę samą grę kilka razy nar
 
 - Ten profil ma mody zmniejszające zużycie komputera, kopanie, autosprint i fullbright, bez radaru, HUD i animowanych teł.
 - Sterowanie, dźwięki, czat, lista serwerów i ustawienia Black Panther Minera przechodzą z głównego profilu, gdy włączasz konto. To, co zmienisz w samym koncie, zostaje, dopóki nie zmienisz tego samego w głównym profilu. Grafika i paczki zasobów nie przechodzą, żeby konta zużywały mało.
-- Okno, w którym grasz, ma do 60 klatek na sekundę, okna w tle 3, a zminimalizowane nie są rysowane. Zasięg widzenia to 2 chunki, więcej ustawisz w opcjach gry.
+- Okno, w którym grasz, ma do 60 klatek na sekundę, okna w tle 3 (we wspólnym oknie 5), a zminimalizowane nie są rysowane. Zasięg widzenia to 2 chunki, więcej ustawisz w opcjach gry.
 - Okno, które jest w tle, po chwili oddaje niepotrzebną pamięć RAM. Zostaje jej wtedy zwykle kilkaset MB na konto. Reszta trafia do pliku wymiany Windows, więc na dużo kont zostaw kilkanaście GB wolnego dysku systemowego. Naraz możesz mieć do 16 kont. Każde konto może użyć do 2 GB pamięci na dane gry, ale zajmuje tyle tylko wtedy, gdy naprawdę potrzebuje. Limit zmienisz w **Ustawieniach**, gdy wybrany jest ten profil.
 - Każde konto ma **autosprint** i **fullbright**, oba od razu włączone. Klawisze do ich przełączania ustawisz w sterowaniu gry.
 - Każde konto ma też **Black Panther Miner**: **K** otwiera panel, a **L** włącza i zatrzymuje kopanie. Kopie również wtedy, gdy okno jest w tle.

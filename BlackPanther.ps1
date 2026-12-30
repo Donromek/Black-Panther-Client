@@ -1065,14 +1065,17 @@ function Initialize-Slot($n) {
         [IO.File]::WriteAllText("$dir\config\bp-klawisze.txt", '1', $utf8)
     }
     if (-not (Test-Path -LiteralPath "$dir\config\dynamic_fps.json")) { [IO.File]::WriteAllText("$dir\config\dynamic_fps.json", $multiFps, $utf8) }
-    # konta we wspólnym oknie widać cały czas, więc rysują 10 klatek zamiast 3; własne ustawienie gracza zostaje
-    $fps = if (Test-GridSlot $n) { 10 } else { 3 }
+    # konta we wspólnym oknie widać cały czas, więc rysują 5 klatek zamiast 3; własne ustawienie gracza zostaje
+    $fps = if (Test-GridSlot $n) { 5 } else { 3 }
+    # do wersji 2.45 we wspólnym oknie było 10 klatek
+    $was = if ([IO.File]::ReadAllText("$dir\config\bp-multi.txt").Trim() -eq '2') { 3, 10 } else { 3, 5 }
     try {
         $dynamic = Get-Content -LiteralPath "$dir\config\dynamic_fps.json" -Raw | ConvertFrom-Json
-        if ($dynamic.states.unfocused.frame_rate_target -in (3, 10 -ne $fps)) {
+        if ($dynamic.states.unfocused.frame_rate_target -in ($was -ne $fps)) {
             $dynamic.states.unfocused.frame_rate_target = $fps
             [IO.File]::WriteAllText("$dir\config\dynamic_fps.json", ($dynamic | ConvertTo-Json -Depth 8), $utf8)
         }
+        [IO.File]::WriteAllText("$dir\config\bp-multi.txt", '3', $utf8)
     } catch { }
     return $dir
 }

@@ -1,5 +1,12 @@
 [
   {
+    "wersja": "2.46",
+    "data": "2026-12-30",
+    "zmiany": [
+      { "tytul": "Lżejsze multikonta", "opis": "Konta w tle we wspólnym oknie rysują 5 klatek na sekundę zamiast 10, więc mniej obciążają procesor i kartę graficzną. Konto, w którym grasz, działa jak dotąd." }
+    ]
+  },
+  {
     "wersja": "2.45",
     "data": "2026-12-30",
     "zmiany": [
