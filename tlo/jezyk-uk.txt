@@ -210,6 +210,7 @@ Wszystkie włączone konta są już połączone. Żeby zmienić serwer, kliknij 
 Pominięte, bo już połączone: {0} => Пропущено, вже під'єднані: {0}
 Żadne konto nie jest na serwerze. => Жоден акаунт не на сервері.
 Wychodzą z serwera: {0} => Виходять із сервера: {0}
+Zmiana konta w grze: Alt + numer => Зміна акаунта в грі: Alt + номер
 Zamknij to konto => Закрити цей акаунт
 zawieszone => зависло
 Gra się zawiesiła. Zamknij ją krzyżykiem i kliknij kafelek, żeby włączyć konto od nowa. => Гра зависла. Закрий її хрестиком і натисни плитку, щоб запустити акаунт знову.

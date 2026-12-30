@@ -1096,6 +1096,77 @@ function Move-Slot($process, $n) {
     [void]$place::SetWindowPos($process.MainWindowHandle, [IntPtr]::Zero, $x, $y, 0, 0, 0x15)
 }
 
+# Alt + numer przełącza na to konto prosto z gry, Alt + ~ na następne. Gra trzyma mysz, więc bez tego trzeba by najpierw wyjść klawiszem Windows.
+# Skróty są zajęte tylko wtedy, gdy na wierzchu jest gra z multikont albo wspólne okno.
+Add-Type -TypeDefinition @'
+using System; using System.Linq; using System.Runtime.InteropServices; using System.Text; using System.Threading;
+public static class BpKeys {
+    delegate bool EnumProc(IntPtr window, IntPtr data);
+    [StructLayout(LayoutKind.Sequential)] struct Msg { public IntPtr Window; public uint Id; public IntPtr W, L; public uint Time; public int X, Y, Private; }
+    static volatile int[][] games = new int[0][];
+    static Thread thread;
+    // numery kont i procesy gier
+    public static void Set(int[] numbers, int[] pids) {
+        games = numbers.Select((n, i) => new[] { n, pids[i] }).OrderBy(g => g[0]).ToArray();
+        if (thread != null || numbers.Length == 0) return;
+        thread = new Thread(Run) { IsBackground = true, Name = "skroty" }; thread.Start();
+    }
+    static void Run() {
+        var on = new bool[11]; Msg m;
+        SetTimer(IntPtr.Zero, IntPtr.Zero, 200, IntPtr.Zero);
+        while (GetMessage(out m, IntPtr.Zero, 0, 0) > 0) {
+            if (m.Id == 0x312) { Switch((int)m.W); continue; }
+            // zajęty przez inny program skrót spróbuje jeszcze raz za chwilę
+            bool want = games.Length > 1 && Playing(); uint key;
+            for (int i = 0; i < on.Length; i++) {
+                if (want == on[i]) continue;
+                key = i == 0 ? 0xC0u : (uint)(0x30 + i % 10);
+                if (want) on[i] = RegisterHotKey(IntPtr.Zero, i, 0x4001, key); else { UnregisterHotKey(IntPtr.Zero, i); on[i] = false; }
+            }
+        }
+    }
+    static bool Playing() {
+        IntPtr h = GetForegroundWindow(); uint pid; GetWindowThreadProcessId(h, out pid);
+        if (games.Any(g => g[1] == pid)) return true;
+        if (pid != GetCurrentProcessId()) return false;
+        var name = new StringBuilder(64); GetClassName(h, name, 64); return name.ToString().StartsWith("WindowsForms");
+    }
+    static void Switch(int number) {
+        var all = games; if (all.Length == 0) return;
+        if (number == 0) {
+            uint pid; GetWindowThreadProcessId(GetForegroundWindow(), out pid);
+            int i = Array.FindIndex(all, g => g[1] == pid); number = all[(i + 1) % all.Length][0];
+        }
+        var game = all.FirstOrDefault(g => g[0] == number); if (game == null) return;
+        IntPtr h = Find(game[1]); if (h == IntPtr.Zero || h == GetForegroundWindow()) return;
+        if (IsIconic(h)) ShowWindowAsync(h, 9);
+        SetForegroundWindow(h);
+    }
+    static IntPtr Find(int pid) {
+        IntPtr found = IntPtr.Zero;
+        EnumWindows((w, d) => {
+            uint p; GetWindowThreadProcessId(w, out p); if (p != pid || !IsWindowVisible(w)) return true;
+            var name = new StringBuilder(20); GetClassName(w, name, 20); if (name.ToString() != "GLFW30") return true;
+            found = w; return false;
+        }, IntPtr.Zero);
+        return found;
+    }
+    [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr window, int id, uint with, uint key);
+    [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr window, int id);
+    [DllImport("user32.dll")] static extern int GetMessage(out Msg m, IntPtr window, uint from, uint to);
+    [DllImport("user32.dll")] static extern IntPtr SetTimer(IntPtr window, IntPtr id, uint ms, IntPtr call);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr h, int how);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr data);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder text, int max);
+    [DllImport("kernel32.dll")] static extern uint GetCurrentProcessId();
+}
+'@
+
 # Wspólne okno na wszystkie konta. Kod powstaje dopiero przy pierwszym koncie, żeby launcher startował szybciej.
 $gridCode = @'
 using System;
@@ -1548,6 +1619,8 @@ class GridForm : Form {
 function Test-GridSlot($n) { $settings.oneWindow -and @($settings.gridSlots) -contains $n }
 function Update-Grid {
     if (-not $current.multi) { if ($script:grid) { [BpGrid]::Allow($false) }; return }
+    $all = @($slots.Keys | Sort-Object)
+    [BpKeys]::Set([int[]]$all, [int[]]@($all | ForEach-Object { $slots[$_].Id }))
     $on = @($slots.Keys | Where-Object { Test-GridSlot $_ } | Sort-Object)
     if (-not $script:grid) {
         if (-not $on) { return }
@@ -1795,7 +1868,7 @@ function Update-Slots {
     # numer konta potrzebuje miejsca, które zajmują pazury
     $ui.Play.Tag = if ($current.multi) { $null } else { 'claws' }
     if ($current.multi) {
-        $ui.LoginState.Text = if ($slots.Count) { "Włączone konta: $(($slots.Keys | Sort-Object) -join ', ')" } else { 'Żadne konto nie jest włączone.' }
+        $ui.LoginState.Text = if ($slots.Count) { "Włączone konta: $(($slots.Keys | Sort-Object) -join ', ')$(if ($slots.Count -gt 1) { '. Zmiana konta w grze: Alt + numer' })" } else { 'Żadne konto nie jest włączone.' }
         $ui.LoginState.Foreground = if ($slots.Count) { $accent } else { '#8C9198' }
     }
     Update-Film

@@ -210,6 +210,7 @@ Wszystkie włączone konta są już połączone. Żeby zmienić serwer, kliknij 
 Pominięte, bo już połączone: {0} => Omitidas, ya conectadas: {0}
 Żadne konto nie jest na serwerze. => Ninguna cuenta está en un servidor.
 Wychodzą z serwera: {0} => Saliendo del servidor: {0}
+Zmiana konta w grze: Alt + numer => Cambiar de cuenta en el juego: Alt + número
 Zamknij to konto => Cerrar esta cuenta
 zawieszone => colgada
 Gra się zawiesiła. Zamknij ją krzyżykiem i kliknij kafelek, żeby włączyć konto od nowa. => El juego se ha colgado. Ciérralo con la cruz y pulsa la casilla para volver a iniciar la cuenta.

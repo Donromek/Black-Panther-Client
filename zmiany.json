@@ -1,5 +1,12 @@
 [
   {
+    "wersja": "2.45",
+    "data": "2026-12-30",
+    "zmiany": [
+      { "tytul": "Szybka zmiana konta", "opis": "W multikontach Alt + numer przełącza prosto z gry na konto o tym numerze, a Alt + ~ na następne. Klawisz Windows nie jest już potrzebny." }
+    ]
+  },
+  {
     "wersja": "2.44",
     "data": "2026-12-30",
     "zmiany": [

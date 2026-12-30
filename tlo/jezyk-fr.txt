@@ -210,6 +210,7 @@ Wszystkie włączone konta są już połączone. Żeby zmienić serwer, kliknij 
 Pominięte, bo już połączone: {0} => Ignorés, déjà connectés : {0}
 Żadne konto nie jest na serwerze. => Aucun compte n'est sur un serveur.
 Wychodzą z serwera: {0} => Quittent le serveur : {0}
+Zmiana konta w grze: Alt + numer => Changer de compte en jeu : Alt + numéro
 Zamknij to konto => Fermer ce compte
 zawieszone => figé
 Gra się zawiesiła. Zamknij ją krzyżykiem i kliknij kafelek, żeby włączyć konto od nowa. => Le jeu a planté. Ferme-le avec la croix et clique sur la tuile pour relancer le compte.

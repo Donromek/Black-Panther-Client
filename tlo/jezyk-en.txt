@@ -524,6 +524,7 @@ Wszystkie włączone konta są już połączone. Żeby zmienić serwer, kliknij 
 Pominięte, bo już połączone: {0} => Skipped, already connected: {0}
 Żadne konto nie jest na serwerze. => No account is on a server.
 Wychodzą z serwera: {0} => Leaving the server: {0}
+Zmiana konta w grze: Alt + numer => Switch account in game: Alt + number
 Zamknij to konto => Close this account
 zawieszone => frozen
 Gra się zawiesiła. Zamknij ją krzyżykiem i kliknij kafelek, żeby włączyć konto od nowa. => The game froze. Close it with the cross and click the tile to start the account again.

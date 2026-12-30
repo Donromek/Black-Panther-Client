@@ -210,6 +210,7 @@ Wszystkie włączone konta są już połączone. Żeby zmienić serwer, kliknij 
 Pominięte, bo już połączone: {0} => Übersprungen, schon verbunden: {0}
 Żadne konto nie jest na serwerze. => Kein Konto ist auf einem Server.
 Wychodzą z serwera: {0} => Verlassen den Server: {0}
+Zmiana konta w grze: Alt + numer => Konto im Spiel wechseln: Alt + Nummer
 Zamknij to konto => Dieses Konto schließen
 zawieszone => hängt
 Gra się zawiesiła. Zamknij ją krzyżykiem i kliknij kafelek, żeby włączyć konto od nowa. => Das Spiel hängt. Schließe es mit dem Kreuz und klicke auf die Kachel, um das Konto neu zu starten.

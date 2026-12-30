@@ -210,6 +210,7 @@ Wszystkie włączone konta są już połączone. Żeby zmienić serwer, kliknij 
 Pominięte, bo już połączone: {0} => Přeskočené, už připojené: {0}
 Żadne konto nie jest na serwerze. => Žádný účet není na serveru.
 Wychodzą z serwera: {0} => Odcházejí ze serveru: {0}
+Zmiana konta w grze: Alt + numer => Přepnutí účtu ve hře: Alt + číslo
 Zamknij to konto => Zavřít tento účet
 zawieszone => zamrzlo
 Gra się zawiesiła. Zamknij ją krzyżykiem i kliknij kafelek, żeby włączyć konto od nowa. => Hra zamrzla. Zavři ji křížkem a klikni na dlaždici, abys účet spustil znovu.
