@@ -63,6 +63,10 @@ Wbudowany profil **Multikonta** pozwala włączyć tę samą grę kilka razy nar
   - Postaw konta blisko farmy. Omijają lawę i przepaście, ale nie otwierają drzwi, nie jedzą i nie opróżniają plecaka.
 - Obok multikont możesz mieć włączony główny profil. Ma pierwszeństwo do procesora.
 - W grze **Alt + numer** przełącza na konto o tym numerze (**Alt + 0** to konto 10), a **Alt + ~** na następne. Nie trzeba wychodzić klawiszem Windows. Bez wspólnego okna launcher musi zostać otwarty.
+- Konto, które się wywali albo zawiesi, launcher włącza od nowa i wraca nim na serwer. Po trzech awariach z rzędu przestaje, a powód jest w podpowiedzi kafelka. Launcher musi być otwarty, a kopanie i farmienie włączasz potem ponownie. Wyłączysz to w **Ustawieniach**.
+- Kafelek pokazuje, ile RAM-u i procesora bierze konto. Najbardziej obciążające jest pomarańczowe.
+- **Grupy** nad kafelkami dzielą konta, np. na kopacze i farmę. Gdy grupa jest wybrana, przycisk startu, konsola, wejście i wyjście z serwera oraz farmienie dotyczą tylko jej.
+- **Tryb oszczędny** sprawia, że konta w tle nic nie rysują, a dalej grają. Po najechaniu myszą okno znowu widać.
 - Krzyżyk na kafelku zamyka jedno konto, także zawieszone (kafelek pisze wtedy **zawieszone**). Kliknij kafelek, żeby włączyć je od nowa.
 - **Konsolę kont** też włączysz w **Ustawieniach**, w części **Na własną odpowiedzialność**. W zakładce **Konsola** i na dole wspólnego okna wysyła ten sam czat, komendę (np. `/warp afk`) albo wejście na serwer na wszystkie włączone konta naraz. Czat i komendy dostają tylko konta, które są już na serwerze, a **Wejdź na serwer** omija konta już połączone. **Wyjdź z serwera** wyprowadza wszystkie naraz do menu gry. Jeśli serwer odrzuci kilka wejść jednocześnie, odrzucone konta spróbują jeszcze raz, co 5 sekund jedno. Konsola pisze, które konta weszły, a które nie i dlaczego. Paczkę zasobów serwera przyjmują same. W zakładce jest też historia wysłanych rzeczy, bez haseł z `/login` i `/register`.
 - Paczka zasobów pobrana z serwera na jednym koncie jest gotowa dla kolejnych, które potem włączysz.

@@ -126,7 +126,7 @@ function Assert-CanPlay {
 # ---------------------------------------------------------------- ustawienia
 $settingsFile = "$root\settings.json"
 $firstRun = -not (Test-Path -LiteralPath $settingsFile)
-$settings = @{ ram = 4096; altRam = 2048; oneWindow = $false; gridSlots = @(1, 2, 3, 4); width = 1280; height = 720; jvm = ''; prelaunch = ''; gpu = $false; discord = $true; console = $false; farm = $false; clicker = $false; animation = $null; lang = ''; profile = ''; seen = ''; servers = @(); webhook = ''; clash = ''; color = '' }
+$settings = @{ ram = 4096; altRam = 2048; oneWindow = $false; gridSlots = @(1, 2, 3, 4); groups = @(); revive = $true; width = 1280; height = 720; jvm = ''; prelaunch = ''; gpu = $false; discord = $true; console = $false; farm = $false; clicker = $false; animation = $null; lang = ''; profile = ''; seen = ''; servers = @(); webhook = ''; clash = ''; color = '' }
 if (Test-Path -LiteralPath "$root\ram.txt") { $settings.ram = [int](Get-Content -LiteralPath "$root\ram.txt") }
 if (Test-Path -LiteralPath $settingsFile) {
     try {
@@ -269,6 +269,7 @@ function Save-Settings {
     $settings.discord = [bool]$ui.Discord.IsChecked
     $settings.oneWindow = [bool]$ui.OneWindow.IsChecked
     $settings.gridSlots = [int[]]@($ui.GridPick.Children | Where-Object { $_.Tag -and $_.IsChecked } | ForEach-Object { $_.Tag })
+    $settings.revive = [bool]$ui.Revive.IsChecked
     Write-Settings
 }
 function Write-Settings { [IO.File]::WriteAllText($settingsFile, ($settings | ConvertTo-Json -Depth 4), $utf8) }
@@ -592,6 +593,9 @@ public static class BpMulti {
     static IEnumerable<string> Slots(string multi) {
         return Directory.Exists(multi) ? Directory.GetDirectories(multi, "konto-*").OrderBy(d => Number(d)) : Enumerable.Empty<string>();
     }
+    // Numery kont z wybranej grupy; null to wszystkie
+    public static int[] Only;
+    static int[] Chosen(IEnumerable<int> slots) { var only = Only; return slots.Where(n => only == null || only.Contains(n)).OrderBy(n => n).ToArray(); }
     static int Number(string dir) { int n; return int.TryParse(Path.GetFileName(dir).Substring(6), out n) ? n : 0; }
 
     // Nowe konto dostaje gotowe pliki od innych, zamiast tworzyć je i pobierać od nowa
@@ -812,7 +816,8 @@ public static class BpMulti {
     }
     // Rozkaz dla wszystkich kont: nazwa rośliny albo "stop"
     public static string Farm(string multi, string plant) {
-        var slots = Farmers(multi).Keys.OrderBy(n => n).ToArray();
+        var slots = Chosen(Farmers(multi).Keys);
+        if (slots.Length == 0 && Only != null) throw new ArgumentException("Żadne konto z wybranej grupy nie jest włączone.");
         if (slots.Length == 0) throw new ArgumentException("Żadne włączone konto nie ma moda Black Panther Farmienie. Włącz farmienie w Ustawieniach i uruchom konta ponownie.");
         foreach (int n in slots) {
             string file = Path.Combine(multi, "konto-" + n, "bp-konsola", "farma.rozkaz");
@@ -841,7 +846,8 @@ public static class BpMulti {
         if (text == "") throw new ArgumentException(server ? "Wpisz adres serwera." : "Wpisz wiadomość albo komendę.");
         if (server && !Regex.IsMatch(text, @"^[A-Za-z0-9._\-]{1,253}(:\d{1,5})?\z")) throw new ArgumentException("To nie jest adres serwera. Wpisz na przykład mc.serwer.pl.");
         if (text.Length > 256) throw new ArgumentException("Najwyżej 256 znaków.");
-        var slots = Listening(multi);
+        var slots = Chosen(Listening(multi));
+        if (slots.Length == 0 && Only != null) throw new ArgumentException("Żadne konto z wybranej grupy nie jest włączone.");
         if (slots.Length == 0) throw new ArgumentException("Żadne włączone konto nie ma jeszcze konsoli. Zamknij wszystkie konta i włącz je ponownie.");
         string away = ""; var states = slots.ToDictionary(n => n, n => Card(multi, n)[0]);
         if (server) {
@@ -870,13 +876,40 @@ public static class BpMulti {
     }
     // Wszystkie konta wychodzą z serwera naraz, także te, które dopiero się łączą
     public static string Quit(string multi) {
-        var slots = Listening(multi); var there = slots.Where(n => { string s = Card(multi, n)[0]; return s == "serwer" || s == "laczy"; }).ToArray();
+        var slots = Chosen(Listening(multi)); var there = slots.Where(n => { string s = Card(multi, n)[0]; return s == "serwer" || s == "laczy"; }).ToArray();
         foreach (int n in slots) {
             string file = Path.Combine(multi, "konto-" + n, "bp-konsola", DateTime.UtcNow.Ticks.ToString("d19"));
             File.WriteAllText(file + ".tmp", "wyjscie"); File.Move(file + ".tmp", file + ".txt");
         }
         if (there.Length == 0) throw new ArgumentException("Żadne konto nie jest na serwerze.");
         return "Wychodzą z serwera: " + string.Join(", ", there);
+    }
+    // Jedno konto po awarii wraca tam, gdzie było
+    public static void Join(string multi, int slot, string address) {
+        if (!Regex.IsMatch(address ?? "", @"^[A-Za-z0-9._\-]{1,253}(:\d{1,5})?\z")) return;
+        string file = Path.Combine(multi, "konto-" + slot, "bp-konsola", DateTime.UtcNow.Ticks.ToString("d19"));
+        File.WriteAllText(file + ".tmp", "serwer\n" + address, new UTF8Encoding(false)); File.Move(file + ".tmp", file + ".txt");
+    }
+    // Serwer, na którym konto było w ostatniej chwili działania gry
+    public static string LastServer(string multi, int slot) { var last = Steps(multi, slot).LastOrDefault(); return last != null && last[1] == "serwer" && last.Length > 2 ? last[2] : null; }
+
+    [StructLayout(LayoutKind.Sequential)] struct Memory { public uint Size, Faults; public UIntPtr PeakWork, Work, A, B, C, D, Page, PeakPage; }
+    [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+    [DllImport("kernel32.dll")] static extern bool GetProcessTimes(IntPtr process, out long start, out long end, out long kernel, out long user);
+    [DllImport("kernel32.dll")] static extern bool K32GetProcessMemoryInfo(IntPtr process, ref Memory memory, uint size);
+    static readonly Dictionary<int, long[]> spent = new Dictionary<int, long[]>();
+    // Ile gra zużywa: MB pamięci i procent całego procesora od poprzedniego pytania (za pierwszym razem -1)
+    public static double[] Usage(int pid) {
+        IntPtr h = OpenProcess(0x1000, false, pid); if (h == IntPtr.Zero) return null;
+        try {
+            var m = new Memory(); m.Size = (uint)Marshal.SizeOf(typeof(Memory)); long start, end, kernel, user;
+            if (!K32GetProcessMemoryInfo(h, ref m, m.Size) || !GetProcessTimes(h, out start, out end, out kernel, out user)) return null;
+            long now = DateTime.UtcNow.Ticks; long[] old; double part = -1;
+            if (spent.TryGetValue(pid, out old) && old[2] == start && now - old[0] > 5000000) part = Math.Min(100, Math.Max(0, 100.0 * (kernel + user - old[1]) / (now - old[0]) / Environment.ProcessorCount));
+            spent[pid] = new[] { now, kernel + user, start };
+            return new[] { m.Work.ToUInt64() / 1048576.0, part };
+        } finally { CloseHandle(h); }
     }
     public static Func<string> Quitter(string multi) { return () => Quit(multi); }
     // Wczytana gra co pół minuty odświeża datę przebiegu. Gdy przestaje, to się zawiesiła.
@@ -986,14 +1019,20 @@ function Get-SlotDir($n) { "$multiDir\konto-$n" }
 function Get-GameDirs { if (-not $current.multi) { $game } else { @(1..$multiMax | ForEach-Object { Get-SlotDir $_ } | Where-Object { Test-Path -LiteralPath $_ }) } }
 function Get-SlotNumber($p) { if ($p.CommandLine -match ([regex]::Escape("$multiDir\konto-") + '(\d+)')) { [int]$matches[1] } else { 0 } }
 function Read-Slots {
+    Remove-Dead
     $slots.Clear()
     foreach ($p in Get-Running) {
         $n = Get-SlotNumber $p
         $process = if ($n) { Get-Process -Id $p.ProcessId -ErrorAction SilentlyContinue }
-        if ($process) { $slots[$n] = $process }
+        # uchwyt wzięty teraz pozwala odczytać później, z jakim kodem gra się zamknęła
+        if ($process) { try { [void]$process.Handle } catch { }; $slots[$n] = $process }
     }
 }
-function Get-FreeSlot { foreach ($n in 1..$multiMax) { if (-not $slots.ContainsKey($n)) { return $n } }; return 0 }
+# wolne konta, po wybraniu grupy tylko z niej
+function Get-Group { @($settings.groups | Where-Object { $_.name -eq $script:group })[0] }
+function Get-GroupSlots { $group = Get-Group; if ($group) { @($group.slots | ForEach-Object { [int]$_ }) } else { 1..$multiMax } }
+function Get-FreeSlots { @(Get-GroupSlots) | Where-Object { -not $slots.ContainsKey($_) } }
+function Get-FreeSlot { [int]@(Get-FreeSlots)[0] }
 
 $multiOptions = 'renderDistance:2', 'simulationDistance:5', 'entityDistanceScaling:0.5', 'maxFps:60', 'enableVsync:false', 'graphicsPreset:"custom"', 'ao:false', 'biomeBlendRadius:0',
     'chunkSectionFadeInTime:0.0', 'cutoutLeaves:false', 'entityShadows:false', 'mipmapLevels:0', 'maxAnisotropyBit:1', 'textureFiltering:0', 'improvedTransparency:false', 'particles:2', 'renderClouds:"false"', 'vignette:false',
@@ -1190,6 +1229,8 @@ public static class BpGrid {
     public static Color Accent = Color.FromArgb(161, 124, 243);
     internal static volatile int[][] Wanted = new int[0][];
     internal static volatile string Note = "";
+    // wybrana w launcherze grupa kont albo pusty napis
+    public static volatile string Group = "";
     internal static volatile bool CanAdd, Leaving;
     internal static System.Windows.Controls.Primitives.ButtonBase Play;
     internal static string Art, Title;
@@ -1258,7 +1299,7 @@ class GridForm : Form {
     Font font;
     int fontDpi, big, active, hover = -99;
     bool leaving, wasMin;
-    string shownNote = "", sent = "";
+    string shownNote = "", sent = "", shownGroup = "";
     bool shownAdd;
     readonly TextBox line = new TextBox { BorderStyle = BorderStyle.None, BackColor = Color.FromArgb(20, 22, 24), ForeColor = Color.FromArgb(236, 238, 241), MaxLength = 256, Visible = false };
     public volatile bool Shown2;
@@ -1325,7 +1366,7 @@ class GridForm : Form {
             look = DateTime.UtcNow.AddSeconds(1);
             var now = BpGrid.T(BpGrid.Report()); if (now != "" && now != sent) { sent = now; change = true; }
         }
-        if (BpGrid.Note != shownNote || AddVisible() != shownAdd) change = true;
+        if (BpGrid.Note != shownNote || AddVisible() != shownAdd || BpGrid.Send != null && BpGrid.Group != shownGroup) change = true;
         bool first = !Visible;
         if (first) {
             Show(); Shown2 = true;
@@ -1453,7 +1494,7 @@ class GridForm : Form {
             if (sent != "") { int w = Math.Min(Wide(sent) + S(16), Math.Max(0, right - S(8)) / 2); right -= w; zones.Add(new Zone { R = new Rectangle(right, y, w, h), Id = -2, Text = sent }); right -= S(8); }
             line.Font = Face(); field = new Rectangle(S(8), y, Math.Max(S(80), right - S(8)), h);
             line.SetBounds(field.X + S(10), field.Y + (h - line.Height) / 2, field.Width - S(20), line.Height);
-            if (!line.Visible) { line.Visible = true; SendCue(line.Handle, 0x1501, (IntPtr)1, BpGrid.T("Czat albo /komenda na wszystkie konta")); }
+            if (!line.Visible || shownGroup != BpGrid.Group) { line.Visible = true; shownGroup = BpGrid.Group; SendCue(line.Handle, 0x1501, (IntPtr)1, BpGrid.T(shownGroup == "" ? "Czat albo /komenda na wszystkie konta" : "Czat albo /komenda na grupę " + shownGroup)); }
         } else if (line.Visible) line.Visible = false;
         Invalidate();
     }
@@ -1633,6 +1674,7 @@ function Update-Grid {
         [BpGrid]::Accent = [Drawing.ColorTranslator]::FromHtml($accent)
         if ($settings.console) { [BpGrid]::Console([BpMulti]::Sender($multiDir), [BpMulti]::Reporter($multiDir), [BpMulti]::Quitter($multiDir)) }
         $script:grid = $true
+        [BpGrid]::Group = $script:group
     }
     [BpGrid]::Set([int[]]$on, [int[]]@($on | ForEach-Object { $slots[$_].Id }), [bool](Get-FreeSlot))
 }
@@ -1641,7 +1683,7 @@ function Send-Console([bool]$server) {
     $ui.ConsoleNote.Text = ''
     $note = [BpMulti]::Send($multiDir, $server, $ui.ConsoleText.Text)
     $on = [BpMulti]::Listening($multiDir)
-    $old = @($slots.Keys | Where-Object { $on -notcontains $_ } | Sort-Object)
+    $old = @($slots.Keys | Where-Object { $on -notcontains $_ -and @(Get-GroupSlots) -contains $_ } | Sort-Object)
     if ($old) { $note += ". Bez konsoli: $($old -join ', '). Zamknij wszystkie konta i włącz je ponownie, żeby też ją miały." }
     $ui.ConsoleNote.Text = $note
     $script:consoleWatch = if ($server) { (Get-Date).AddMinutes(2) }
@@ -1686,21 +1728,23 @@ function Set-GridNote($text) { if ($script:grid) { [BpGrid]::Say($text) } }
 # Kolejka: ile kont włączy jedno kliknięcie, po kolei od najniższego wolnego numeru
 $script:queue = 1
 $script:queueOn = $false
-function Get-QueueSize { [Math]::Max(1, [Math]::Min($script:queue, $multiMax - $slots.Count)) }
+function Get-QueueSize { [Math]::Max(1, [Math]::Min($script:queue, @(Get-FreeSlots).Count)) }
 function Set-Queue([int]$size) {
     if ($script:busy) { return }
-    $script:queue = [Math]::Max(1, [Math]::Min($size, $multiMax - $slots.Count))
+    $script:queue = [Math]::Max(1, [Math]::Min($size, @(Get-FreeSlots).Count))
     Update-Slots
 }
 function Start-Queue($info) {
     $size = if ($script:pick) { 1 } else { Get-QueueSize }
+    # lista z góry, bo w trakcie można wybrać inną grupę
+    $list = @(Get-FreeSlots)
     $script:queueOn = $true
     $ui.QueuePick.Visibility = 'Collapsed'
     $ui.QueueStop.Visibility = if ($size -gt 1) { 'Visible' } else { 'Collapsed' }
     try {
         foreach ($i in 1..$size) {
             $ui.QueueText.Text = if ($size -gt 1) { "Włączam konto $i z $size" } else { 'Włączam konto' }
-            $n = @(Start-Slot $info) | Where-Object { $_ -is [int] } | Select-Object -Last 1
+            $n = @(Start-Slot $info $list[$i - 1]) | Where-Object { $_ -is [int] } | Select-Object -Last 1
             if (-not $n -or -not $script:queueOn -or $i -eq $size) { break }
             # samo okno pojawia się dużo wcześniej niż menu; bez znaku od moda czekamy najwyżej 90 sekund
             Set-Status "Konto $n się wczytuje. Potem włączę następne."
@@ -1713,7 +1757,7 @@ function Start-Queue($info) {
         if (-not $script:queueOn) { Set-Status 'Kolejka zatrzymana.' }
     } finally {
         $script:queueOn = $false
-        $script:queue = 1
+        $script:queue = if (Get-Group) { $multiMax } else { 1 }
         if (-not $script:closed) {
             $ui.QueueText.Text = 'Ile kont włączyć?'
             $ui.QueuePick.Visibility = 'Visible'
@@ -1728,10 +1772,12 @@ $slotTiles = @{}
 $tileStates = @{
     'loguje' = 'loguje się', '#F2A65A', 'Loguje się na ostatnie konto.'; 'menu' = 'w menu', '#D5DAE0', 'Jest w menu gry.'; 'laczy' = 'łączy się', '#F2A65A', 'Łączy się z serwerem.'
     'serwer' = 'na serwerze', $accent, 'Jest na serwerze'; 'swiat' = 'w świecie', $accent, 'Jest w świecie.'; 'odrzucone' = 'odrzucone', '#E5736B', 'Nie weszło na serwer'
-    'niezalogowane' = 'bez konta', '#F2A65A', 'Wybierz konto ikoną kont w menu gry.'; 'zawieszone' = 'zawieszone', '#E5736B', 'Gra się zawiesiła. Zamknij ją krzyżykiem i kliknij kafelek, żeby włączyć konto od nowa.'
+    'niezalogowane' = 'bez konta', '#F2A65A', 'Wybierz konto ikoną kont w menu gry.'; 'wraca' = 'zaraz wróci', '#F2A65A', 'Konto się wywaliło. Launcher zaraz włączy je od nowa.'; 'padlo' = 'wywala się', '#E5736B', 'Trzy awarie z rzędu, więc launcher już go nie włącza. Kliknij, żeby spróbować ponownie'
+    'zawieszone' = 'zawieszone', '#E5736B', 'Gra się zawiesiła. Zamknij ją krzyżykiem i kliknij kafelek, żeby włączyć konto od nowa.'
 }
 function Update-Tiles {
     if (-not $current.multi -or $ui.PagePlay.Visibility -ne 'Visible') { return }
+    $picked = @(Get-GroupSlots)
     foreach ($n in 1..$multiMax) {
         $tile = $slotTiles[$n]
         if (-not $tile) {
@@ -1747,26 +1793,178 @@ function Update-Tiles {
         $on = $slots[$n] -and -not $slots[$n].HasExited
         $state, $detail, $nick = [BpMulti]::Card($multiDir, $n)
         if ($on -and [BpMulti]::Frozen($multiDir, $n)) { $state = 'zawieszone'; $detail = '' }
-        $key = "$([bool]$on)|$state|$detail|$nick"
+        if (-not $on) { $state = if ($revive[$n].stopped) { 'padlo' } elseif ($revive[$n].due) { 'wraca' } else { '' }; $detail = $revive[$n].stopped }
+        $mine = $picked -contains $n
+        $key = "$([bool]$on)|$state|$detail|$nick|$mine"
         if ($tile.Tag -eq $key) { continue }
         $tile.Tag = $key
-        $word, $color, $tip = if (-not $on) { '', '#33FFFFFF', 'Kliknij, żeby włączyć to konto.' } elseif ($tileStates[$state]) { $tileStates[$state] } else { 'wczytuje się', '#F2A65A', 'Gra się wczytuje.' }
+        $word, $color, $tip = if (-not $on -and -not $state) { '', '#33FFFFFF', 'Kliknij, żeby włączyć to konto.' } elseif ($tileStates[$state]) { $tileStates[$state] } else { 'wczytuje się', '#F2A65A', 'Gra się wczytuje.' }
         $tile.FindName('state').Text = $word
         $tile.FindName('state').Foreground = $color
         $tile.FindName('dot').Fill = $color
-        $tile.FindName('close').Visibility = $tile.FindName('dot').Visibility = if ($on) { 'Visible' } else { 'Collapsed' }
+        $tile.FindName('dot').Visibility = if ($on -or $state) { 'Visible' } else { 'Collapsed' }
+        $tile.FindName('close').Visibility = if ($on -or $state -eq 'wraca') { 'Visible' } else { 'Collapsed' }
+        $tile.FindName('nick').Margin = if ($on) { '10,0,24,19' } else { '10,0,24,4' }
+        if (-not $on) { $tile.FindName('use').Text = '' }
+        $tile.Content.Opacity = if ($mine) { 1 } else { 0.3 }
         $tile.FindName('number').Foreground = if ($on) { '#ECEEF1' } else { '#8C9198' }
         $tile.FindName('nick').Text = if ($nick) { $nick } elseif ($on) { "Konto $n" } else { 'Wolne' }
         $tile.FindName('nick').Foreground = if ($on) { '#ECEEF1' } else { '#8C9198' }
-        $tile.BorderBrush = if (-not $on) { '#26FFFFFF' } elseif ($state -in 'serwer', 'swiat') { "#80$($accent.Substring(1))" } elseif ($state -in 'odrzucone', 'zawieszone') { '#80E5736B' } else { '#4DFFFFFF' }
+        $tile.BorderBrush = if (-not $on -and $state -ne 'padlo') { '#26FFFFFF' } elseif ($state -in 'serwer', 'swiat') { "#80$($accent.Substring(1))" } elseif ($state -in 'odrzucone', 'zawieszone', 'padlo') { '#80E5736B' } else { '#4DFFFFFF' }
         $tile.Background = if ($on) { '#D9101214' } else { '#59101214' }
-        $tile.ToolTip = if ($on -and $detail) { "${tip}: $detail" } else { $tip }
+        $tile.ToolTip = if ($detail) { "${tip}: $detail" } else { $tip }
     }
+}
+# Ile RAM-u i procesora bierze każde konto. Najbardziej obciążające jest pomarańczowe.
+$script:usageText = ''
+function Update-Usage {
+    $script:usageText = ''
+    if (-not $current.multi -or $ui.PagePlay.Visibility -ne 'Visible') { return }
+    $use = @{}; $ram = 0; $cpu = 0; $top = 0
+    foreach ($n in $slots.Keys) {
+        $now = [BpMulti]::Usage($slots[$n].Id)
+        if (-not $now) { continue }
+        $use[$n] = $now; $ram += $now[0]; $cpu += [Math]::Max(0, $now[1])
+        if ($slots.Count -gt 1 -and $now[1] -ge 5 -and (-not $top -or $now[1] -gt $use[$top][1])) { $top = $n }
+    }
+    $size = { param($mb) if ($mb -ge 1000) { '{0:N1} GB' -f ($mb / 1024) } else { "$([int]$mb) MB" } }
+    foreach ($n in $use.Keys) {
+        if (-not $slotTiles[$n]) { continue }
+        $slotTiles[$n].FindName('use').Text = "$(& $size $use[$n][0])$(if ($use[$n][1] -ge 0) { "  $([Math]::Round($use[$n][1]))%" })"
+        $slotTiles[$n].FindName('use').Foreground = if ($n -eq $top) { '#F2A65A' } else { '#8C9198' }
+    }
+    if ($use.Count) { $script:usageText = ". Razem biorą $(& $size $ram) RAM i $([Math]::Round($cpu))% procesora" }
+}
+
+# Grupy kont: wybrana ogranicza włączanie, konsolę, wychodzenie z serwera i farmienie do swoich kont
+$script:group = ''
+function Show-Groups {
+    foreach ($box in $ui.GroupRow, $ui.ConsoleGroups) {
+        $box.Children.Clear()
+        foreach ($name in @('') + @($settings.groups | ForEach-Object { $_.name })) {
+            $text = New-Object Windows.Controls.TextBlock -Property @{ Text = $(if ($name) { $name } else { 'Wszystkie' }); Margin = '12,0'; MaxWidth = 120; TextTrimming = 'CharacterEllipsis' }
+            $chip = New-Object Windows.Controls.Primitives.ToggleButton -Property @{ Content = $text; Tag = $name; Width = [double]::NaN; IsChecked = $name -eq $script:group }
+            $chip.Add_Click({ param($sender) $pick = $sender.Tag; Invoke-Safe { Set-Group $pick } })
+            [void]$box.Children.Add($chip)
+        }
+        $edit = New-Object Windows.Controls.Primitives.ToggleButton -Property @{ Width = [double]::NaN }
+        $edit.Content = New-Object Windows.Controls.TextBlock -Property @{ Text = $(if ($script:group) { 'Zmień grupę' } else { '+ Grupa' }); Margin = '12,0' }
+        $edit.Add_Click({ param($sender) $sender.IsChecked = $false; Invoke-Safe { Edit-Group } })
+        [void]$box.Children.Add($edit)
+    }
+    $ui.ConsoleHint.Text = if ($script:group) { "Czat, /komenda albo adres serwera trafi naraz na włączone konta z grupy $($script:group)." } else { 'Czat, /komenda albo adres serwera trafi naraz na wszystkie włączone multikonta.' }
+}
+function Set-Group([string]$name) {
+    $script:group = $name
+    $group = Get-Group
+    if (-not $group) { $script:group = '' }
+    [BpMulti]::Only = if ($group) { [int[]]@(Get-GroupSlots) } else { $null }
+    if ($script:grid) { [BpGrid]::Group = $script:group }
+    if (-not $script:busy) { $script:queue = if ($group) { $multiMax } else { 1 } }
+    Show-Groups
+    Update-Slots
+}
+function Edit-Group {
+    $old = Get-Group
+    $script:groupDrop = $false
+    $script:groupForm = New-Row 'GroupForm'
+    $script:groupForm.FindName('name').Text = if ($old) { $old.name } else { '' }
+    foreach ($n in 1..$multiMax) { [void]$script:groupForm.FindName('picks').Children.Add((New-Object Windows.Controls.Primitives.ToggleButton -Property @{ Content = "$n"; Tag = $n; IsChecked = [bool]($old -and $old.slots -contains $n) })) }
+    $drop = $script:groupForm.FindName('drop')
+    $drop.Visibility = if ($old) { 'Visible' } else { 'Collapsed' }
+    $drop.Add_Click({ $script:groupDrop = $true; Close-Dialog $true })
+    while (Show-Dialog '' $(if ($old) { 'Zmień grupę' } else { 'Nowa grupa' }) @($script:groupForm) 'Zapisz' 'Anuluj') {
+        $rest = @($settings.groups | Where-Object { -not $old -or $_.name -ne $old.name })
+        $name = ($script:groupForm.FindName('name').Text -replace '\s+', ' ').Trim()
+        $picks = [int[]]@($script:groupForm.FindName('picks').Children | Where-Object { $_.IsChecked } | ForEach-Object { $_.Tag })
+        $problem = if ($script:groupDrop) { } elseif (-not $name) { 'Wpisz nazwę grupy.' } elseif ($name -eq 'Wszystkie' -or $rest.name -contains $name) { 'Taka grupa już jest. Wpisz inną nazwę.' } elseif (-not $picks) { 'Wybierz choć jedno konto.' }
+        if ($problem) {
+            $note = $script:groupForm.FindName('error')
+            $note.Text = $problem; $note.Visibility = 'Visible'
+            continue
+        }
+        $settings.groups = [object[]]@($rest) + @(if (-not $script:groupDrop) { [pscustomobject]@{ name = $name; slots = $picks } })
+        Write-Settings
+        Set-Group $(if ($script:groupDrop) { '' } else { $name })
+        break
+    }
+}
+
+# Tryb oszczędny: plik wspólny dla wszystkich kont, a mod czyta go na bieżąco
+$ecoFile = "$multiDir\oszczednie"
+function Set-Eco([bool]$on) {
+    [void][IO.Directory]::CreateDirectory($multiDir)
+    if ($on) { [IO.File]::WriteAllText($ecoFile, '1') } else { [IO.File]::Delete($ecoFile) }
+    $ui.Eco.IsChecked = $on
+    Set-Status $(if ($on) { 'Konta w tle nic nie rysują. Najedź na okno konta myszą, żeby je zobaczyć.' } else { 'Tryb oszczędny wyłączony.' })
+}
+
+# Konta, które się wywaliły albo zawiesiły: launcher włącza je od nowa i wraca nimi na serwer. Po trzech awariach z rzędu odpuszcza.
+$revive = @{}
+$script:reviving = 0
+function Add-Revive($n, $p) {
+    $r = $revive[$n]
+    if (-not $settings.revive -or $r.skip) { $revive.Remove($n); return }
+    $code = try { $p.ExitCode } catch { $null }
+    # mod zapisuje ten plik na początku każdego uruchomienia
+    $mark = Get-Item -LiteralPath "$(Get-SlotDir $n)\bp-konsola\pid" -ErrorAction SilentlyContinue
+    $since = if ($mark) { $mark.LastWriteTime.AddSeconds(-5) } else { (Get-Date).AddMinutes(-2) }
+    $crash = if ($code -ne 0) { try { Get-Crash (Get-SlotDir $n) $since $p.Id (Get-About) } catch { } }
+    # kod 0 to zwykłe wyjście, a 1 bez raportu to zamknięcie w Menedżerze zadań
+    if (-not $r.frozen -and -not $crash -and $code -in $null, 0, 1) { $revive.Remove($n); return }
+    if (-not $r) { $r = $revive[$n] = @{ tries = 0 } }
+    $server = [BpMulti]::LastServer($multiDir, $n)
+    if ($server -or -not $r.back) { $r.server = $server }
+    if ((Get-Date) - $since -gt [TimeSpan]::FromMinutes(10)) { $r.tries = 0 }
+    Set-Revive $n $(if ($r.frozen) { 'Gra się zawiesiła' } elseif ($crash) { $crash.title } else { "Gra zamknęła się z kodem $code" }) 5
+}
+function Set-Revive($n, $why, $wait) {
+    $r = $revive[$n]
+    $r.tries++; $r.frozen = $false; $r.stuck = 0
+    if ($r.tries -lt 3) { $r.due = (Get-Date).AddSeconds($wait); Set-Status "Konto $n się wywaliło. Zaraz włączę je od nowa."; return }
+    $r.due = $null; $r.stopped = $why
+    Set-Status "Konto $n wywaliło się 3 razy z rzędu, więc go nie włączam. $why."
+    if ($settings.webhook) { $dropCheck.lines += "Konto $n$(Get-SlotNick $n) wywaliło się 3 razy z rzędu i już się samo nie włączy." }
+}
+function Update-Revive {
+    if (-not $current.multi -or -not $settings.revive) { return }
+    foreach ($n in @($slots.Keys)) {
+        if ($slots[$n].HasExited -or $n -eq $script:closing) { continue }
+        $r = $revive[$n]
+        if (-not [BpMulti]::Frozen($multiDir, $n)) { if ($r) { $r.stuck = 0 } }
+        else {
+            # po uśpieniu komputera gra odezwie się sama, więc dostaje jeszcze pół minuty
+            if (-not $r) { $r = $revive[$n] = @{ tries = 0 } }
+            $r.stuck++
+            if ($r.stuck -ge 10) { $r.frozen = $true; $r.stuck = 0; try { $slots[$n].Kill() } catch { } }
+        }
+        if (-not $r.back -or -not [IO.File]::Exists("$(Get-SlotDir $n)\bp-konsola\gotowe")) { continue }
+        $state = [BpMulti]::Card($multiDir, $n)[0]
+        if ($state -eq 'menu') { [BpMulti]::Join($multiDir, $n, $r.server) }
+        if ($state -in 'menu', 'serwer', 'swiat') { $r.back = $false }
+    }
+    if ($script:busy -or $script:asking -or $script:reviving -or $script:closing) { return }
+    $n = @($revive.Keys | Where-Object { $revive[$_].due -and $revive[$_].due -le (Get-Date) -and -not $slots.ContainsKey($_) } | Sort-Object)[0]
+    if (-not $n) { return }
+    $script:reviving = $n
+    # poza zegarem, bo start trwa, a zegar stałby do jego końca
+    [void]$win.Dispatcher.BeginInvoke([Action]{ Start-Revive })
+}
+function Start-Revive {
+    $n = $script:reviving
+    $r = $revive[$n]
+    if (-not $r) { $script:reviving = 0; return }
+    $r.due = $null; $r.back = [bool]$r.server
+    try { Open-Slot $n } finally { $script:reviving = 0 }
+    # start nie doszedł do skutku, na przykład przez brak pamięci
+    if (-not $script:closed -and $revive[$n] -eq $r -and -not $slots.ContainsKey($n) -and -not $r.due -and -not $r.stopped) { Set-Revive $n 'Nie udało się uruchomić gry' 30 }
 }
 # Zamyka jedno konto. Zawieszona gra sama by się nie zamknęła i blokowała kafelek.
 $script:closing = 0
 function Close-Slot($n) {
     $p = $slots[$n]
+    # czekające na ponowne włączenie: krzyżyk to odwołuje
+    if (-not $p -and $revive[$n] -and $script:reviving -ne $n) { $revive.Remove($n); Update-Tiles; return }
     if (-not $p -or $p.HasExited -or $script:closing) { return }
     if (-not (Confirm-Action 'Potem kliknij kafelek, żeby włączyć to konto od nowa.' 'Zamknij' 'Anuluj' "Zamknąć konto ${n}?")) { return }
     $script:closing = $n
@@ -1780,6 +1978,7 @@ function Close-Slot($n) {
         if (-not $p.HasExited) { try { $p.Kill() } catch { }; [void]$p.WaitForExit(5000) }
         if (-not $p.HasExited) { throw "Nie udało się zamknąć konta $n. Zamknij je w Menedżerze zadań." }
         if ($slots[$n] -eq $p) { $slots.Remove($n) }
+        $revive.Remove($n)
         Set-Status "Konto $n jest zamknięte."
     } finally { $script:closing = 0; if (-not $script:closed) { Update-Slots } }
 }
@@ -1857,13 +2056,18 @@ function Show-Session {
     [void](Show-Dialog "Razem wykopane przedmioty: $($total.ToString('N0')). Wypadnięcia z serwera: $lost. Każde konto liczy się od ostatniego włączenia." 'Podsumowanie sesji' $rows 'OK' '')
 }
 
-# Przycisk pokazuje, które konto włączy; film w tle stoi, gdy działają konta
-function Update-Slots {
+# Gry, które się zamknęły, znikają z listy, a wywalone czekają na ponowne włączenie
+function Remove-Dead {
     foreach ($n in @($slots.Keys)) { if ($slots[$n].HasExited) {
         # kod inny niż 0 to awaria albo zamknięcie siłą; zwykłe wyjście z gry nie jest zgłaszane
         if ($slots[$n].ExitCode -and $settings.webhook -and $n -ne $script:closing) { $dropCheck.lines += "Konto $n$(Get-SlotNick $n) zamknęło się przez awarię gry." }
+        if ($n -ne $script:closing) { Add-Revive $n $slots[$n] }
         $slots.Remove($n)
     } }
+}
+# Przycisk pokazuje, które konto włączy; film w tle stoi, gdy działają konta
+function Update-Slots {
+    Remove-Dead
     $free = Get-FreeSlot
     $ui.Play.Content = if (-not $current.multi) { 'Graj' } elseif (-not $free) { 'Włączone' } elseif ((Get-QueueSize) -gt 1) { "Włącz $(Get-QueueSize) $(if ((Get-QueueSize) -lt 5) { 'konta' } else { 'kont' })" } else { "Włącz konto $free" }
     $ui.QueueCount.Text = "$(Get-QueueSize)"
@@ -1871,20 +2075,24 @@ function Update-Slots {
     # numer konta potrzebuje miejsca, które zajmują pazury
     $ui.Play.Tag = if ($current.multi) { $null } else { 'claws' }
     if ($current.multi) {
-        $ui.LoginState.Text = if ($slots.Count) { "Włączone konta: $(($slots.Keys | Sort-Object) -join ', ')$(if ($slots.Count -gt 1) { '. Zmiana konta w grze: Alt + numer' })" } else { 'Żadne konto nie jest włączone.' }
+        $ui.LoginState.Text = if ($slots.Count) { "Włączone konta: $(($slots.Keys | Sort-Object) -join ', ')$($script:usageText)$(if ($slots.Count -gt 1) { '. Zmiana konta w grze: Alt + numer' })" } else { 'Żadne konto nie jest włączone.' }
         $ui.LoginState.Foreground = if ($slots.Count) { $accent } else { '#8C9198' }
     }
     Update-Film
     Update-Grid
 }
-function Start-Slot($info) {
+function Start-Slot($info, $n) {
     Read-Slots
-    $n = if ($script:pick -and -not $slots.ContainsKey($script:pick)) { $script:pick } else { Get-FreeSlot }
+    if ($script:pick) { $n = $script:pick }
+    if (-not $n -or $slots.ContainsKey($n)) { $n = Get-FreeSlot }
+    if (-not $n -and (Get-Group)) { throw 'Wszystkie konta z tej grupy już działają.' }
     if (-not $n) { throw "Działa już $multiMax kont. Zamknij któreś, żeby włączyć następne." }
     # w tle okno zajmuje mało RAM, ale przy starcie potrzebuje więcej; liczy się też miejsce razem z plikiem wymiany
     $os = Get-CimInstance Win32_OperatingSystem
     $free = [Math]::Min($os.FreePhysicalMemory, $os.FreeVirtualMemory) / 1024
+    if ($free -lt 1500 -and $script:reviving -eq $n) { throw 'Za mało wolnej pamięci RAM.' }
     if ($free -lt 1500 -and -not (Confirm-Action "Zostało $([int]$free) MB wolnej pamięci. Następne konto może spowolnić komputer." 'Włącz mimo to' 'Anuluj' 'Mało wolnej pamięci RAM')) { return }
+    if ($script:reviving -ne $n) { $revive.Remove($n) }
     $dir = Initialize-Slot $n
     # to tylko przyspiesza start: bez tych plików gra zrobi albo pobierze je sama
     try { [void][BpMulti]::Repair($dir); [BpMulti]::Share($multiDir, $n, "$root\game", "minecraft-$($info.minecraft)-$($info.loader)") } catch { }
@@ -1907,6 +2115,9 @@ function Start-Slot($info) {
     $limit = (Get-Date).AddMinutes(5)
     Wait-Until { $process.Refresh(); $process.HasExited -or $process.MainWindowHandle -ne 0 -or (Get-Date) -gt $limit }
     if ($process.HasExited) {
+        if ($script:reviving -eq $n) { return }
+        # przyczynę gracz widzi od razu, więc launcher nie włącza tego konta sam
+        $revive[$n] = @{ skip = $true }
         $crash = Get-Crash $dir $since $process.Id (Get-About)
         if ($crash) { Show-Crash $crash "Konto ${n}: $($crash.title)"; return }
         throw "Konto $n zamknęło się podczas startu (kod $($process.ExitCode)). Przyczynę znajdziesz w zakładce Naprawa, pod przyciskiem Kopiuj logi."
@@ -4682,6 +4893,16 @@ $xaml = @'
         </StackPanel>
       </StackPanel>
     </DataTemplate>
+    <DataTemplate x:Key="GroupForm">
+      <StackPanel Margin="0,0,12,0">
+        <TextBlock Text="Nazwa" FontSize="13" Foreground="#8C9198" Margin="0,0,0,4"/>
+        <TextBox x:Name="name" MaxLength="24"/>
+        <TextBlock Text="Konta w grupie" FontSize="13" Foreground="#8C9198" Margin="0,14,0,6"/>
+        <WrapPanel x:Name="picks" MaxWidth="290" HorizontalAlignment="Left"/>
+        <TextBlock x:Name="error" FontSize="13" Foreground="#F2A65A" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="Collapsed"/>
+        <Button x:Name="drop" Content="Usuń grupę" Padding="12,6" FontSize="13" HorizontalAlignment="Left" Margin="0,8,0,0"/>
+      </StackPanel>
+    </DataTemplate>
     <DataTemplate x:Key="SavedServer">
       <DockPanel Margin="0,0,0,8">
         <Button x:Name="remove" DockPanel.Dock="Right" Padding="12,6" FontSize="13" Content="Usuń" Margin="12,0,0,0"/>
@@ -4692,7 +4913,7 @@ $xaml = @'
       </DockPanel>
     </DataTemplate>
     <DataTemplate x:Key="SlotTile">
-      <Button Width="116" Height="46" Margin="8,6,0,0" Cursor="Hand" FocusVisualStyle="{StaticResource Focus}">
+      <Button Width="116" Height="60" Margin="8,6,0,0" Cursor="Hand" FocusVisualStyle="{StaticResource Focus}">
         <Button.Template><ControlTemplate TargetType="Button">
           <Grid x:Name="b">
             <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="4"/>
@@ -4704,13 +4925,14 @@ $xaml = @'
             <Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.7"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate></Button.Template>
-        <Grid Width="114" Height="44">
+        <Grid Width="114" Height="58">
           <TextBlock x:Name="number" FontSize="13" Foreground="#8C9198" Margin="10,4,0,0"/>
           <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,5,9,0">
             <Ellipse x:Name="dot" Width="6" Height="6" VerticalAlignment="Center" Margin="0,1,5,0"/>
             <TextBlock x:Name="state" FontSize="12"/>
           </StackPanel>
           <TextBlock x:Name="nick" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Bottom" Margin="10,0,24,4"/>
+          <TextBlock x:Name="use" FontSize="12" VerticalAlignment="Bottom" Margin="10,0,20,4"/>
           <Button x:Name="close" Width="22" Height="22" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,1,1" Cursor="Hand" ToolTip="Zamknij to konto" Visibility="Collapsed" FocusVisualStyle="{StaticResource Focus}">
             <Button.Template><ControlTemplate TargetType="Button">
               <Border Background="Transparent"><Path x:Name="x" Data="M0,0 L8,8 M8,0 L0,8" Stroke="#8C9198" StrokeThickness="1.4" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
@@ -4908,6 +5130,10 @@ $xaml = @'
 
       <!-- kafelki i kolejka multikont nad przyciskiem, w miejscu serwerów -->
       <StackPanel x:Name="QueueBox" HorizontalAlignment="Right" VerticalAlignment="Bottom" Width="496" Visibility="Collapsed">
+        <DockPanel Margin="8,0,0,2">
+          <ToggleButton x:Name="Eco" DockPanel.Dock="Right" Width="NaN" Margin="0" VerticalAlignment="Top" ToolTip="Konta w tle nic nie rysują, a dalej grają i kopią. Najedź na okno konta myszą, żeby je zobaczyć."><TextBlock Text="Tryb oszczędny" Margin="12,0"/></ToggleButton>
+          <WrapPanel x:Name="GroupRow"/>
+        </DockPanel>
         <UniformGrid x:Name="SlotTiles" Columns="4"/>
         <DockPanel Margin="0,14,0,0">
           <Grid DockPanel.Dock="Right" Width="230">
@@ -5076,6 +5302,7 @@ $xaml = @'
             <StackPanel x:Name="GridBox" Margin="0,16,0,0">
               <CheckBox x:Name="OneWindow" Content="Łącz wybrane konta w jednym oknie"/>
               <WrapPanel x:Name="GridPick" Margin="0,8,-6,0"/>
+              <CheckBox x:Name="Revive" Content="Włączaj od nowa konta, które się wywalą albo zawieszą" Margin="0,12,0,0"/>
             </StackPanel>
             <StackPanel x:Name="WebhookBox" Margin="0,18,0,0">
               <TextBlock Text="Powiadomienia na Discordzie (adres webhooka)" Margin="0,0,0,6"/>
@@ -5098,8 +5325,9 @@ $xaml = @'
           <DockPanel x:Name="PageConsole" Visibility="Collapsed">
             <StackPanel DockPanel.Dock="Top" Margin="0,0,8,0">
               <TextBlock Text="Konsola kont" FontWeight="SemiBold" FontSize="24"/>
+              <WrapPanel x:Name="ConsoleGroups" Margin="0,8,0,2"/>
               <StackPanel x:Name="ConsolePart">
-              <TextBlock Text="Czat, /komenda albo adres serwera trafi naraz na wszystkie włączone multikonta." FontSize="14" Foreground="#8C9198" TextWrapping="Wrap" Margin="0,0,0,14"/>
+              <TextBlock x:Name="ConsoleHint" FontSize="14" Foreground="#8C9198" TextWrapping="Wrap" Margin="0,0,0,10"/>
               <TextBox x:Name="ConsoleText" MaxLength="256"/>
               <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
                 <Button x:Name="ConsoleSend" Style="{StaticResource Primary}" Content="Wyślij"/>
@@ -5514,6 +5742,7 @@ $ui.Width.Text = "$($settings.width)"; $ui.Height.Text = "$($settings.height)"
 $ui.Webhook.Text = $settings.webhook; $ui.Jvm.Text = $settings.jvm; $ui.PreLaunch.Text = $settings.prelaunch
 $ui.Gpu.IsChecked = [bool]$settings.gpu
 $ui.OneWindow.IsChecked = [bool]$settings.oneWindow
+$ui.Revive.IsChecked = [bool]$settings.revive
 # numery kont, które trafiają do wspólnego okna; pozostałe mają własne okna
 foreach ($n in 1..$multiMax) {
     [void]$ui.GridPick.Children.Add((New-Object Windows.Controls.Primitives.ToggleButton -Property @{ Content = "$n"; Tag = $n; IsChecked = @($settings.gridSlots) -contains $n; ToolTip = "Konto $n" }))
@@ -5535,7 +5764,8 @@ function Invoke-Safe([scriptblock]$action) {
         # błąd z kodu C# ma dookoła angielski opis PowerShella
         $problem = if ($_.Exception -is [Management.Automation.MethodInvocationException]) { $_.Exception.GetBaseException().Message } else { $_.Exception.Message }
         Set-Status "Błąd: $problem"
-        Show-Info $problem 'Nie udało się'
+        # przy samoczynnym włączaniu konta nikt nie siedzi przed komputerem, żeby zamknąć okienko
+        if (-not $script:reviving) { Show-Info $problem 'Nie udało się' }
     }
 }
 
@@ -5815,7 +6045,7 @@ function Update-ProfileUi {
     $ui.BackupPart.Visibility = if ($current.multi) { 'Collapsed' } else { 'Visible' }
     $ui.RepairText.Text = "Dotyczy profilu $($current.name)."
     if (-not $current.client -and $ui.TabBuiltIn.IsChecked) { $ui.TabUser.IsChecked = $true }
-    if ($current.multi) { Read-Slots } else { $slots.Clear() }
+    if ($current.multi) { Read-Slots } else { $slots.Clear(); $revive.Clear() }
     Update-LoginPanel
     Update-ModBar
     Update-Servers
@@ -6985,6 +7215,9 @@ $ui.Explain.Add_Click({ Invoke-Safe {
 $ui.Session.Add_Click({ Invoke-Safe { Show-Session } })
 $ui.WebhookTest.Add_Click({ Invoke-Safe { Test-Webhook } })
 $ui.PlayTime.Add_Click({ Invoke-Safe { Show-PlayTime } })
+$ui.Eco.IsChecked = [IO.File]::Exists($ecoFile)
+$ui.Eco.Add_Click({ $on = [bool]$ui.Eco.IsChecked; Invoke-Safe { Set-Eco $on } })
+Show-Groups
 $ui.QueueLess.Add_Click({ Invoke-Safe { Set-Queue ((Get-QueueSize) - 1) } })
 $ui.QueueMore.Add_Click({ Invoke-Safe { Set-Queue ((Get-QueueSize) + 1) } })
 $ui.QueueStop.Add_Click({ $script:queueOn = $false; $ui.QueueText.Text = 'Kończę na tym koncie' })
@@ -7084,7 +7317,9 @@ $ui.Play.Add_Click({
 })
 $slotTimer = New-Object Windows.Threading.DispatcherTimer -Property @{ Interval = [TimeSpan]::FromSeconds(3) }
 $slotTimer.Add_Tick({
+    if ($slots.Count) { Update-Usage }
     if ($slots.Count -and -not $script:busy) { Update-Slots }
+    if (-not $script:closed) { Update-Revive }
     if (-not $script:closed) { Update-Drops }
     if ($ui.PageConsole.Visibility -eq 'Visible' -and $script:historyAt -ne [BpMulti]::HistoryTime($multiDir)) { Show-History }
     if ($ui.PageConsole.Visibility -eq 'Visible') { Show-Farm }

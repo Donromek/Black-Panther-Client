@@ -1,5 +1,15 @@
 [
   {
+    "wersja": "2.47",
+    "data": "2026-12-30",
+    "zmiany": [
+      { "tytul": "Konta same wstają", "opis": "Multikonto, które się wywali albo zawiesi, launcher włącza od nowa i wraca nim na serwer. Po trzech awariach z rzędu przestaje i pokazuje powód na kafelku." },
+      { "tytul": "Grupy kont", "opis": "Podziel konta, np. na kopacze i farmę. Włączanie, komendy, wejście i wyjście z serwera dotyczą wtedy tylko wybranej grupy." },
+      { "tytul": "Tryb oszczędny", "opis": "Jeden przycisk nad kafelkami i konta w tle nic nie rysują, a dalej grają i kopią. Po najechaniu myszą okno znowu widać." },
+      { "tytul": "Zużycie kont", "opis": "Każdy kafelek pokazuje, ile RAM-u i procesora bierze konto." }
+    ]
+  },
+  {
     "wersja": "2.46",
     "data": "2026-12-30",
     "zmiany": [
