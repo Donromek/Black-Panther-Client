@@ -1,0 +1,19 @@
+{
+  "2.47": [
+    {"tytul": "Accounts restart by themselves", "opis": "When an extra account crashes or freezes, the launcher starts it again and takes it back to the server. After three crashes in a row it stops and shows the reason on the tile."},
+    {"tytul": "Account groups", "opis": "Split your accounts, for example into miners and farmers. Starting, commands, joining and leaving a server then apply only to the selected group."},
+    {"tytul": "Saver mode", "opis": "One button above the tiles and background accounts draw nothing, but keep playing and mining. Hover over a window to see it again."},
+    {"tytul": "Account usage", "opis": "Each tile shows how much RAM and processor the account uses."}
+  ],
+  "2.46": [
+    {"tytul": "Lighter extra accounts", "opis": "Background accounts in the shared window draw 5 frames per second instead of 10, so they use less processor and graphics card. The account you play on works as before."}
+  ],
+  "2.45": [
+    {"tytul": "Quick account switching", "opis": "With several accounts running, Alt + number takes you straight from the game to that account, and Alt + ~ to the next one. No more Windows key."}
+  ],
+  "2.44": [
+    {"tytul": "Close a single account", "opis": "The cross on a tile closes the account, even a frozen one. Then click the tile to start it again."},
+    {"tytul": "Leave server", "opis": "A new button in the Console and in the shared window. All accounts go back to the game menu at once."},
+    {"tytul": "Join server skips connected accounts", "opis": "Accounts already on a server stay there, and only the others join."}
+  ]
+}

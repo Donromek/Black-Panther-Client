@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Black Panther Client: darmowy klient i launcher Minecraft 1.21.11</title>
-<meta name="description" content="Darmowy launcher i klient Minecrafta 1.21.11 na Windows: więcej FPS jednym kliknięciem, HUD, moduły PvP, radar znajomych i mody z Modrinth.">
+<meta name="description" content="Darmowy launcher i klient Minecrafta 1.21.11 na Windows: więcej FPS jednym kliknięciem, HUD, moduły PvP, radar znajomych i mody z Modrinth." data-en-content="A free Minecraft 1.21.11 launcher and client for Windows: more FPS in one click, HUD, PvP modules, friend radar and mods from Modrinth.">
 <link rel="canonical" href="https://donromek.github.io/Black-Panther-Client/">
 <meta name="theme-color" content="#05070a">
 <meta property="og:type" content="website">
@@ -127,6 +127,7 @@ li p{color:var(--pyl)}
 .faq summary::after{content:"";position:absolute;right:6px;top:26px;width:10px;height:10px;border:solid var(--oko);border-width:0 3px 3px 0;transform:rotate(45deg);transition:transform .2s}
 .faq details[open] summary::after{transform:translateY(5px) rotate(225deg)}
 .faq details p{color:var(--pyl);padding-bottom:22px}
+.pomoc{padding-top:0;scroll-margin-top:36px}.pomoc h2~p{color:var(--pyl);margin-top:16px}
 /* poradniki */
 .tematy{display:flex;flex-wrap:wrap;gap:8px 28px;margin:32px 0 24px}
 .tematy button{background:none;border:0;border-bottom:3px solid transparent;padding:8px 0;min-height:44px;font-weight:600;font-size:20px;color:var(--pyl);scroll-margin-top:150px}
@@ -158,7 +159,7 @@ nav .gh,nav .por{display:none}dl{grid-template-columns:minmax(0,1fr)}
 <header class="top">
   <div class="kadr"><div class="scena"><img src="pantera.webp" alt=""><canvas width="510" height="220" aria-hidden="true"></canvas><div class="blask"></div></div><div class="cien"></div></div>
   <div class="w">
-    <nav><a href="#" aria-label="Black Panther Client"><img src="logo.png" alt=""></a><a href="#gra" data-en="Try the HUD">Wypróbuj HUD</a><a class="por" href="#poradniki" data-en="Guides">Poradniki</a><a href="#nowe" data-en="What's new">Co nowego</a><a class="gh" href="https://github.com/Donromek/Black-Panther-Client">GitHub</a><button class="jezyk" type="button" id="jezyk" lang="en" aria-label="Switch to English">EN</button></nav>
+    <nav><a href="#" aria-label="Black Panther Client"><img src="logo.png" alt=""></a><a href="#gra" data-en="Try the HUD">Wypróbuj HUD</a><a class="por" href="#poradniki" data-en="Guides">Poradniki</a><a href="#nowe" data-en="What's new">Co nowego</a><a class="por" href="#pomoc" data-en="Help">Pomoc</a><a class="gh" href="https://github.com/Donromek/Black-Panther-Client">GitHub</a><button class="jezyk" type="button" id="jezyk" lang="en" aria-label="Switch to English">EN</button></nav>
     <div class="tekst">
       <h1>Black Panther<br>Client</h1>
       <p data-en="A free Minecraft 1.21.11 launcher and client, tuned for as many FPS as possible.">Darmowy launcher i klient Minecrafta 1.21.11, ustawiony pod jak najwięcej FPS.</p>
@@ -172,12 +173,12 @@ nav .gh,nav .por{display:none}dl{grid-template-columns:minmax(0,1fr)}
   <div><h2 data-en="More FPS in one click">Więcej FPS jednym kliknięciem</h2>
   <p data-en="The launcher checks your processor, memory and graphics card, then picks the game settings for you. Even on a strong PC it goes for frames, not prettier graphics.">Launcher sprawdza procesor, pamięć i kartę graficzną, a potem sam dobiera ustawienia gry. Na mocnym komputerze też stawia na klatki, nie na ładniejszą grafikę.</p>
   <p data-en="After a few minutes of play it shows your FPS before and after. If you don't like something, one button brings your settings back.">Po paru minutach grania pokazuje FPS przed zmianą i po niej. Jeśli coś Ci nie pasuje, jednym przyciskiem wracasz do swoich ustawień.</p></div>
-  <img src="launcher.webp" width="1600" height="965" loading="lazy" alt="Ustawienia launchera z przyciskiem Zwiększ FPS">
+  <img src="launcher.webp" width="1600" height="965" loading="lazy" alt="Ustawienia launchera z przyciskiem Zwiększ FPS" data-en-alt="Launcher settings with the Boost FPS button">
 </div></section>
 
 <section class="film"><div class="w">
   <h2 data-en="See it in the game">Zobacz go w grze</h2>
-  <video src="film.mp4" poster="film.webp" width="960" height="540" muted loop playsinline controls preload="none" aria-label="Black Panther Client w grze: HUD, radar znajomych i menu modułów"></video>
+  <video src="film.mp4" poster="film.webp" width="960" height="540" muted loop playsinline controls preload="none" aria-label="Black Panther Client w grze: HUD, radar znajomych i menu modułów" data-en-aria-label="Black Panther Client in the game: HUD, friend radar and module menu"></video>
 </div></section>
 
 <section class="gra" id="gra">
@@ -187,9 +188,9 @@ nav .gh,nav .por{display:none}dl{grid-template-columns:minmax(0,1fr)}
     <button class="b" type="button" id="otworz" data-en="Open menu">Otwórz menu</button>
   </div>
   <div class="ekran" id="ekran">
-    <img src="swiat.webp" width="1920" height="1080" loading="lazy" alt="Wiśniowy gaj w Minecrafcie" draggable="false">
+    <img src="swiat.webp" width="1920" height="1080" loading="lazy" alt="Wiśniowy gaj w Minecrafcie" data-en-alt="Cherry grove in Minecraft" draggable="false">
     <canvas aria-hidden="true"></canvas>
-    <div class="panel" id="panel" role="dialog" aria-label="Menu Black Panther">
+    <div class="panel" id="panel" role="dialog" aria-label="Menu Black Panther" data-en-aria-label="Black Panther menu">
       <div class="glowa"><img src="logo.png" alt=""><span data-en="Modules">Moduły</span><button type="button" id="zamknij" aria-label="Zamknij">✕</button></div>
       <div class="karty"></div>
     </div>
@@ -209,7 +210,7 @@ nav .gh,nav .por{display:none}dl{grid-template-columns:minmax(0,1fr)}
 
 <section class="nowe" id="nowe"><div class="w">
   <div><h2><span data-en="New in">Co nowego w</span> <span class="wersja">2.27</span></h2>
-  <p data-en="The launcher installs new versions by itself. The full list of changes is in Polish.">Launcher sam pobiera nowe wersje. Ta lista pochodzi prosto z niego.</p></div>
+  <p data-en="The launcher installs new versions by itself.">Launcher sam pobiera nowe wersje. Ta lista pochodzi prosto z niego.</p></div>
   <div id="zmiany">
     <div class="z"><h3>Ustawienia przechodzą na multikonta</h3><p>Sterowanie, dźwięki, czat, lista serwerów i ustawienia kopacza z głównego profilu trafiają na każde konto.</p></div>
     <div class="z"><h3>Lżejsze multikonta</h3><p>Konta potrzebują mniej pamięci, najmocniej podczas wczytywania gry.</p></div>
@@ -229,7 +230,7 @@ nav .gh,nav .por{display:none}dl{grid-template-columns:minmax(0,1fr)}
 <section class="poradniki" id="poradniki"><div class="w">
   <h2 data-en="How to set it up">Jak to ustawić</h2>
   <p data-en="Short videos without sound. Click a step to jump to it. The menus here are in Polish, but yours will be in your language.">Krótkie filmy bez dźwięku. Kliknij krok, żeby przejść do niego w filmie.</p>
-  <div class="tematy" role="tablist" aria-label="Poradniki"><button type="button" role="tab" id="hud" aria-controls="lekcja" data-en="HUD">HUD</button><button type="button" role="tab" id="radar" aria-controls="lekcja" data-en="Friend radar">Radar znajomych</button><button type="button" role="tab" id="multikonta" aria-controls="lekcja" data-en="Several accounts">Multikonta</button></div>
+  <div class="tematy" role="tablist" aria-label="Poradniki" data-en-aria-label="Guides"><button type="button" role="tab" id="hud" aria-controls="lekcja" data-en="HUD">HUD</button><button type="button" role="tab" id="radar" aria-controls="lekcja" data-en="Friend radar">Radar znajomych</button><button type="button" role="tab" id="multikonta" aria-controls="lekcja" data-en="Several accounts">Multikonta</button></div>
   <div class="lekcja" id="lekcja" role="tabpanel">
     <video src="poradnik-hud.mp4" poster="poradnik-hud.webp" width="1280" height="720" muted playsinline controls preload="none"></video>
     <div>
@@ -251,6 +252,22 @@ nav .gh,nav .por{display:none}dl{grid-template-columns:minmax(0,1fr)}
     <details><summary data-en="How do I update it?">Jak go aktualizować?</summary><p data-en="You don't have to. The launcher downloads the new version when you start it.">Nie musisz. Launcher sam pobiera nową wersję, gdy go włączasz.</p></details>
   </div>
 </div></section>
+
+<section class="faq pomoc" id="pomoc"><div class="w">
+  <div><h2 data-en="Something isn't working">Gdy coś nie działa</h2>
+  <p data-en="Can't find your problem? In the Repair tab, click Something isn't working. The launcher copies a report without nicknames, chat or server addresses.">Nie ma tu Twojego problemu? W zakładce Naprawa kliknij Coś nie działa. Launcher skopiuje raport bez nicków, czatu i adresów serwerów.</p>
+  <p><a href="https://github.com/Donromek/Black-Panther-Client/issues" data-en="Paste it in a report on GitHub">Wklej go w zgłoszeniu na GitHubie</a></p></div>
+  <div>
+    <details><summary data-en="The game doesn't start or crashes">Gra się nie włącza albo się wywala</summary><p data-en="The launcher tells you what happened and what to do about it. The last crash is also explained in the Repair tab, under Explain last crash. If that doesn't help, tick Check and re-download Minecraft files and Reinstall the Black Panther Client mods there, then click Repair.">Launcher sam napisze, co się stało i co z tym zrobić. Opis ostatniej awarii znajdziesz też w zakładce Naprawa, pod przyciskiem Wyjaśnij ostatni crash. Jeśli to nie pomoże, zaznacz tam Sprawdź i pobierz ponownie pliki Minecrafta oraz Zainstaluj ponownie mody Black Panther Client, a potem kliknij Napraw.</p></details>
+    <details><summary data-en="The game stopped starting after I added a mod">Gra nie włącza się po dodaniu moda</summary><p data-en="Turn that mod off in the Mods tab and try again. A mod has to match the Minecraft version and loader of the profile. Before a Fabric game starts, the launcher checks whether mods clash or something is missing.">Wyłącz ten mod w zakładce Mody i spróbuj jeszcze raz. Mod musi być na tę samą wersję Minecrafta i ten sam loader co profil. Przed startem na Fabric launcher sam sprawdza, czy mody się nie wykluczają i czy czegoś im nie brakuje.</p></details>
+    <details><summary data-en="The download keeps stopping">Pobieranie się przerywa</summary><p data-en="Check your internet and click Play again. Files that are already downloaded stay, so the launcher doesn't start from zero. Also make sure there is free disk space and that the folder is unpacked, for example in Documents.">Sprawdź internet i kliknij Graj jeszcze raz. To, co już się pobrało, zostaje, więc launcher nie zaczyna od zera. Upewnij się też, że na dysku jest wolne miejsce, a folder jest rozpakowany, na przykład w Dokumentach.</p></details>
+    <details><summary data-en="I can't join a server or I'm signed out">Nie mogę wejść na serwer albo jestem wylogowany</summary><p data-en="In the game menu, click the accounts icon and sign in again with the Microsoft account that owns Minecraft. The launcher never sees your password. Profiles without mods, and versions the sign-in mod doesn't support, work in singleplayer only.">W menu gry kliknij ikonę kont i zaloguj się jeszcze raz kontem Microsoft, na którym masz kupionego Minecrafta. Launcher nie widzi Twojego hasła. Profil bez modów i wersje, na które nie ma moda do logowania, działają tylko w trybie jednoosobowym.</p></details>
+    <details><summary data-en="My FPS is low">Mam mało FPS</summary><p data-en="Click Boost FPS in the launcher Settings. On a laptop with two graphics cards, also tick Prefer the dedicated graphics card there. The Undo button brings your settings back.">W Ustawieniach launchera kliknij Zwiększ FPS. Jeśli masz laptopa z dwiema kartami graficznymi, zaznacz tam też Preferuj dedykowaną kartę graficzną. Zmiany cofniesz przyciskiem Cofnij.</p></details>
+    <details><summary data-en="I can't see my friend on the radar">Nie widzę znajomego na radarze</summary><p data-en="Add each other in the Right Shift menu, in the Friends tab. You both need Minecraft 1.21.11 with our client and the radar turned on. There is no radar in the Multikonta profile.">Dodajcie się nawzajem w menu pod prawym Shiftem, w zakładce Znajomi. Oboje musicie grać na Minecrafcie 1.21.11 z naszym klientem i mieć włączony radar. W multikontach radaru nie ma.</p></details>
+    <details><summary data-en="An extra account crashes or my PC can't keep up">Multikonto się wywala albo komputer nie wyrabia</summary><p data-en="The launcher restarts a crashed account by itself, and after three crashes in a row the tile shows the reason. If your PC is overloaded, turn on Saver mode above the tiles or minimize the windows you aren't watching. The tiles show which account uses the most.">Wywalone konto launcher włącza od nowa sam, a po trzech awariach z rzędu pokazuje powód na kafelku. Gdy komputer jest przeciążony, włącz Tryb oszczędny nad kafelkami albo zminimalizuj okna, na które nie patrzysz. Kafelki pokazują, które konto bierze najwięcej.</p></details>
+    <details><summary data-en="How do I move or remove the client?">Jak przenieść albo usunąć klienta?</summary><p data-en="The game, worlds and mods are inside the launcher folder. To move it, close the game and the launcher, then move the whole folder. Before deleting it, back up your worlds: Repair tab, Back up. Backups are saved in its kopie subfolder, so move them somewhere else first.">Gra, światy i mody są w folderze launchera. Żeby go przenieść, zamknij grę i launcher, a potem przesuń cały folder. Zanim go usuniesz, zrób kopię światów: zakładka Naprawa, Zrób kopię. Kopie zapisują się w podfolderze kopie, więc przełóż je w inne miejsce.</p></details>
+  </div>
+</div></section>
 </main>
 <footer><div class="w"><span data-en="Black Panther Client is not affiliated with Mojang or Microsoft. The launcher code and licence are on">Black Panther Client nie jest powiązany z Mojang ani Microsoftem. Kod launchera i licencja są na</span> <a href="https://github.com/Donromek/Black-Panther-Client" data-en="GitHub">GitHubie</a>. <span data-en="Panther photo, edited:">Zdjęcie pantery, przerobione:</span> <a href="https://commons.wikimedia.org/wiki/File:Black_Panther.JPG">Rute Martins, Leoa's Photography</a>, <a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>.</div></footer>
 <script>
@@ -261,13 +278,17 @@ let en = false;
 
 /* Język: polski w kodzie strony, angielski w data-en. ?lang=en daje gotowy link. */
 const pl = new Map($$('[data-en]').map(e => [e, e.textContent]));
+const attrs = ['alt', 'aria-label', 'content'].flatMap(n => $$(`[data-en-${n}]`).map(e => [e, n, e.getAttribute(n)]));
+let drawNews = () => { };
 function setLang(on, save) {
   en = on;
   pl.forEach((text, e) => { e.textContent = en ? e.dataset.en : text; });
+  attrs.forEach(([e, n, text]) => e.setAttribute(n, en ? e.getAttribute('data-en-' + n) : text));
+  drawNews();
   document.documentElement.lang = en ? 'en' : 'pl';
   document.title = en ? 'Black Panther Client: free Minecraft 1.21.11 client and launcher' : 'Black Panther Client: darmowy klient i launcher Minecraft 1.21.11';
   const b = $('#jezyk'); b.textContent = en ? 'PL' : 'EN'; b.lang = en ? 'pl' : 'en'; b.setAttribute('aria-label', en ? 'Zmień na polski' : 'Switch to English');
-  $('#zmiany').lang = 'pl'; $('#zamknij').setAttribute('aria-label', en ? 'Close' : 'Zamknij');
+  $('#zamknij').setAttribute('aria-label', en ? 'Close' : 'Zamknij');
   $$('.karta').forEach(k => { const m = mods[k.dataset.id]; $('span', k).firstChild.data = m.name[+en]; $('em', k).textContent = m.info[+en]; });
   drawWords();
   if (save) try { localStorage.setItem('lang', en ? 'en' : 'pl'); } catch (e) { }
@@ -288,13 +309,16 @@ fetch('https://api.github.com/repos/Donromek/Black-Panther-Client/releases?per_p
 /* Film gra sam tylko wtedy, gdy go widać */
 if (!still) new IntersectionObserver(([v]) => { if (v.isIntersecting) v.target.play().catch(() => { }); else v.target.pause(); }, { threshold: .4 }).observe($('.film video'));
 
-/* Lista zmian prosto z pliku, z którego korzysta launcher */
-fetch('https://raw.githubusercontent.com/Donromek/Black-Panther-Client/main/zmiany.json').then(r => r.ok ? r.json() : Promise.reject()).then(all => {
+/* Lista zmian prosto z pliku, z którego korzysta launcher. Angielskie opisy są w zmiany-en.json; wersja bez nich zostaje po polsku. */
+const angielskie = fetch('zmiany-en.json').then(r => r.ok ? r.json() : {}).catch(() => ({}));
+fetch('https://raw.githubusercontent.com/Donromek/Black-Panther-Client/main/zmiany.json').then(r => r.ok ? r.json() : Promise.reject()).then(async all => {
+  const obce = await angielskie;
   const make = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
-  const items = v => v.zmiany.map(c => { const z = make('div', '', 'z'); z.append(make('h3', c.tytul), make('p', c.opis)); return z; });
+  const items = v => (en && obce[v.wersja] || v.zmiany).map((c, i, list) => { const z = make('div', '', 'z'); z.lang = list === v.zmiany ? 'pl' : 'en'; z.append(make('h3', c.tytul), make('p', c.opis)); return z; });
   const [now, ...old] = all;
   $$('.wersja').forEach(e => { e.textContent = now.wersja; });
-  $('#zmiany').replaceChildren(...items(now), ...old.slice(0, 3).map(v => { const d = make('details'); d.append(make('summary', v.wersja), ...items(v)); return d; }));
+  drawNews = () => $('#zmiany').replaceChildren(...items(now), ...old.slice(0, 3).map(v => { const d = make('details'); d.append(make('summary', v.wersja), ...items(v)); return d; }));
+  drawNews();
 }).catch(() => { });
 
 /* Oczy: 48 klatek w ośmiu kolumnach. 0-19 otwieranie, 20-47 od zmrużonych do pełnego blasku. */
