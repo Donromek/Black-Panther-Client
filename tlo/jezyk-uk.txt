@@ -159,6 +159,7 @@ Zbieram raport... => Збираю звіт...
 {0}, średnio {1} graczy => {0}, у середньому {1} гравців
 Dodaj z Modrinth => Додати з Modrinth
 Gotowe do startu => Готово до гри
+Anulowano uruchamianie gry. => Запуск гри скасовано.
 Przygotowuję kod => Готую код
 Z pliku lub kodu => З файлу або коду
 Zamknij launcher => Закрити лаунчер

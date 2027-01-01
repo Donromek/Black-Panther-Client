@@ -25,8 +25,11 @@ function Wait-Until([scriptblock]$done, [scriptblock]$tick = {}) {
         # okno działa także w trakcie czekania; zwykły Start-Sleep zatrzymywałby animacje
         [BpIcons]::Pause(25)
         if ($script:closed) { throw 'Zamknięto launcher.' }
+        Assert-Going
     }
 }
+# Anuluj przy starcie gry: najbliższe czekanie albo sprawdzenie przerywa całą pracę
+function Assert-Going { if ($script:cancel) { throw 'Anulowano uruchamianie gry.' } }
 # Okienko na tle launchera. Pierwszy akapit krótkiego tekstu jest tytułem. $list: wiersze @{ title, icon, from, to }.
 function Set-Dialog($text, $title, $list) {
     if (-not $title) {
@@ -949,7 +952,13 @@ function Wait-Fetch($fetch, $label) {
             Set-Eyes ($from + (0.8 - $from) * 0.7 * $ui.Progress.Value / 100)
             $ui.Status.Text = "${label}: {0:N1} z {1:N1} MB" -f ($fetch.Done / 1MB), ($fetch.Total / 1MB)
         }
-    } catch { $fetch.Cancel(); throw } finally { $ui.Progress.Visibility = 'Collapsed' }
+    } catch {
+        $fetch.Cancel()
+        # przerwane pliki muszą się zwolnić, zanim gracz znowu kliknie Graj
+        $limit = (Get-Date).AddSeconds(5)
+        while ($script:cancel -and -not $script:closed -and -not $task.IsCompleted -and (Get-Date) -lt $limit) { [BpIcons]::Pause(25) }
+        throw
+    } finally { $ui.Progress.Visibility = 'Collapsed' }
     if ($task.IsFaulted) { throw "Pobieranie nie powiodło się. Spróbuj ponownie, pobrane pliki zostały zachowane.`n`n $($task.Exception.Flatten().InnerExceptions[0].GetBaseException().Message)" }
 }
 
@@ -2104,6 +2113,7 @@ function Start-Slot($info, $n) {
         if (Test-Path -LiteralPath "$dir\config\kopaczlol-stats.properties") { Copy-Item -LiteralPath "$dir\config\kopaczlol-stats.properties" -Destination "$dir\bp-konsola\kopacz-start" -Force }
         elseif (Test-Path -LiteralPath "$dir\bp-konsola\kopacz-start") { Remove-Item -LiteralPath "$dir\bp-konsola\kopacz-start" }
     } catch { }
+    Assert-Going
     $since = Get-Date
     $process = Start-Game $info $dir $n
     # gra, w którą grasz na głównym profilu, ma pierwszeństwo do procesora
@@ -2112,8 +2122,11 @@ function Start-Slot($info, $n) {
     Update-Tiles
     Update-Grid
     Set-GridNote "Włączam konto $n..."
-    $limit = (Get-Date).AddMinutes(5)
-    Wait-Until { $process.Refresh(); $process.HasExited -or $process.MainWindowHandle -ne 0 -or (Get-Date) -gt $limit }
+    try { Wait-GameWindow $process } catch {
+        # konto anulowane przez gracza to nie awaria, więc launcher nie włącza go od nowa
+        if ($script:cancel) { $slots.Remove($n); $revive.Remove($n) }
+        throw
+    }
     if ($process.HasExited) {
         if ($script:reviving -eq $n) { return }
         # przyczynę gracz widzi od razu, więc launcher nie włącza tego konta sam
@@ -2649,6 +2662,14 @@ function Sync-Shared($folder = '') {
     try { [BpUstawienia]::Sync("$root\ustawienia", [string[]]@($plain | Where-Object { $_.client -and -not $_.modpack } | ForEach-Object { $_.game })) } catch { }
 }
 
+# Czeka na okno gry, żeby pokazać błąd, jeśli start się nie uda. Anulowanie zamyka grę, która jeszcze nie ma okna.
+function Wait-GameWindow($process) {
+    $limit = (Get-Date).AddMinutes(5)
+    try { Wait-Until { $process.Refresh(); $process.HasExited -or $process.MainWindowHandle -ne 0 -or (Get-Date) -gt $limit } } catch {
+        if ($script:cancel -and -not $process.HasExited) { try { $process.Kill() } catch { }; [void]$process.WaitForExit(5000) }
+        throw
+    }
+}
 # Gra startuje bez konta: użytkownik loguje się w menu przez In-Game Account Switcher
 function Start-Game($info, $folder = $game, $slot = 0) {
     # plik uszkodzony przy poprzednim starcie zatrzymywałby grę za każdym razem
@@ -3729,6 +3750,7 @@ function Update-Mods {
         }
     } else {
         try { $new += @(Install-Pack $old) } catch {
+            Assert-Going
             # bez internetu gra rusza z tym, co już jest na dysku
             $new += @($old)
             Show-Info "Gra uruchomi się bez nich.`n`n$($_.Exception.Message)" 'Nie udało się pobrać części modów'
@@ -5388,6 +5410,7 @@ $xaml = @'
           <Border.Effect><DropShadowEffect Color="#C6D478" BlurRadius="38" ShadowDepth="0" Opacity="0.28"/></Border.Effect>
         </Border></Border>
         <Button x:Name="Play" Style="{StaticResource Primary}" Content="Graj" Tag="claws" Width="230" Height="64" FontSize="27"/>
+        <Button x:Name="Cancel" Content="Anuluj" Width="230" Height="64" FontSize="20" Visibility="Collapsed"/>
       </Grid>
       <Button x:Name="PickProfile" DockPanel.Dock="Right" Width="230" Height="64" Margin="0,0,14,0" Padding="16,0" ToolTip="Zmień profil">
         <StackPanel Width="196">
@@ -5760,7 +5783,7 @@ if ($cfg.discordId -notmatch '^\d{15,22}$') { $ui.Discord.Visibility = 'Collapse
 # Uruchamia akcję i pokazuje błąd w okienku
 function Invoke-Safe([scriptblock]$action) {
     try { & $action } catch {
-        if ($script:closed) { return }
+        if ($script:closed -or $script:cancel) { return }
         # błąd z kodu C# ma dookoła angielski opis PowerShella
         $problem = if ($_.Exception -is [Management.Automation.MethodInvocationException]) { $_.Exception.GetBaseException().Message } else { $_.Exception.Message }
         Set-Status "Błąd: $problem"
@@ -7263,11 +7286,17 @@ $ui.ShowNews.Add_Click({ Invoke-Safe {
     Show-NewsList @($all | Select-Object -First 3)
 } })
 
+$ui.Cancel.Add_Click({ $script:cancel = $true; $ui.Cancel.IsEnabled = $false })
+# drugie kliknięcie z dwukliku w Graj nie może od razu anulować
+$ui.Cancel.Add_PreviewMouseLeftButtonDown({ param($sender, $e) if ($e.ClickCount -gt 1) { $e.Handled = $true } })
 $ui.Play.Add_Click({
     Invoke-Safe {
         Assert-CanPlay
         $script:busy = $true
         $ui.Play.IsEnabled = $false
+        $script:cancel = $false
+        $ui.Cancel.IsEnabled = $true
+        $ui.Play.Visibility = 'Collapsed'; $ui.Cancel.Visibility = 'Visible'
         Set-GridNote 'Przygotowuję następne konto...'
         try {
             try { Start-Eyes } catch { Disable-Eyes }
@@ -7280,23 +7309,24 @@ $ui.Play.Add_Click({
             if ($current.client -and -not $ready) { Update-Mods }
             # brak internetu lub awaria Modrinth nie może blokować gry
             try { if (-not $ready) { Install-Switcher } } catch {
-                if ($script:closed) { throw }
+                if ($script:closed -or $script:cancel) { throw }
                 # przy profilu bez takiej wersji moda mówimy o tym tylko raz
                 if (-not $current.warned) { Show-Info "Zagrasz bez konta, tylko w trybie jednoosobowym.`n`n$($_.Exception.Message)" 'Nie udało się dodać moda do logowania' }
                 if (-not $current.builtIn) { $current.warned = $true; Save-Profile $current }
             }
             Update-LoginPanel
             if (-not $ready -and -not (Confirm-Mods)) { Set-Status 'Gotowe do startu'; return }
+            Assert-Going
             Set-GpuPreference
             Invoke-PreLaunch
             if ($current.multi) { Start-Queue $info; return }
             Set-Status $(if ($script:join) { "Uruchamiam grę. Zaloguj się w niej, a sama wejdzie na $($script:join.name)." } else { 'Uruchamiam grę...' })
             Set-Eyes 0.95 12
+            Assert-Going
             $since = Get-Date
             $process = Start-Game $info
-            # launcher czeka na okno gry, żeby pokazać błąd, jeśli start się nie uda
-            $limit = (Get-Date).AddMinutes(5)
-            Wait-Until { $process.Refresh(); $process.HasExited -or $process.MainWindowHandle -ne 0 -or (Get-Date) -gt $limit }
+            Wait-GameWindow $process
+            $ui.Cancel.IsEnabled = $false
             if ($process.HasExited) {
                 $crash = Get-Crash $game $since $process.Id (Get-About)
                 if ($crash) { Show-Crash $crash; return }
@@ -7306,9 +7336,15 @@ $ui.Play.Add_Click({
             Start-Companion $process
             if ($null -ne $script:load) { Set-Eyes 1 0.25; [BpIcons]::Pause(500) }
             $win.Close()  # po starcie gry launcher nie musi działać
+        } catch {
+            if (-not $script:cancel) { throw }
+            if ($script:reviving) { $revive.Remove($script:reviving) }
+            Set-Status 'Anulowano uruchamianie gry.'
         } finally {
             Stop-Eyes
             $script:busy = $false
+            $script:cancel = $false
+            $ui.Cancel.Visibility = 'Collapsed'; $ui.Play.Visibility = 'Visible'
             $ui.Play.IsEnabled = $true
             Set-GridNote ''
             if ($current.multi -and -not $script:closed) { Update-Slots }

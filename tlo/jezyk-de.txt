@@ -159,6 +159,7 @@ Zbieram raport... => Bericht wird erstellt...
 {0}, średnio {1} graczy => {0}, im Schnitt {1} Spieler
 Dodaj z Modrinth => Von Modrinth hinzufügen
 Gotowe do startu => Startbereit
+Anulowano uruchamianie gry. => Spielstart abgebrochen.
 Przygotowuję kod => Code wird vorbereitet
 Z pliku lub kodu => Aus Datei oder Code
 Zamknij launcher => Launcher schließen

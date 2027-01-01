@@ -7,7 +7,7 @@ Strona klienta: https://donromek.github.io/Black-Panther-Client/ (pliki w `docs`
 ## Jak zacząć
 
 1. Kliknij **Code**, potem **Download ZIP** i rozpakuj cały folder w miejscu, w którym możesz zapisywać pliki (np. Dokumenty).
-2. Uruchom `Black Panther.exe` i kliknij **Graj**.
+2. Uruchom `Black Panther.exe` i kliknij **Graj**. Dopóki gra się nie włączy, w tym miejscu jest przycisk **Anuluj**: przerywa pobieranie i start, a pobrane pliki zostają.
 3. W menu Minecrafta zaloguj się kontem Microsoft przez In-Game Account Switcher. Następnym razem gra sama zaloguje się na ostatnio używane konto.
 
 W zakładce **Ustawienia** przycisk **Skrót na pulpicie i w menu Start** pozwala włączać launcher bez otwierania folderu. Do paska zadań przypniesz go tak: kliknij jego ikonę na pasku prawym przyciskiem i wybierz **Przypnij do paska zadań**. Folder z launcherem musi zostać na dysku, bo tam jest gra.

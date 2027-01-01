@@ -159,6 +159,7 @@ Zbieram raport... => Připravuji hlášení...
 {0}, średnio {1} graczy => {0}, průměrně {1} hráčů
 Dodaj z Modrinth => Přidat z Modrinthu
 Gotowe do startu => Připraveno ke hře
+Anulowano uruchamianie gry. => Spuštění hry zrušeno.
 Przygotowuję kod => Připravuji kód
 Z pliku lub kodu => Ze souboru nebo kódu
 Zamknij launcher => Zavřít launcher

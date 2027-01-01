@@ -1,5 +1,12 @@
 [
   {
+    "wersja": "2.48",
+    "data": "2027-01-01",
+    "zmiany": [
+      { "tytul": "Anuluj uruchamianie", "opis": "Po kliknięciu Graj w tym samym miejscu jest przycisk Anuluj. Przerywa pobieranie albo start gry i nie trzeba czekać do końca. Działa też przy multikontach." }
+    ]
+  },
+  {
     "wersja": "2.47",
     "data": "2026-12-30",
     "zmiany": [

@@ -159,6 +159,7 @@ Zbieram raport... => Preparando el informe...
 {0}, średnio {1} graczy => {0}, {1} jugadores de media
 Dodaj z Modrinth => Añadir de Modrinth
 Gotowe do startu => Listo para jugar
+Anulowano uruchamianie gry. => Inicio del juego cancelado.
 Przygotowuję kod => Preparando el código
 Z pliku lub kodu => Desde archivo o código
 Zamknij launcher => Cerrar el launcher

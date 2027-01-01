@@ -159,6 +159,7 @@ Zbieram raport... => Préparation du rapport...
 {0}, średnio {1} graczy => {0}, {1} joueurs en moyenne
 Dodaj z Modrinth => Ajouter depuis Modrinth
 Gotowe do startu => Prêt à jouer
+Anulowano uruchamianie gry. => Lancement du jeu annulé.
 Przygotowuję kod => Préparation du code
 Z pliku lub kodu => Depuis un fichier ou un code
 Zamknij launcher => Fermer le launcher

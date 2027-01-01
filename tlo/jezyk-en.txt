@@ -431,6 +431,7 @@ wejście na serwer => joining a server
 {0}, średnio {1} graczy => {0}, {1} players on average
 Dodaj z Modrinth => Add from Modrinth
 Gotowe do startu => Ready to play
+Anulowano uruchamianie gry. => Game launch canceled.
 Gra się wywaliła => The game crashed
 Jest na serwerze => On a server
 Jest w menu gry. => In the game menu.

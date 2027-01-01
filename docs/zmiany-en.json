@@ -1,4 +1,7 @@
 {
+  "2.48": [
+    {"tytul": "Cancel the launch", "opis": "After you click Play, a Cancel button appears in its place. It stops the download or the game launch, so you don't have to wait for it to finish. It works with several accounts too."}
+  ],
   "2.47": [
     {"tytul": "Accounts restart by themselves", "opis": "When an extra account crashes or freezes, the launcher starts it again and takes it back to the server. After three crashes in a row it stops and shows the reason on the tile."},
     {"tytul": "Account groups", "opis": "Split your accounts, for example into miners and farmers. Starting, commands, joining and leaving a server then apply only to the selected group."},
